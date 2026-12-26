@@ -44,7 +44,12 @@ function walk(node){
     localize(node,'text',node.data,value=>{node.data=value})
     return
   }
-  if(node.nodeType!==1||node.matches(skip))return
+  if(node.nodeType!==1)return
+  // Textarea values stay untouched, but their labels still need translation.
+  if(node.matches(skip)){
+    if(node.matches('textarea'))for(const name of attributes)if(node.hasAttribute(name))attribute(node,name)
+    return
+  }
   if(node.matches('option:not([value])'))return
   for(const name of attributes)if(node.hasAttribute(name))attribute(node,name)
   for(let child=node.firstChild;child;child=child.nextSibling)walk(child)
@@ -52,7 +57,12 @@ function walk(node){
 function update(records){
   for(const record of records){
     const el=record.target.nodeType===3?record.target.parentElement:record.target
-    if(!el?.isConnected||el.closest(skip)||el.matches('option:not([value])'))continue
+    if(!el?.isConnected||el.matches('option:not([value])'))continue
+    if(el.matches('textarea')){
+      if(record.type==='attributes')attribute(el,record.attributeName)
+      continue
+    }
+    if(el.closest(skip))continue
     if(record.type==='attributes')attribute(el,record.attributeName)
     else if(record.type==='characterData')walk(record.target)
     else for(const node of record.addedNodes)if(node.isConnected)walk(node)
