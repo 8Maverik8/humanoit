@@ -1,4 +1,5 @@
 import {checkPipelines,isFillPipeline} from '../studio/preview-pipelines.js'
+import {globalScale} from '../character/global-scale.js'
 import {checkContour} from '../epic/contour.js'
 import {checkProportions} from '../epic/proportions.js'
 import {checkNeckFit} from '../survey/neck.js'
@@ -354,6 +355,7 @@ export function normalizeProject(input,library){
   s.ranges={...defaultRanges,...s.ranges}
   if('creatorFit' in s.ranges)s.ranges.creatorFit=s.ranges.creatorFit===true
   s.ranges.multiplier=clamp(+s.ranges.multiplier||2.5,1,5)
+  if('globalScale' in source)s.globalScale=globalScale(source)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
   const slots=['outer','head','bottom','body','face','groom',...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
