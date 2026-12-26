@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createFootContact,plantarBinding} from '../../src/extremities/foot-contact.js'
-import {createPlantarField,heelSink,motionPadInputs} from '../../src/dynamics/plantar.js'
+import {createFootContact,bindSole} from '../../src/extremities/foot-contact.js'
+import {soleMap} from '../../src/epic/soles.js'
+import {createPadContact} from '../../src/dynamics/pad-contact.js'
+import {heelSink,motionPadInputs} from '../../src/dynamics/plantar.js'
 
 // Synthetic welded heel with five independently supported rays. Distances
 // in metres, descending from the wall at positive Y to the plantar centre.
@@ -24,6 +26,7 @@ function fixture(){
   }
   const other=node(-.15,0,-.025,0)
   const data={anchor:new Float32Array(anchor),offsets,jointIds,jointNames}
+  data.soles=soleMap(data)
   const contact=createFootContact(data)
   function solve(settings,params={},lift=[]){
     const p=data.anchor.slice()
@@ -61,12 +64,12 @@ test('only ground support drives heel sink, bounded at high compliance',()=>{
 
 test('11 independent chamber signals, raised pads release, pressure and wall deformation agree',()=>{
   const {heel,ball,tips,data,other}=fixture()
-  const {groups,freedom}=plantarBinding(data,'left')
-  const field=createPlantarField(data.anchor,groups,freedom)
+  const sole=bindSole(data,'left')
+  const field=createPadContact(sole.surface)
   const p=data.anchor.slice(),pressure=new Float32Array(p.length/3)
   for(const k of [...ball[2],...tips[3]])p[k+1]+=.015
   const before=p.slice()
-  const chambers=field(p,pressure,{padResponse:100},{share:.5})
+  const chambers=field(sole.sample(data,p,pressure),{padResponse:100},{share:.5})
   assert.equal(chambers.length,11)
   for(const [i,c] of chambers.entries()){
     assert.equal(c.travel>0,i!==3&&i!==9)
