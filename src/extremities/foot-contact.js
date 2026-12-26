@@ -50,13 +50,14 @@ export function createFootContact(data){
     for(const foot of feet){
       const {side,groups,freedom}=foot
       const share=clamp(side==='left'?left:right,0,1)
-      if(!share)continue
-      const settings=digits?.[side]
+      const settings=digits?.[side],previous=previousLoad?.[side]
       const response=padStrength(settings)
-      if(response){
+      // Retain the previous strain through unloading, never its pressure.
+      if(response&&(share||previous>0)){
         foot.field??=createPlantarField(data.anchor,groups,freedom)
-        foot.field(p,pressure,settings,{floor,share,previous:previousLoad?.[side],heel:compression?.[side]})
+        foot.field(p,pressure,settings,{floor,share,previous,heel:compression?.[side]})
       }
+      if(!share)continue
       // In a manual pose only the enhanced field assumes equal support.
       // A stored pad loading gesture still blends against its original.
       const classic=manual?(manual[side]?.padCompression??manual.padCompression??0)*.01:share

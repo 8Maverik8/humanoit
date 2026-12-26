@@ -22,6 +22,7 @@ function fixture(){
     ball.push(pad(.11+i*.02,.118,0,.008,.008))
     tips.push(pad(.11+i*.02,.170,i+1,.006,.005))
   }
+  const instep=node(.11,.056,.06,0),wall=node(.11,.014,.05,0)
   const other=node(-.15,0,-.025,0)
   const data={anchor:new Float32Array(anchor),offsets,jointIds,jointNames}
   const contact=createFootContact(data)
@@ -31,7 +32,7 @@ function fixture(){
     contact.apply(p,{digits:{left:settings},left:.50,right:0,...params})
     return {p,pressure:contact.pressure.slice()}
   }
-  return {heel,ball,tips,other,data,solve}
+  return {heel,ball,tips,instep,wall,other,data,solve}
 }
 
 test('motion keys include active physical controls and retain authored toe locks',()=>{
@@ -100,6 +101,29 @@ test('disable restores original contacts, and settings affect only their intende
   assert.deepEqual(base,solve(active))
 })
 
+test('a lifted toe recovers its thickness while its neighbour still bears the IK drop',()=>{
+  const {data,tips}=fixture(),{groups,freedom}=plantarBinding(data,'left')
+  const field=createPlantarField(data.anchor,groups,freedom)
+  const pressure=new Float32Array(data.anchor.length/3),whole=.004
+  const big=tips[0][0],second=tips[1][0]
+  let previous=0
+  for(let i=0;i<=24;i++){
+    const p=data.anchor.slice(),rise=i*.0005
+    for(const k of groups.flat())p[k+1]-=whole
+    for(const k of tips[0])p[k+1]+=rise
+    pressure.fill(0)
+    field(p,pressure,{padResponse:100},{share:.5,whole})
+    assert.ok(p[big+1]>=previous)
+    assert.equal(p[second+1],0)
+    assert.equal(pressure[second/3],1)
+    if(i===24){
+      assert.ok(Math.abs(p[big+1]-(rise-whole))<1e-7)
+      assert.equal(pressure[big/3],0)
+    }
+    previous=p[big+1]
+  }
+})
+
 test('an IK-compressed heel remains seated and is never lowered twice',()=>{
   const {heel,data}=fixture(),side={padResponse:100}
   const drop=heelSink(side,.5)
@@ -128,4 +152,69 @@ test('a change of supporting leg recovers the contour independently of its prese
   assert.ok(slow.p[heel[1]+1]<fast.p[heel[1]+1])
   assert.equal(slow.pressure[heel[0]/3],fast.pressure[heel[0]/3])
   assert.deepEqual(solve({padResponse:100,padRecovery:0},options),slow)
+})
+
+test('arch deflection follows the posed foot, independent of the IK drop',()=>{
+  const {data,instep}=fixture(),{groups,freedom}=plantarBinding(data,'left')
+  const field=createPlantarField(data.anchor,groups,freedom)
+  const sag=whole=>{
+    const p=data.anchor.slice(),pressure=new Float32Array(p.length/3)
+    for(const k of groups.flat())p[k+1]-=whole
+    const y=p[instep+1]
+    field(p,pressure,{padResponse:100},{share:.5,whole})
+    return y-p[instep+1]
+  }
+  assert.ok(sag(0)>0)
+  assert.ok(Math.abs(sag(.004)-sag(0))<1e-7)
+})
+
+test('heel rise draws the arch over planted toes even with firm toe pads',()=>{
+  const {data,heel,instep,tips,solve}=fixture(),contact=createFootContact(data)
+  const y=instep+1,rest=data.anchor[y]
+  const height=(mm,tipSoftness=100)=>{
+    const p=data.anchor.slice()
+    for(const k of heel)p[k+1]+=mm*.001
+    contact.apply(p,{left:.5,right:0,digits:{left:{padResponse:100,tipSoftness}}})
+    return p[y]
+  }
+  let last=height(0)
+  assert.ok(last<rest)
+  for(let mm=.5;mm<=40;mm+=.5){
+    const next=height(mm)
+    assert.ok(next>=last&&next-last<.0005)
+    last=next
+  }
+  assert.ok(last>rest)
+  assert.equal(height(25,0),height(25))
+  assert.equal(solve({padResponse:100},{},[...heel,...tips.flat()]).p[y],rest)
+})
+
+test('zero support retains only the recovering shape, not pressure or airborne deflection',()=>{
+  const {data,instep,heel}=fixture(),contact=createFootContact(data)
+  const sample=(left,lift=0)=>{
+    const p=data.anchor.slice()
+    for(let y=1;y<p.length;y+=3)p[y]+=lift
+    if(lift)for(const k of heel)p[k+1]+=.025
+    const rest=p[instep+1]
+    contact.apply(p,{left,right:0,previousLoad:{left:.5},digits:{left:{padResponse:100}}})
+    if(!left)assert.ok(contact.pressure.every(x=>x===0))
+    return p[instep+1]-rest
+  }
+  const recovered=sample(0)
+  assert.ok(recovered<0)
+  assert.ok(Math.abs(sample(1e-8)-recovered)<1e-7)
+  assert.equal(sample(0,.02),0)
+  assert.equal(sample(.5,.02),0)
+})
+
+test('an unloaded forefoot cannot steer a spreading heel toward the world origin',()=>{
+  const {wall,data,solve,ball,tips}=fixture()
+  const raised=[...ball.flat(),...tips.flat()]
+  const base=solve({padResponse:100},{},raised)
+  const p=data.anchor.slice()
+  for(const k of raised)p[k+1]+=.025
+  for(let k=0;k<p.length;k+=3)p[k]+=1
+  createFootContact(data).apply(p,{left:.5,right:0,digits:{left:{padResponse:100}}})
+  assert.ok(Math.abs(p[wall]-1-base.p[wall])<1e-6)
+  assert.ok(Math.abs(p[wall+2]-base.p[wall+2])<1e-6)
 })

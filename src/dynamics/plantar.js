@@ -39,10 +39,10 @@ export function heelSink(side,load,gap=0,previousLoad=load){
 // travel across rays instead of creating ridges at ownership boundaries.
 const height=[.035,.021,.021,.020,.019,.019,.013,.010,.010,.009,.008]
 const travel=[.0055,.0037,.0033,.0033,.0031,.0030,.0022,.0019,.0018,.0017,.0016]
-const count=height.length
+const count=height.length,patch=.003
 
 export function createPlantarField(anchor,groups,freedom){
-  const nodes=[]
+  const nodes=[],arch=[]
   const rays=groups.slice(0,5).map((group,index)=>{
     let x=0,z=Infinity,end=-Infinity
     for(const k of group){
@@ -63,6 +63,10 @@ export function createPlantarField(anchor,groups,freedom){
       if(next&&next.x>ray.x)t=smooth(ray.x,next.x,x)
       if(ray)line=ray.z+t*((next?.z??ray.z)-ray.z)
     }
+    // Windlass: the first two rays tether the inside of the arch.
+    // Bind through to the instep, without moving the heel or MTPs.
+    const bridge=smooth(.019,.06,z)*smooth(.124,.061,z)*smooth(.105,.054,anchor[k+1])
+    if(bridge)arch.push({k,w:bridge*(.24+.76*smooth(4,1,a+t*(b-a)))})
     const head=t<.5?a:b
     const digit=zone<5?zone+6:head+5
     const witness=zone<5?digit:z>.019&&z<.074?-1:head
@@ -76,7 +80,7 @@ export function createPlantarField(anchor,groups,freedom){
     nodes.push({k,a,b,t,rear,mobility,witness,tip,digit,band})
   }
   const array=()=>new Float64Array(count)
-  const low=array(),sx=array(),sz=array(),sum=array(),depth=array(),load=array()
+  const low=array(),sx=array(),sz=array(),sum=array(),depth=array(),load=array(),release=array()
   const chamber=Array(count)
   // IK already lowers either the rear foot about a planted ball, or
   // the entire ankle chain. Subtract that motion from the surface solve.
@@ -89,6 +93,7 @@ export function createPlantarField(anchor,groups,freedom){
       if(j<0)continue
       const y=p[k+1]-floor+whole+heel*rear
       low[j]=Math.min(low[j],y)
+      if(y>=height[j])continue
       const w=smooth(height[j],0,y)
       sx[j]+=w*p[k];sz[j]+=w*p[k+2];sum[j]+=w
       if(j>0&&j<6){bx+=w*p[k];bz+=w*p[k+2];bw+=w}
@@ -96,9 +101,14 @@ export function createPlantarField(anchor,groups,freedom){
     if(bw){bx/=bw;bz/=bw}
     for(let j=0;j<count;j++){
       const ball=j>0&&j<6
-      const acceptance=smooth(j===0?.0065:.0045,.00042,low[j])
+      const reach=j===0?.0065:.0045
+      const acceptance=smooth(reach,.00042,low[j])
       const compliance=fraction(j===0?side.heelSoftness:ball?side.ballSoftness:side.tipSoftness)
       depth[j]=Math.min(height[j]*.22,j===0?.0058:.006,travel[j]*strain*compliance*softness)*acceptance
+      // A toe clearing its support should follow the lowered phalanx,
+      // not stay compressed by the other pads. Spread the release over
+      // 1.5 times the IK drop to bound the slope of the cubic.
+      if(j>=6)release[j]=whole&&Number.isFinite(low[j])?smooth(0,1.5*whole,low[j]-reach):0
       load[j]=Math.min(1,share*2)*acceptance
       if(sum[j]){sx[j]/=sum[j];sz[j]/=sum[j]}
       if(ball){
@@ -123,12 +133,17 @@ export function createPlantarField(anchor,groups,freedom){
       const shift=down-applied
       const limit=shift<0?shift*response*smooth(band*1.65,0,h):Math.min(h*.98*response,shift*weight)
       const finish=Math.max(0,y-limit)
-      p[k+1]=floor+finish
-      pressure[k/3]=Math.max(pressure[k/3],response*amount*smooth(.003,.00012,finish))
+      // Keep the pressure patch and at least half the gap above it.
+      const free=tip&&limit<0&&finish>patch?Math.min(-limit*tip*release[digit],.5*(finish-patch)):0
+      p[k+1]=floor+finish-free
+      pressure[k/3]=Math.max(pressure[k/3],response*amount*smooth(patch,.00012,finish))
       if(!down||!mobility||!spread)continue
-      const cx=sx[a]+t*(sx[b]-sx[a]),cz=sz[a]+t*(sz[b]-sz[a])
-      const dx=p[k]-cx-rear*(sx[0]-cx)-tip*(sx[digit]-cx)
-      const dz=p[k+2]-cz-rear*(sz[0]-cz)-tip*(sz[digit]-cz)
+      // Only a yielding chamber contributes a centre. A lifted
+      // neighbour can have no samples; it is not at the world origin.
+      const ha=(1-rear-tip)*(1-t)*depth[a],hb=(1-rear-tip)*t*depth[b]
+      const ht=tip*depth[digit],hr=rear*depth[0]
+      const dx=p[k]-(ha*sx[a]+hb*sx[b]+hr*sx[0]+ht*sx[digit])/down
+      const dz=p[k+2]-(ha*sz[a]+hb*sz[b]+hr*sz[0]+ht*sz[digit])/down
       // Displaced pulp flows to the free walls. Keep the bearing surface
       // pinned at normal friction and spare the interdigital seams.
       const rim=smooth(0,band*.29,finish)*smooth(band,band*.49,finish)
@@ -137,6 +152,25 @@ export function createPlantarField(anchor,groups,freedom){
       const pulp=Math.min(.00055,down*spread*.28)
       const scale=wall*(expansion*(1-tip)**2+tip**2*pulp)/Math.max(.030-.021*tip,Math.hypot(dx,dz))
       p[k]+=dx*scale;p[k+2]+=dz*scale
+    }
+    // A supported bridge yields under the heel. As the heel rises,
+    // the plantar sheet tightens only while the inner toes still bear.
+    // Bridge deflection is relative to the posed foot. Unlike pad
+    // compression it is not a second way to lower the ankle via IK.
+    const fore=Math.min(low[1],low[2])
+    if(Number.isFinite(low[0])&&Number.isFinite(fore)){
+      // Let strain recover through zero load while still touching.
+      // In flight the clearance terms already remove both responses.
+      // Measure support at the *lowered* foot. Independent chambers
+      // can finish yielding before the adjacent ray has taken over.
+      const toe=Math.min(low[6],low[7])
+      const roll=smooth(.003,.040,low[0]-fore)*smooth(.008,0,toe-whole)
+      const tension=Math.min(.0036,.0034*strain*softness)
+      const yieldDepth=.61*Math.min(depth[0],Math.max(depth[1],depth[2]))
+      const rise=tension*roll*smooth(.008,0,fore-whole)-yieldDepth
+      if(rise)for(const {k,w} of arch){
+        p[k+1]+=response*rise*w*smooth(.003,.015,p[k+1]-floor)
+      }
     }
     return chamber.slice()
   }
