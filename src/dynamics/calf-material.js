@@ -1,12 +1,4 @@
-// Inspect signed volumes on every tetrahedron, not only the average
-// volume of a closed shell. In particular, a thin shear layer can fold
-// while the outer surface still looks plausible.
-function determinant(p,a,b,c,d){
-  const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2]
-  const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2]
-  const l=p[d]-p[a],m=p[d+1]-p[a+1],n=p[d+2]-p[a+2]
-  return x*(v*n-w*m)+y*(w*l-u*n)+z*(u*m-v*l)
-}
+import {determinant} from './tissue-mesh.js'
 
 // Components of the through-thickness chord along the two tangents
 // of the rotating fascial surface. Rigid rotations contribute no slip.
