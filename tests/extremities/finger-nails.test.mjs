@@ -236,6 +236,15 @@ test('saved projects without a shared trim ignore a negative finger adjustment',
   disposeFingerNails(mesh)
 })
 
+test('a negative adjustment cannot snap a nail shorter when the shared edge crosses zero',()=>{
+  const {sync,mesh}=fixture(['thumb'])
+  const reach=edge=>reachOf(sync({...enabled,fingerPlateEdge:edge,thumbNailEdge:-4})[0])
+  const flush=reach(0),start=reach(-.1)
+  assert.ok(flush>start&&flush-start<.31,`first step trimmed ${flush-start} mm`)
+  assert.ok(reach(-2)<start)
+  disposeFingerNails(mesh)
+})
+
 test('trimming starts gradually below a flush edge',()=>{
   const {sync,mesh}=fixture()
   const flush=sync({...enabled,fingerPlateEdge:0}).map(p=>xyz(p).slice())

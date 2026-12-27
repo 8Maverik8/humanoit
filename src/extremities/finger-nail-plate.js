@@ -11,8 +11,11 @@ const lift=x=>x<-.08?0:x>.08?x:(x+.08)**2/.32
 export function fingerPlate({id,sign},{surface,local,tip,radius},c){
   // Only a negative shared length trims short of the fingertip. Projects
   // saved with a negative adjustment on one finger alone keep their shape.
-  const length=c.fingerPlateEdge+c[id+'NailEdge']
-  const trim=c.fingerPlateEdge<0&&length<0
+  // Ease negative offsets in over the first 2 mm of trim. Otherwise an
+  // existing -4 mm adjustment jumps into effect at the first -0.1 mm step.
+  const shared=c.fingerPlateEdge,adjust=c[id+'NailEdge']
+  const length=shared+(shared<0&&adjust<0?adjust*Math.min(1,-shared/2):adjust)
+  const trim=shared<0&&length<0
   const taper=clamp((c.fingerPlateTaper+c[id+'NailTaper'])*.01,0,1)
   // Fit the plate on the bed after measuring its growth axis. Narrowing
   // the skin as well would change finger width and rotate oblique beds.
