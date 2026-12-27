@@ -41,7 +41,7 @@ const height=[.035,.021,.021,.020,.019,.019,.013,.010,.010,.009,.008]
 const travel=[.0055,.0037,.0033,.0033,.0031,.0030,.0022,.0019,.0018,.0017,.0016]
 const count=height.length
 
-export function createPlantarField(anchor,groups,freedom){
+export function createPlantarField(anchor,groups,freedom,heelWeight){
   const nodes=[]
   const rays=groups.slice(0,5).map((group,index)=>{
     let x=0,z=Infinity,end=-Infinity
@@ -54,8 +54,8 @@ export function createPlantarField(anchor,groups,freedom){
   }).filter(a=>Number.isFinite(a.x)).sort((a,b)=>a.x-b.x)
   for(const [zone,group] of groups.entries())for(const k of group){
     const z=anchor[k+2],x=Math.abs(anchor[k])
-    let a=0,b=0,t=0,line=.16
-    if(z>.019){
+    let a=0,b=0,t=0,line
+    if(zone!==5){
       let i=0
       while(i+1<rays.length&&rays[i+1].x<x)i++
       const ray=rays[i],next=rays[i+1]
@@ -65,11 +65,11 @@ export function createPlantarField(anchor,groups,freedom){
     }
     const head=t<.5?a:b
     const digit=zone<5?zone+6:head+5
-    const witness=zone<5?digit:z>.019&&z<.074?-1:head
+    const witness=zone<5?digit:zone===6?-1:head
     // The toe/ball skin-weight boundary cuts through the web, sometimes
     // across a single triangle. Fade over the base of each digit instead.
-    const tip=smooth(line-.009,line+.013,z)
-    const rear=smooth(.093,.019,z)
+    const tip=line==null?0:smooth(line-.009,line+.013,z)
+    const rear=heelWeight?.[k/3]??(zone===5?1:0)
     const mobility=zone<5?freedom[k/3]:1
     const h=height[a]+t*(height[b]-height[a])
     const band=h+rear*(height[0]-h)+tip*(height[digit]-h)

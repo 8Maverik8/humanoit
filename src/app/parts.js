@@ -2,6 +2,7 @@ import {groomMismatch,bindGroom} from '../portrait/fiber-recipe.js'
 import {hasClothing} from '../clothing/visibility.js'
 import {toeOutline} from './toe-outline.js'
 import {footTestsPanel} from './foot-tests.js'
+import {footContactSupport} from '../extremities/foot-contact.js'
 import {responseDefaults} from '../extremities/foot-response.js'
 import {liftButtons,footStudies,restPanel} from './foot-identity.js'
 import {footDetailPanel,resetFootSurface,copyFootSurface} from './foot-detail-panel.js'
@@ -235,9 +236,11 @@ export function partsPanel(ctx){
   if(ctx.sub==='Measure')return measurePanel(ctx)
   const area=ctx.tab,pose=ctx.sub==='Pose',kind=pose?'pose':'shape'
   const surface=area==='Feet'&&!pose&&ctx.s.engine==='epic'
+  const contact=area==='Feet'&&footContactSupport(ctx.runtime.root,ctx.s.engine)
   const hands=area==='Hands'&&!pose&&ctx.s.engine==='epic'
   const nail=hands?'Fingernail':'Toenail',plate=hands?'fingerPlate':'toePlate'
-  const subset=digitControls.filter(x=>x.area===area&&(x.kind===kind||surface&&x.kind==='response'))
+  const subset=digitControls.filter(x=>x.area===area&&(x.kind===kind||surface&&x.kind==='response'||
+    !pose&&contact.status==='available'&&x.group==='Plantar response'))
   const read=id=>ctx.s.digits[ctx.side==='right'?'right':'left']?.[id]??ctx.s.digits[id]??responseDefaults[id]??0
   const put=(s,id,v)=>{
     const d=s.digits
@@ -290,7 +293,7 @@ export function partsPanel(ctx){
     for(const {id} of subset)copyDigitValue(s.digits,to,s.digits,ctx.side,id)
   }),'FlipHorizontal2','secondary fill'))
   if(area==='Feet')top.append(liftButtons(ctx))
-  if(area==='Feet'&&ctx.s.engine==='epic')top.append(footTestsPanel(ctx))
+  if(contact&&(ctx.runtime.root?.soles?.motion||ctx.s.engine==='epic'))top.append(footTestsPanel(ctx,footContactSupport(ctx.runtime.root,ctx.s.engine,{motion:true})))
   if(surface)top.append(footStudies(ctx))
   if(hands)top.append(handLibrary(ctx))
   if(pose){
@@ -349,7 +352,8 @@ export function partsPanel(ctx){
       }
       return slider(ctx,c,()=>read(c.id),(v,p)=>ctx.edit(s=>put(s,c.id,v),p),{
         inspect:{side,valid:()=>ctx.side===side},aria:group+' '+c.label,saved:s=>saved(s,c.id),restore:()=>restore([c]),
-        disabled:c.plate||c.fingerPlate?plateOff:undefined,
+        disabled:contact&&contact.status!=='available'&&(group==='Plantar response'||c.id==='padCompression')?()=>true:
+          c.plate||c.fingerPlate?plateOff:undefined,
         title:()=>(c.plate||c.fingerPlate)&&plateOff()?'Enable raised '+nail.toLowerCase()+'s in Nails':group+' · '+c.label
       })
     })
