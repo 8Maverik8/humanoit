@@ -54,6 +54,24 @@ import {freeze,sameValue} from './snapshots.js'
 const clone=structuredClone
 let frozen
 const query=new URLSearchParams(location.search)
+let safeGraphics=query.get('graphics')==='safe'
+function onGraphics(state){
+  safeGraphics=true
+  const viewport=ctx.dom.host.parentElement
+  let notice=viewport.querySelector('.graphics-notice')
+  if(!notice){
+    notice=span('graphics-notice')
+    notice.setAttribute('role','status')
+    viewport.append(notice)
+  }
+  notice.textContent={
+    safe:'Safe graphics · Untextured preview',
+    lost:'Graphics interrupted. Waiting for your browser to restore the viewport. Save your changes.',
+    restored:'Graphics restored · Safe graphics · Untextured preview',
+    shader:'A shader failed. Switched to safe graphics with an untextured preview.',
+    failed:'Preview paused. Save your changes before reopening the editor.'
+  }[state]
+}
 const requestedFile=query.get('project')
 // A file link opens the saved character, even if this tab last showed a
 // preset. Only view options may accompany it, never demo state overrides.
@@ -334,7 +352,7 @@ const ctx={
       ctx.joint=ctx.boneEnd=null
       ctx.eyes.set('off')
       ctx.view?.dispose();ctx.guides?.dispose();ctx.stage?.dispose()
-      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true})
+      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true,safeGraphics,onGraphics})
       ctx.dom.diagnostics.attach()
       ctx.dom.references.attach()
       ctx.view=cameraTools(ctx.stage,ctx.dom.host)
@@ -829,6 +847,7 @@ bindDialogs(ctx)
 ctx.files=projectWorkspace(ctx)
 ctx.assistant=editorSession(ctx)
 export async function start(choice,previousEntry=history.state){
+  if(choice?.safeGraphics)safeGraphics=true
   // The wizard is a view in this history entry, independent of the selected
   // project. Launcher choices and explicit editor links own their startup.
   const restoreWizard=!choice&&!query.size&&history.state?.wizardOpen
@@ -1018,7 +1037,7 @@ export async function start(choice,previousEntry=history.state){
       }else if(footStudy&&!warning&&!params.has('motion')){
         await ctx.motion.start('Footsie',0,0)
       }else if(params.get('dynamic')==='1')await ctx.motion.startRoutine(0,{automatic:true})
-      else if(!warning&&!params.has('dynamic')&&!params.has('motion')&&!params.has('compare'))ctx.motion.restoreRoutine()
+      else if(!safeGraphics&&!warning&&!params.has('dynamic')&&!params.has('motion')&&!params.has('compare'))ctx.motion.restoreRoutine()
       params.delete('dynamic')
     }
     const custom=params.get('import')==='custom',example=['camera','head'].includes(params.get('example'))?params.get('example'):params.get('example')==='1'

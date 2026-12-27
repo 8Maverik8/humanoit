@@ -6,6 +6,12 @@ Start with [Run locally](../README.md#run-locally). This walkthrough uses the Pe
 
 Choose **New Project** to load Petite. Once the character appears, you can edit the body and face. The browser caches verified files for future visits. If the character fails to load, check the local preview server and choose **Try again**.
 
+If the viewport freezes or stays blank, check **Safe graphics** in the launcher before choosing a project or template. The [safe Petite preview](https://humanoit.dev/editor?preset=asian&graphics=safe) starts with a fresh character. For a local editor, add `?preset=asian&graphics=safe` to the editor address.
+
+Safe graphics uses a simple, untextured preview without shadows or post-processing. Transparent details and some hair are hidden. The preview also affects viewport images and thumbnails. It leaves your project's materials and quality settings intact. To return to the full preview, save your work and reopen the project from the launcher with **Safe graphics** unchecked.
+
+If the browser loses its graphics context, the editor waits for the browser to restore it and tries the simple preview. A failed shader can also trigger this fallback. Save your changes before closing the tab, especially if the preview pauses again.
+
 For tools that run on your computer, see [Companion setup](companion.md#first-use). The connection prompts below apply when using those tools.
 
 | If you see… | Try this |
