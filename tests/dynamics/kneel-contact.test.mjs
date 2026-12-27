@@ -87,3 +87,21 @@ test('the ankle bridge follows a pointed ankle, leaving the heel, forefoot and n
   assert.deepEqual(frame.positions.slice(0,3),posed.slice(0,3))
   assert.deepEqual(frame.positions.slice(6),posed.slice(6))
 })
+
+test('first heel load does not switch off relief masking downhill',()=>{
+  function downhill(gap){
+    const {contact,frame}=fold(.09,2,true)
+    frame.seatMask=new Float32Array(18)
+    for(let i=0;i<18;i++){
+      // Nine rows; the middle vertex is 12 mm downhill from first touch.
+      const d=(i%3)*.013-.001
+      frame.positions[3*i+1]=.09-.25*d+(i<9?0:d/12+gap)
+      frame.positions[3*i+2]=-.4125-d
+    }
+    const {heel}=contact(frame,1,true)
+    assert.equal(heel>0,gap<0)
+    return frame.seatMask[4]
+  }
+  const before=downhill(.000001),after=downhill(-.000001)
+  assert.ok(before>.5&&Math.abs(after-before)<.002)
+})
