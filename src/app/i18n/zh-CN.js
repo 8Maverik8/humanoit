@@ -172,7 +172,8 @@ export default {
       [/^SAFE-Hair runs locally with (.+)\. Allow 1–2 minutes, or longer on the first run\.$/, 'SAFE-Hair 在本地以 $1 运行。大约需要 1–2 分钟，首次运行可能更久。'],
       [/^Meshy job · (.+)$/, 'Meshy 任务 · $1'],
       [/^Earlier job · (.+)$/, '先前任务 · $1'],
-      [/^Delete (.+) from library$/, '从资源库删除 $1']
+      [/^Delete (.+) from library$/, '从资源库删除 $1'],
+      [/^The motion provider answered with an error \((\d+)\)\.$/, '动作生成服务返回错误（$1）。']
     ]
   }
 }
