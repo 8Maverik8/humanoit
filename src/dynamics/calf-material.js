@@ -34,16 +34,20 @@ export function calfMaterial({nodes,cells,node,rows,sides},fit){
     steps.push({a,b,c,d,label,volume,inv:1/det,bulk,plane:glide?plane:-1})
   }
   const p=rest.slice(),uv=new Float64Array(2)
+  const offsets=new Float64Array(modes[0].length)
   function expand(q){
+    // Project contiguous columns into a free-coordinate displacement.
+    // Preserve the modal summation order for each coordinate.
+    offsets.fill(0)
+    for(let k=0;k<q.length;k+=2){
+      const a=modes[k],b=modes[k+1]??a,u=q[k],v=q[k+1]??0
+      for(let j=0;j<offsets.length;j++)offsets[j]=offsets[j]+u*a[j]+v*b[j]
+    }
     let magnitude=0
     for(let i=0;i<nodes.length;i++){
       const j=free[i]
       if(j<0)continue
-      let x=0,y=0,z=0
-      for(let k=0;k<q.length;k++){
-        const b=modes[k]
-        x+=q[k]*b[j];y+=q[k]*b[j+1];z+=q[k]*b[j+2]
-      }
+      const x=offsets[j],y=offsets[j+1],z=offsets[j+2]
       p[3*i]=rest[3*i]+x;p[3*i+1]=rest[3*i+1]+y;p[3*i+2]=rest[3*i+2]+z
       magnitude=Math.max(magnitude,x*x+y*y+z*z)
     }
