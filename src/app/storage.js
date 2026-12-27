@@ -1,4 +1,5 @@
 import {checkPipelines,isFillPipeline} from '../studio/preview-pipelines.js'
+import {globalScale} from '../character/global-scale.js'
 import {checkContour} from '../epic/contour.js'
 import {checkProportions} from '../epic/proportions.js'
 import {checkNeckFit} from '../survey/neck.js'
@@ -46,7 +47,7 @@ import {normalizeCloseLights} from '../studio/close-light.js'
 import {readViewpoint} from '../studio/view.js'
 import {validateGroom,retiredCut} from '../hair-studio/curves.js'
 import {project,names,faceSettings,lookFor,presetsFor} from './models.js'
-import {donorsFor} from './studio-presets.js'
+import {donorsFor,knownEngine,savedEngine} from './studio-presets.js'
 import {poses as momentumPoses} from '../body/parameters.js'
 import {presets,poses} from '../epic/index.js'
 import {defaultRanges} from '../epic/ranges.js'
@@ -114,6 +115,7 @@ export function labelOf(key){
 }
 import {profile as dynamicsProfile} from '../dynamics/engine.js'
 export function normalizeProject(input,library){
+  const engine=savedEngine(input)
   if(!plain(input)||!input.preset&&!input.targets)throw Error('Choose a Humanoit project or MetaHuman DNA file')
   // Garment images and pattern records have their own validation and size limits.
   const {wardrobe,faceLibrary,lipLibrary,...ordinary}=input
@@ -138,7 +140,6 @@ export function normalizeProject(input,library){
   const source=safe(ordinary)
   if(offsets!==undefined)source.head.partOffsets={...offsets}
   if(plain(source.look))Object.assign(source.look,maps)
-  const engine=source.engine==='momentum'?'momentum':'epic'
   const key=engine==='epic'&&source.version===3&&source.preset==='petite'?'asian':source.preset||'neutral'
   const native=engine==='epic'&&okKey(key)?library?.get(key):null
   if(!native&&key!=='neutral'&&!presetsFor(engine).includes(key))throw Error('This project references an unavailable preset')
@@ -354,6 +355,7 @@ export function normalizeProject(input,library){
   s.ranges={...defaultRanges,...s.ranges}
   if('creatorFit' in s.ranges)s.ranges.creatorFit=s.ranges.creatorFit===true
   s.ranges.multiplier=clamp(+s.ranges.multiplier||2.5,1,5)
+  if('globalScale' in source)s.globalScale=globalScale(source)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
   const slots=['outer','head','bottom','body','face','groom',...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
@@ -537,7 +539,7 @@ export function checkedFace(row){
 export function checkedRecipe(row){
   // Reuse the editor's existing decoders for controls and the fixed-size
   // pigment map. No recursive collections or attachment references.
-  const face=captureFace(normalizeProject({engine:'epic',preset:'neutral',head:row.head,look:{...row.look,...row.lighting}}))
+  const face=captureFace(normalizeProject({engine:savedEngine(row),preset:'neutral',head:row.head,look:{...row.look,...row.lighting}}))
   if(row.recommendedFill===undefined)delete face.recommendedFill
   else{
     if(!isFillPipeline(row.recommendedFill))throw Error('Invalid face render pipeline.')
@@ -547,7 +549,7 @@ export function checkedRecipe(row){
 }
 export async function listFaces(){
   const rows=await tx('assets','readonly',t=>t.getAll(IDBKeyRange.bound('face:','face:~')))
-  return rows.sort((a,b)=>b.updated-a.updated).map(checkedFace)
+  return rows.filter(row=>knownEngine(row)==='epic').sort((a,b)=>b.updated-a.updated).map(checkedFace)
 }
 export async function saveFace(row){
   const face=checkedFace(row)
@@ -583,6 +585,7 @@ function checkProjectSize(doc,length){
 function readDocument(bytes){
   if(bytes.byteLength>projectBudget+lipBudget)throw Error('Choose a valid Humanoit file')
   const doc=JSON.parse(strFromU8(bytes))
+  savedEngine(doc)
   checkProjectSize(doc,bytes.byteLength)
   return doc
 }

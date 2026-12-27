@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createFootContact,plantarBinding} from '../../src/extremities/foot-contact.js'
-import {createPlantarField,heelSink,motionPadInputs} from '../../src/dynamics/plantar.js'
+import {createFootContact,bindSole} from '../../src/extremities/foot-contact.js'
+import {soleMap} from '../../src/epic/soles.js'
+import {createPadContact} from '../../src/dynamics/pad-contact.js'
+import {heelSink,motionPadInputs} from '../../src/dynamics/plantar.js'
 
 // Synthetic welded heel with five independently supported rays. Distances
 // in metres, descending from the wall at positive Y to the plantar centre.
@@ -25,6 +27,7 @@ function fixture(){
   const instep=node(.11,.056,.06,0),wall=node(.11,.014,.05,0)
   const other=node(-.15,0,-.025,0)
   const data={anchor:new Float32Array(anchor),offsets,jointIds,jointNames}
+  data.soles=soleMap(data)
   const contact=createFootContact(data)
   function solve(settings,params={},lift=[]){
     const p=data.anchor.slice()
@@ -62,12 +65,12 @@ test('only ground support drives heel sink, bounded at high compliance',()=>{
 
 test('11 independent chamber signals, raised pads release, pressure and wall deformation agree',()=>{
   const {heel,ball,tips,data,other}=fixture()
-  const {groups,freedom}=plantarBinding(data,'left')
-  const field=createPlantarField(data.anchor,groups,freedom)
+  const sole=bindSole(data,'left')
+  const field=createPadContact(sole.surface)
   const p=data.anchor.slice(),pressure=new Float32Array(p.length/3)
   for(const k of [...ball[2],...tips[3]])p[k+1]+=.015
   const before=p.slice()
-  const chambers=field(p,pressure,{padResponse:100},{share:.5})
+  const chambers=field(sole.sample(data,p,pressure),{padResponse:100},{share:.5})
   assert.equal(chambers.length,11)
   for(const [i,c] of chambers.entries()){
     assert.equal(c.travel>0,i!==3&&i!==9)
@@ -102,17 +105,18 @@ test('disable restores original contacts, and settings affect only their intende
 })
 
 test('a lifted toe recovers its thickness while its neighbour still bears the IK drop',()=>{
-  const {data,tips}=fixture(),{groups,freedom}=plantarBinding(data,'left')
-  const field=createPlantarField(data.anchor,groups,freedom)
+  const {data,tips}=fixture()
+  const sole=bindSole(data,'left')
+  const field=createPadContact(sole.surface)
   const pressure=new Float32Array(data.anchor.length/3),whole=.004
   const big=tips[0][0],second=tips[1][0]
   let previous=0
   for(let i=0;i<=24;i++){
     const p=data.anchor.slice(),rise=i*.0005
-    for(const k of groups.flat())p[k+1]-=whole
+    for(const k of data.soles.left.indices)p[k+1]-=whole
     for(const k of tips[0])p[k+1]+=rise
     pressure.fill(0)
-    field(p,pressure,{padResponse:100},{share:.5,whole})
+    field(sole.sample(data,p,pressure),{padResponse:100},{share:.5,whole})
     assert.ok(p[big+1]>=previous)
     assert.equal(p[second+1],0)
     assert.equal(pressure[second/3],1)
@@ -125,8 +129,9 @@ test('a lifted toe recovers its thickness while its neighbour still bears the IK
 })
 
 test('forefoot support releases the raised heel without changing a planted or airborne foot',()=>{
-  const {heel,data,ball,tips}=fixture(),{groups,freedom}=plantarBinding(data,'left')
-  const field=createPlantarField(data.anchor,groups,freedom),points=groups.flat()
+  const {heel,data,ball,tips}=fixture()
+  const sole=bindSole(data,'left')
+  const field=createPadContact(sole.surface),points=data.soles.left.indices
   function step(gap,share=1,toeGap){
     const p=data.anchor.slice(),pressure=new Float32Array(p.length/3)
     const whole=.004
@@ -137,7 +142,7 @@ test('forefoot support releases the raised heel without changing a planted or ai
       for(const k of tips[0])p[k+1]+=toeGap
     }
     const before=p[heel[0]+1]
-    const chambers=field(p,pressure,{padResponse:100},{share,whole,previous:1})
+    const chambers=field(sole.sample(data,p,pressure),{padResponse:100},{share,whole,previous:1})
     return {chambers,y:p[heel[0]+1],before,pressure}
   }
   const plant=step(0),released=step(.015),clear=step(.015,1,.030)
@@ -201,13 +206,14 @@ test('a change of supporting leg recovers the contour independently of its prese
 })
 
 test('arch deflection follows the posed foot, independent of the IK drop',()=>{
-  const {data,instep}=fixture(),{groups,freedom}=plantarBinding(data,'left')
-  const field=createPlantarField(data.anchor,groups,freedom)
+  const {data,instep}=fixture()
+  const sole=bindSole(data,'left')
+  const field=createPadContact(sole.surface)
   const sag=whole=>{
     const p=data.anchor.slice(),pressure=new Float32Array(p.length/3)
-    for(const k of groups.flat())p[k+1]-=whole
+    for(const k of data.soles.left.indices)p[k+1]-=whole
     const y=p[instep+1]
-    field(p,pressure,{padResponse:100},{share:.5,whole})
+    field(sole.sample(data,p,pressure),{padResponse:100},{share:.5,whole})
     return y-p[instep+1]
   }
   assert.ok(sag(0)>0)
