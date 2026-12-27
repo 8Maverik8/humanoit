@@ -19,6 +19,7 @@ import {creatorOn,skinFor} from '../skin/creator.js'
 import {defaults} from '../portrait/complexion.js'
 import {copyDigitValue,restoreKeys,restoreNailPolish} from './reset.js'
 import {faceFidelityStudy} from '../content/face-fidelity.js'
+import {naturalHandNails,naturalFootNails} from '../content/nail-looks.js'
 import {groomBrushPanel} from './groom-brush.js'
 import {fidelitySwitch,fiberPanel} from './fidelity-panel.js'
 import {lashPanel} from './dental-panel.js'
@@ -264,9 +265,9 @@ export function partsPanel(ctx){
       }else copyDigitValue(s.digits,side,base.digits,side,id)
     }
   })
-  function preset(values){
+  function preset(values,fields=subset){
     ctx.edit(s=>{
-      for(const {id} of subset){
+      for(const {id} of fields){
         if(side!=='both'&&values[id]==null&&s.digits[id]==null)delete s.digits[side][id]
         else put(s,id,values[id]??0)
       }
@@ -362,6 +363,16 @@ export function partsPanel(ctx){
       const scope=creatorOn(ctx.s.look)?hands?'both hands':'both feet':'all fingernails and toenails'
       list.splice(1,0,...polishControls(ctx,nail),info('Polish applies to '+scope+'. '+(hands?
         'Adjust the free edge, tilt and taper in each finger section.':'Adjust raised plates in each toe section. Hosiery hides the plates.')))
+      const natural=hands?naturalHandNails:surface?naturalFootNails:null
+      if(natural){
+        // Per-digit nail controls live in the other sections, so the chip
+        // covers every nail control rather than only this group.
+        const nails=subset.filter(c=>c[hands?'fingerPlate':'plate'])
+        const chip=button(natural.name,()=>preset(natural.values,nails),'','chip',natural.description)
+        chip.dataset.id=natural.id
+        ctx.watch(()=>pressed(chip,nails.every(c=>saved(ctx.s,c.id).every(v=>v===(natural.values[c.id]??0)))))
+        list.unshift(div('chip-grid',chip))
+      }
       if(!hands&&ctx.s.look.clothing!==false&&ctx.s.look.stockings>0)
         list.push(button('Remove hosiery',()=>ctx.edit(s=>{s.look.stockings=0},'commit',{panel:true}),'Eye','secondary fill'))
     }
