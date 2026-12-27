@@ -71,6 +71,10 @@ With **Face fidelity** on, the standard head aims each eye separately so the eye
 
 **Release** keeps the expression. Editing gaze manually, undoing or loading a project releases the point. The project saves the eye pose. Idle and cursor motion remain independent preview effects.
 
+## Adjust chest volume independently
+
+In **Body → Params → Upper Torso → Breasts**, raise **Flat chest** to reduce volume without changing **Masculine/Feminine**. Try 50% first and check the side view. At 100% the surface follows the rib cage and the soft tissue motion fades out. If the chest is already flatter, it stays as it is. Choose **Left** or **Right** for an asymmetric edit. Return to 0% to recover the other shape settings.
+
 ## Shape a face in three views
 
 For a realistic close-up, [start with a stubble portrait](face-fidelity.md) and follow the face through grooming, skin detail, expression tests and export.

@@ -1,8 +1,10 @@
+import {flattenChest} from './chest-wall.js'
 import {settleBreasts} from './breast-physics.js'
 import {clamp,smooth} from '../math/mesh.js'
 
 export const breastControls=[
   ['size','Size',-30,45,'%','Grow around the existing centers. Spacing stays fixed.'],
+  ['flatten','Flat chest',0,100,'%','Blend toward the natural rib cage. At 100%, other breast shaping and motion fade out.'],
   ['projection','Projection',-12,20,'mm','Move the front surface forward or back.'],
   ['width','Width',-25,25,'%','Widen or narrow the base around each center.'],
   ['roundness','Roundness',-100,100,'%','Change the transition from a tapered profile to a rounded one.'],
@@ -84,9 +86,11 @@ export function shapeBreasts(data,rest,input,bindings){
   if(!settings)return rest
   const physics=settings.physics&&settings.physics.enabled!==false
   const p=rest.positions.slice()
-  for(const {side,center,sign,points} of patches(data)){
+  for(const region of patches(data)){
+    const {side,center,sign,points}=region
     if(!settings[side])continue
     const {size=0,projection=0,width=0,roundness=0,upper=0,lower=0,lift=0,spacing=0}=settings[side]
+    const flat=settings[side].flatten
     const gravity=physics?0:settings[side].gravity||0
     const cx=p[center],cy=p[center+1]
     for(const pt of points){
@@ -103,6 +107,9 @@ export function shapeBreasts(data,rest,input,bindings){
         .21*upper*pt.upper+.16*lower*pt.lower+.10*gravity*(pt.lower-pt.upper)
       p[i+2]+=.001*edge*(depth < -12 ? -12+7*Math.tanh((depth+12)/7) : depth)
     }
+    // Only attenuate motion by the blend that was actually applied.
+    // settings is a validated copy, leaving the requested slider intact.
+    if(flat)settings[side].flatten=flattenChest(data,region,rest.positions,p,flat,bindings)
   }
   const breastCages=physics?settleBreasts(p,patches(data),settings,rest.positions,bindings):null
   return {...rest,positions:p,breastCages}
