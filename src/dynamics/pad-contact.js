@@ -9,10 +9,12 @@ export function createContactStep(soles){
     for(const foot of feet){
       const {side}=foot
       const share=clamp(side==='left'?left:right,0,1)
-      if(!share)continue
+      const settings=digits?.[side],previous=previousLoad?.[side]
+      // Retain the previous strain through unloading, never its pressure.
+      if(!share&&!(previous>0&&padStrength(settings)))continue
       // A stored gesture blends against its original, even at equal support.
-      const classic=manual?(manual[side]?.padCompression??manual.padCompression??0)*.01:share
-      foot.solve(sample(side),digits?.[side],{floor,share,classic,previous:previousLoad?.[side],heel:compression?.[side]})
+      const classic=share&&manual?(manual[side]?.padCompression??manual.padCompression??0)*.01:share
+      foot.solve(sample(side),settings,{floor,share,classic,previous,heel:compression?.[side]})
     }
   }
 }

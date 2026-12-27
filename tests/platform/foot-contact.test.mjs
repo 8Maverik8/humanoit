@@ -50,15 +50,20 @@ function fixture(dense=false,size=1){
   return body
 }
 
-test('Humanoit classic, blended and enhanced soles match the original skin and overlay',()=>{
+test('Humanoit classic, blended and enhanced soles match their pinned skin and overlay',()=>{
   const body=fixture(),contact=createFootContact(body)
-  const hash=createHash('sha256')
-  for(const padResponse of [0,60,100]){
+  // Classic stays byte-identical to 36021fa. Enhanced pads spread from
+  // yielding chambers only, which moves the rim without changing pressure.
+  const expected=[
+    [0,'3b8d45fa0244db947df26683412e73965cda11f08eb82e18d4d304a05dcc006a'],
+    [60,'fb8f898557b18d182429f18323b6990b1a46de3125d28fddd79dbb7181f8ba11'],
+    [100,'b6e2a4dd1730b11853b69e18996bf59a2c236e30a596772bd9694491b92b87bb']
+  ]
+  for(const [padResponse,hash] of expected){
     const p=body.anchor.slice()
     contact.apply(p,{left:.8,right:.2,previousLoad:{left:.4,right:.6},digits:{left:{padResponse},right:{padResponse}}})
-    hash.update(p).update(contact.pressure)
+    assert.equal(createHash('sha256').update(p).update(contact.pressure).digest('hex'),hash)
   }
-  assert.equal(hash.digest('hex'),'0c919be165b4a2b3093de5e1bac00ecb2a8f5ed738761909baa352488ba37a7a')
 })
 
 // The second skin has eight rim samples, right first, and a root followed

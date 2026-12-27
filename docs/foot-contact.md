@@ -25,7 +25,8 @@ littletoe). Region entries are XYZ offsets into that sole's sample buffer.
 The frame must come from that exact surface. The adapter supplies posed
 positions, outward unit normals, rest areas in m² (one third of each
 incident triangle), lateral freedom from 0 to 1, optional heel weights for
-the transition through the arch and a binding that writes
+the transition through the arch (also used to taper instep movement),
+and a binding that writes
 the adjusted positions and relative pressure back to the skin.
 
 Coordinates are right-handed world metres, +X left, +Y up, +Z forward.
@@ -45,8 +46,9 @@ sparse pressure together. Rig-only export carries no pressure field.
 
 ## Regression checks
 
-`tests/platform/foot-contact.test.mjs` pins the original Humanoit result
-from 36021fa on a synthetic skin. The second mesh reverses foot and digit
+`tests/platform/foot-contact.test.mjs` pins the classic result from
+36021fa and the enhanced solver’s depth-weighted pad spread on a
+synthetic skin. The second mesh reverses foot and digit
 order, adds a root joint, shifts the rest origin by 60 mm and doubles rim
 sampling. Compare corresponding pads at 90% and 110% scale.
 
