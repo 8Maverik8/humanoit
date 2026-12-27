@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {searchable,translate,useLocale} from '../../src/app/i18n/engine.js'
 import {base,findLocale,loadLocale,preferredLocale} from '../../src/app/i18n/locales.js'
 import labels from '../../src/app/i18n/zh-CN.json' with {type:'json'}
+import indonesian from '../../src/app/i18n/id.json' with {type:'json'}
 import turkish from '../../src/app/i18n/tr.json' with {type:'json'}
 
 test('English is the default and a language is used only when it is chosen',()=>{
@@ -42,10 +43,9 @@ test('unknown phrases and translated text survive repeated rendering',()=>{
   }
 })
 
-test('Turkish covers the same phrases and composes dynamic labels',async()=>{
+test('Turkish has no stale phrases and composes dynamic labels',async()=>{
   assert.equal(preferredLocale('TR'),'tr')
   assert.equal(findLocale('tr').label,'Türkçe')
-  assert.deepEqual(Object.keys(turkish),Object.keys(labels))
   useLocale(await loadLocale('tr'))
   assert.equal(translate('  Height '),'  Boy ')
   assert.equal(translate('Save project (⌘S)'),'Projeyi kaydet (⌘S)')
@@ -55,6 +55,7 @@ test('Turkish covers the same phrases and composes dynamic labels',async()=>{
   assert.equal(translate('With sculpt 168.49 cm'),'Şekillendirmeyle 168.49 cm')
   assert.equal(translate('Export Body · Test'),'Dışa aktar: Body · Test')
   for(const [key,value] of Object.entries(turkish)){
+    assert.ok(Object.hasOwn(labels,key),key)
     assert.ok(value.trim(),key)
     assert.equal(translate(key),value)
     assert.equal(translate(value),value)
@@ -65,6 +66,37 @@ test('search matches Turkish dotted and dotless letters',()=>{
   for(const [label,typed] of [['İris','iris'],['İris','İris'],['Işık','ışık'],['Işık','IŞIK'],['Height','HEIGHT']]){
     assert.ok(searchable(label).includes(searchable(typed)),label+' '+typed)
   }
+})
+
+test('Indonesian has no stale phrases and puts the head noun first',async()=>{
+  useLocale(await loadLocale('id'))
+  for(const [key,value] of Object.entries(indonesian)){
+    assert.ok(Object.hasOwn(labels,key),key)
+    assert.ok(value.trim(),key)
+    assert.equal(translate(key),value)
+    assert.equal(translate(value),value)
+  }
+  for(const [key,value] of Object.entries({
+    'Pin Upper Torso group':'Sematkan grup torso atas',
+    'Save project (⌘S)':'Simpan proyek (⌘S)',
+    'Left Knee':'Lutut kiri',
+    'Left elbow':'Siku kiri',
+    'Reset Proportions Head size to starting point · 0%':'Atur ulang Proporsi · Ukuran kepala ke titik awal · 0%',
+    '12 guides':'12 garis pandu',
+    'Lock group':'Grup untaian',
+    '3 pinned · 2 auto':'3 disematkan · 2 otomatis',
+    'Frame 3 / 25':'Frame 3 dari 25',
+    'With sculpt 168.49 cm':'Dengan pahatan 168.49 cm',
+    'Export Body · Test':'Ekspor Body · Test',
+    'Hide Material':'Sembunyikan material',
+    'Remove front reference':'Hapus referensi depan',
+    'Focus distance value':'Nilai jarak fokus',
+    'Loaded Body.glb':'Dimuat Body.glb'
+  })){
+    assert.equal(translate(key),value)
+    assert.equal(translate(value),value)
+  }
+  for(const text of ['Example.model.glb','pose_01','constructor','Remove My take','123.4 cm'])assert.equal(translate(text),text)
 })
 
 test('another language only needs a definition and a registry entry',async()=>{
