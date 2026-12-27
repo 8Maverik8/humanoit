@@ -1,3 +1,4 @@
+import {validAge,setAge} from '../character/age.js'
 import {checkPipelines,isFillPipeline} from '../studio/preview-pipelines.js'
 import {globalScale} from '../character/global-scale.js'
 import {checkContour} from '../epic/contour.js'
@@ -203,6 +204,11 @@ export function normalizeProject(input,library){
   if('localContours' in s.detail)checkContour(s.detail.localContours)
   if('proportions' in s.detail)checkProportions(s.detail.proportions)
   if('proportionVersion' in s.detail&&s.detail.proportionVersion!==2)throw Error('Unsupported body proportion version.')
+  if('age' in s.detail){
+    const {age}=s.detail
+    if(!validAge(age))throw Error('Invalid adult age.')
+    setAge(s,age)
+  }
   if('muscleDefinition' in s.detail){
     const v=s.detail.muscleDefinition
     if(!Number.isFinite(v)||v<0||v>100)throw Error('Invalid muscle definition')

@@ -1,4 +1,5 @@
 import {flattenChest} from './chest-wall.js'
+import {ageBody} from '../character/age.js'
 import {settleBreasts} from './breast-physics.js'
 import {clamp,smooth} from '../math/mesh.js'
 
@@ -17,10 +18,10 @@ export const breastControls=[
 
 // These Params edits stay independent of the optional Sculpt stack.
 export function activeDetail(s){
-  if(s.custom!==false)return s.detail
-  const {breasts,glutes,muscleDefinition,proportions,proportionVersion,localContours}=s.detail||{}
-  return {...(breasts&&{breasts}),...(glutes&&{glutes}),
+  const {age,breasts,glutes,muscleDefinition,proportions,proportionVersion,localContours}=s.detail||{}
+  const detail=s.custom!==false?s.detail:{...(breasts&&{breasts}),...(glutes&&{glutes}),
     ...(proportions&&{proportions}),...(proportionVersion&&{proportionVersion}),...(localContours&&{localContours}),...(muscleDefinition&&{muscleDefinition})}
+  return age?ageBody(detail,age):detail
 }
 
 export const physicsControls=[

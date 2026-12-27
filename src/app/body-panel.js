@@ -1,3 +1,4 @@
+import {ageControl,ageOf,setAge} from '../character/age.js'
 import {contourGroups} from '../epic/contour.js'
 import {proportions,editProportions} from '../epic/proportions.js'
 import {isRigged} from '../rig/modes.js'
@@ -174,7 +175,7 @@ function param(ctx,c){
     const adjusted=span('sculpt-reading')
     el.append(adjusted)
     ctx.watch(()=>{
-      adjusted.textContent=(ctx.s.custom||ctx.s.detail.breasts||ctx.s.detail.glutes)&&Math.abs(value()-measured())>.03?'With sculpt '+fmt(value()*factor(),2)+' '+suffix():''
+      adjusted.textContent=(ctx.s.custom||ctx.s.detail.breasts||ctx.s.detail.glutes||ctx.s.detail.age)&&Math.abs(value()-measured())>.03?'With sculpt '+fmt(value()*factor(),2)+' '+suffix():''
     })
   }
   return el
@@ -222,7 +223,12 @@ export function bodyParams(ctx){
       count.textContent=n+' pinned'+(ids.length>n?' · '+(ids.length-n)+' auto':'')
       clear.disabled=n===0
     })
-    if(!ctx.fixed)panel.append(shapeControls(ctx))
+    if(!ctx.fixed){
+      const age=slider(ctx,ageControl,()=>ageOf(ctx.s),(years,phase)=>ctx.edit(s=>setAge(s,years),phase),
+        {saved:ageOf,ends:ctx.showEnds})
+      panel.append(section(ctx,'Adult shape',[age,
+        info('30 keeps the original shape. Age adjusts the face, posture and waist without changing skin maps.')],true),shapeControls(ctx))
+    }
     panel.append(div('section-tools',count,clear,gear))
     if(!ctx.fixed)panel.append((ctx.runtime.root.definitionField||ctx.runtime.athletic)?muscleControl(ctx):section(ctx,'Definition',
       import.meta.env?.HUMANOIT_PROFILE_ONLY?[info('Athletic muscle definition is unavailable in this browser build.')]:[
@@ -238,7 +244,7 @@ export function bodyParams(ctx){
       ctx.watch(()=>{row.hidden=!!(ctx.s.detail.glutes&&ctx.s.detail.breasts)})
       panel.append(row)
     }
-    if(ctx.s.custom||Object.keys(ctx.s.detail||{}).some(key=>!['breasts','glutes','muscleDefinition','proportions','proportionVersion','localContours'].includes(key))){
+    if(ctx.s.custom||Object.keys(ctx.s.detail||{}).some(key=>!['age','breasts','glutes','muscleDefinition','proportions','proportionVersion','localContours'].includes(key))){
       panel.append(div('section-tools',toggle('Apply Humanoit sculpt',!!ctx.s.custom,v=>ctx.edit(s=>s.custom=v,'commit',{panel:true})),
         tool('Info','Additional shaping after the Creator fit',()=>ctx.notify('Switches the Sculpt panel edits on or off. Measurements and torso controls stay active.'))))
     }

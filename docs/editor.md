@@ -75,6 +75,12 @@ With **Face fidelity** on, the standard head aims each eye separately so the eye
 
 In **Body → Params → Upper Torso → Breasts**, raise **Flat chest** to reduce volume without changing **Masculine/Feminine**. Try 50% first and check the side view. At 100% the surface follows the rib cage and the soft tissue motion fades out. If the chest is already flatter, it stays as it is. Choose **Left** or **Right** for an asymmetric edit. Return to 0% to recover the other shape settings.
 
+## Adjust adult age
+
+Open **Body → Params → Adult shape → Age** on an editable Humanoit body. The slider runs from 20 to 80 years. At 30 you see your original shape. The age setting adjusts facial tissue, lips, nose, ears, waist and posture. You can still fine-tune individual features. Switch to **Clay** to inspect the geometry without skin maps.
+
+Save the project to keep the age editable. GLB and OBJ include the fitted shape. In MCP, set `body.age` to a whole number of years.
+
 ## Shape a face in three views
 
 For a realistic close-up, [start with a stubble portrait](face-fidelity.md) and follow the face through grooming, skin detail, expression tests and export.
