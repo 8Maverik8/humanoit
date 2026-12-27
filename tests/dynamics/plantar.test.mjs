@@ -124,6 +124,52 @@ test('a lifted toe recovers its thickness while its neighbour still bears the IK
   }
 })
 
+test('forefoot support releases the raised heel without changing a planted or airborne foot',()=>{
+  const {heel,data,ball,tips}=fixture(),{groups,freedom}=plantarBinding(data,'left')
+  const field=createPlantarField(data.anchor,groups,freedom),points=groups.flat()
+  function step(gap,share=1,toeGap){
+    const p=data.anchor.slice(),pressure=new Float32Array(p.length/3)
+    const whole=.004
+    for(const k of points)p[k+1]-=whole
+    for(const k of heel)p[k+1]+=gap
+    if(toeGap!==undefined){
+      for(const k of [...ball.flat(),...tips.slice(1).flat()])p[k+1]+=.030
+      for(const k of tips[0])p[k+1]+=toeGap
+    }
+    const before=p[heel[0]+1]
+    const chambers=field(p,pressure,{padResponse:100},{share,whole,previous:1})
+    return {chambers,y:p[heel[0]+1],before,pressure}
+  }
+  const plant=step(0),released=step(.015),clear=step(.015,1,.030)
+  assert.equal(plant.y,0)
+  assert.ok(plant.pressure[heel[0]/3]>0)
+  assert.equal(released.chambers[0].travel,0)
+  assert.equal(released.pressure[heel[0]/3],0)
+  assert.ok(released.y>released.before&&released.y<clear.y-.001)
+  assert.ok(released.y>.003)
+  assert.ok(released.pressure[tips[0][0]/3]>0)
+  assert.ok(clear.pressure.every(x=>x===0))
+  // A released load retains some prior strain but supplies no support.
+  const flight=step(.015,0)
+  assert.equal(flight.y,clear.y)
+  assert.ok(flight.pressure.every(x=>x===0))
+  let last=plant.y
+  for(let k=1;k<=220;k++){
+    const {y}=step(k*.0001)
+    assert.ok(y>=last-1e-8&&y-last<.0004)
+    last=y
+  }
+  // Unload the last supporting toe in 0.1 mm steps without a snap.
+  last=step(.015,1,0).y
+  assert.ok(last<clear.y-.001)
+  for(let k=1;k<=55;k++){
+    const {y}=step(.015,1,k*.0001)
+    assert.ok(y>=last-1e-8&&y-last<.00025)
+    last=y
+  }
+  assert.equal(last,clear.y)
+})
+
 test('an IK-compressed heel remains seated and is never lowered twice',()=>{
   const {heel,data}=fixture(),side={padResponse:100}
   const drop=heelSink(side,.5)

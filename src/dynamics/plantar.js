@@ -99,6 +99,7 @@ export function createPlantarField(anchor,groups,freedom){
       if(j>0&&j<6){bx+=w*p[k];bz+=w*p[k+2];bw+=w}
     }
     if(bw){bx/=bw;bz/=bw}
+    let purchase=0
     for(let j=0;j<count;j++){
       const ball=j>0&&j<6
       const reach=j===0?.0065:.0045
@@ -110,6 +111,9 @@ export function createPlantarField(anchor,groups,freedom){
       // 1.5 times the IK drop to bound the slope of the cubic.
       if(j>=6)release[j]=whole&&Number.isFinite(low[j])?smooth(0,1.5*whole,low[j]-reach):0
       load[j]=Math.min(1,share*2)*acceptance
+      // Use the strongest forefoot support within the shared ankle
+      // drop. A pad already below the floor also bears weight.
+      if(whole&&j)purchase=Math.max(purchase,Math.min(whole,depth[j])-low[j])
       if(sum[j]){sx[j]/=sum[j];sz[j]/=sum[j]}
       if(ball){
         const local=sum[j]?.22:0
@@ -118,6 +122,10 @@ export function createPlantarField(anchor,groups,freedom){
       }
       chamber[j]={gap:low[j],travel:depth[j]*response,pressure:load[j]}
     }
+    const stroke=Math.min(purchase,2*patch*share)
+    const rebound=stroke?smooth(0,Math.max(.5*patch,whole*response*2/3),stroke)*smooth(.00042,.0065+whole,low[0]):0
+    // At partial response leave room for the classic pad and arch pass.
+    const clearance=patch+(1-response)*.015
     for(const {k,a,b,t,rear,mobility,band,digit,tip} of nodes){
       const applied=whole+heel*rear
       const y=p[k+1]-floor
@@ -125,8 +133,6 @@ export function createPlantarField(anchor,groups,freedom){
       if(h>band*1.65&&y>=0)continue
       const head=depth[a]+t*(depth[b]-depth[a])
       const down=head+rear*(depth[0]-head)+tip*(depth[digit]-head)
-      const bearing=load[a]+t*(load[b]-load[a])
-      const amount=bearing+rear*(load[0]-bearing)+tip*(load[digit]-bearing)
       // A smooth stop keeps the bottom ring grounded with a small gap
       // between successive rings. Release the correction above the pad.
       const weight=response*smooth(band*1.35,band*.44,h)
@@ -134,9 +140,23 @@ export function createPlantarField(anchor,groups,freedom){
       const limit=shift<0?shift*response*smooth(band*1.65,0,h):Math.min(h*.98*response,shift*weight)
       const finish=Math.max(0,y-limit)
       // Keep the pressure patch and at least half the gap above it.
-      const free=tip&&limit<0&&finish>patch?Math.min(-limit*tip*release[digit],.5*(finish-patch)):0
+      let free=tip&&limit<0&&finish>patch?Math.min(-limit*tip*release[digit],.5*(finish-patch)):0
+      if(rebound&&rear&&limit<0&&finish>clearance){
+        // Return part of the upward IK correction without changing
+        // the pressure rim or consuming more than half its clearance.
+        const lift=-limit*rear*rebound,room=.5*(finish-clearance)
+        // On short rays both tapers can meet. Never undo a toe release.
+        free=Math.max(free,lift*room/(lift+room))
+      }
       p[k+1]=floor+finish-free
-      pressure[k/3]=Math.max(pressure[k/3],response*amount*smooth(patch,.00012,finish))
+      // Outside the pressure patch the interpolated load has no effect.
+      let local=0
+      if(finish<patch){
+        const bearing=load[a]+t*(load[b]-load[a])
+        const amount=bearing+rear*(load[0]-bearing)+tip*(load[digit]-bearing)
+        local=response*amount*smooth(patch,.00012,finish)
+      }
+      pressure[k/3]=Math.max(pressure[k/3],local)
       if(!down||!mobility||!spread)continue
       // Only a yielding chamber contributes a centre. A lifted
       // neighbour can have no samples; it is not at the world origin.
@@ -150,7 +170,8 @@ export function createPlantarField(anchor,groups,freedom){
       const wall=weight*rim*mobility*(1-.48*grip*smooth(band*.47,0,finish))
       const expansion=Math.min(.00365,down*spread*.64)
       const pulp=Math.min(.00055,down*spread*.28)
-      const scale=wall*(expansion*(1-tip)**2+tip**2*pulp)/Math.max(.030-.021*tip,Math.hypot(dx,dz))
+      // A zero wall has no lateral component to normalise.
+      const scale=wall?wall*(expansion*(1-tip)**2+tip**2*pulp)/Math.max(.030-.021*tip,Math.hypot(dx,dz)):0
       p[k]+=dx*scale;p[k+2]+=dz*scale
     }
     // A supported bridge yields under the heel. As the heel rises,
