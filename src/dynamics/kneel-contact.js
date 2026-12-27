@@ -181,8 +181,11 @@ export function bindKneel(body,rest,side){
     const patch=kneelPatch(lower,upper,w,h,length,compliance,braced,padding,stiffness)
     if(apply){
       for(const [j,r] of patch.rows.entries())if(r.force){
-        r.calf=stretch(lower,shin,j,w,r.plane,-1)
-        r.thigh=stretch(upper,quad,j,w,r.plane,1)
+        // A tilted strip can already cross its mean plane at first
+        // touch. Bring in lateral spread over one cell of indentation.
+        const blend=fade(r.max/pitch)
+        r.calf=blend*stretch(lower,shin,j,w,r.plane,-1)
+        r.thigh=blend*stretch(upper,quad,j,w,r.plane,1)
       }
       compress(p,vertices,sign,z,patch)
     }
