@@ -5,7 +5,7 @@ import {clamp,smooth} from '../math/mesh.js'
 
 export const breastControls=[
   ['size','Size',-30,45,'%','Grow around the existing centers. Spacing stays fixed.'],
-  ['flatten','Flat chest',0,100,'%','Blend toward the natural rib cage. At 100%, other breast shaping and motion fade out.'],
+  ['flatten','Flat chest',0,100,'%','Reduce volume and motion toward the rib cage. An already flatter shape stays unchanged.'],
   ['projection','Projection',-12,20,'mm','Move the front surface forward or back.'],
   ['width','Width',-25,25,'%','Widen or narrow the base around each center.'],
   ['roundness','Roundness',-100,100,'%','Change the transition from a tapered profile to a rounded one.'],
