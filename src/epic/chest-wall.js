@@ -2,14 +2,14 @@ import {smooth} from '../math/mesh.js'
 
 // Fair a patch in material space so the underbust can unfold as the
 // projection disappears. Moving only Z leaves a shelf at the lower fold.
-// Keep the sternum fixed and taper into the side ribs and collarbone.
+// Keep the sternum and armpit fixed, taper into the ribs and collarbone.
 const patches=new WeakMap()
 function patch(data,center,sign){
   const a=data.anchor,{neighbors,offsets}=data.topology,rows=[]
   for(let i=0;i<a.length;i+=3){
     const x=sign*a[i],y=a[i+1]-a[center+1],z=a[i+2]
-    if(x<=0||x>=.21||z<=.005||y<=-.11||y>=.132)continue
-    const free=smooth(0,.024,x)*smooth(.21,.175,x)*smooth(.005,.04,z)*
+    if(x<=0||x>=.21||z<=.040||y<=-.11||y>=.132)continue
+    const free=smooth(0,.024,x)*smooth(.21,.175,x)*smooth(.040,.065,z)*
       smooth(-.11,-.077,y)*smooth(.132,.075,y)
     // Cotangent weights account for uneven spacing. Restrict to a
     // convex average on obtuse triangles to avoid local overshoot.

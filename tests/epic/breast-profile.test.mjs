@@ -90,7 +90,7 @@ test('Flat chest unfolds the Petite lower curve without changing the rest of the
     assert.ok(small.restPositions[i]-flat.restPositions[i]>.006)
   }
   for(let i=0;i<b.anchor.length;i+=3){
-    if(Math.abs(b.anchor[i])<.21&&b.anchor[i+1]>1.13&&b.anchor[i+1]<1.39&&b.anchor[i+2]>.005)continue
+    if(Math.abs(b.anchor[i])<.21&&b.anchor[i+1]>1.13&&b.anchor[i+1]<1.39&&b.anchor[i+2]>.040)continue
     for(let k=i;k<i+3;k++)assert.equal(flat.restPositions[k],old.restPositions[k])
   }
   for(const pose of ['asianFitted','a','study','stride']){
@@ -101,4 +101,13 @@ test('Flat chest unfolds the Petite lower curve without changing the rest of the
       assert.equal(collisions.length,0,pose+' '+amount)
     }
   }
+})
+
+test('Flat chest preserves existing underarm contacts in the relaxed pose',()=>{
+  const s=stateFor('neutral','epic')
+  s.pose='relaxed'
+  const pairs=()=>contacts(calculate(b,s).positions).map(pair=>pair.join('/')).sort()
+  const initial=pairs()
+  s.detail.breasts={left:{flatten:100},right:{flatten:100}}
+  assert.deepEqual(pairs(),initial)
 })
