@@ -2,6 +2,7 @@ import {displayFootFrame} from '../motion/foot-material.js'
 import {clips as builtins,loadClip,labelOfClip,clipGroups} from '../motion/clip.js'
 import {footsie,loadFootsie} from '../motion/footsie.js'
 import {footTests} from '../motion/foot-tests.js'
+import {footContactSupport} from '../extremities/foot-contact.js'
 import {setupSitting,sittingView} from '../motion/sitting-setup.js'
 import {sitting,seatedTrack} from '../motion/sitting.js'
 import {animateIdentity} from '../motion/frame.js'
@@ -292,9 +293,18 @@ export function motionPlayback(ctx){
     }else last=null
     if(direction)raf=requestAnimationFrame(tick)
   }
+  const footMotion=clip=>clip?.footTest||clip?.footsie||clip?.seated
+  function canPlay(clip){
+    if(!footMotion(clip))return true
+    const support=footContactSupport(ctx.runtime.root,ctx.s.engine,{motion:true})
+    if(support.status==='available')return true
+    ctx.error(Error(support.reason))
+    return false
+  }
   async function start(id=selected,dir=1,seconds=null){
-    if(capture)return
-    if((id==='Voice'?!voicePage()||!voice.item:id===paired?!sequences.available():!Object.hasOwn(clips,id))||ctx.s.engine!=='epic'||ctx.loading)return
+    if(capture||!canPlay(clips[id]))return
+    if((id==='Voice'?!voicePage()||!voice.item:id===paired?!sequences.available():!Object.hasOwn(clips,id))||ctx.loading)return
+    if(!footMotion(clips[id])&&ctx.s.engine!=='epic')return
     if(dynamic||selected==='Voice'&&id!==selected)stop()
     if(clips[id]?.footsie||clips[id]?.footTest)ctx.footLift?.cancel()
     const same=selected===id
@@ -358,7 +368,7 @@ export function motionPlayback(ctx){
     if(enabled){direction=1;begin()}
   }
   function seek(seconds){
-    if(capture)return
+    if(capture||!canPlay(clips[selected]))return
     pause()
     if(ready?.footsie&&baker.pending){
       clearPreview(true)
@@ -385,7 +395,7 @@ export function motionPlayback(ctx){
     seek((Math.round(time*fps)+delta)/fps)
   }
   function selectClip(id,play=true){
-    if(!Object.hasOwn(clips,id))return
+    if(!Object.hasOwn(clips,id)||!canPlay(clips[id]))return
     const changedGroup=bodyTrack()!==(mode!=='face'&&!id.endsWith('Pose'))
     start(id,play?1:0,0)
     if(id==='Footsie'){ctx.side='both';ctx.focus('feet')}
@@ -437,7 +447,12 @@ export function motionPlayback(ctx){
     clips[id]={...item,label}
     return id
   }
-  const prompts=promptPanel(ctx,{add:addClip,play:id=>start(id,1,0),get task(){return task}})
+  // Playback also runs without a panel. Build the controls once, on first use.
+  let renderPrompts
+  function prompts(){
+    renderPrompts??=promptPanel(ctx,{add:addClip,play:id=>start(id,1,0),get task(){return task}})
+    return renderPrompts()
+  }
   function contacts(){
     const area=div('pad stack dyn-tools',h('h3','','Contact timeline'))
     const solve=button('Solve full clip',async()=>{

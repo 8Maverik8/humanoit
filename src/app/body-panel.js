@@ -10,6 +10,7 @@ import {torsoPanel} from './breast-panel.js'
 import {applyPetiteFit} from '../survey/petite-fit.js'
 import {bodyPreset} from './studio-presets.js'
 import {rangeDialog} from './range-report.js'
+import {globalSize,globalScale,fittedHeight} from '../character/global-scale.js'
 import {bodyDelta} from './body-delta.js'
 import {nativeBlendPanel} from './blend.js'
 import {surfaceControls} from '../survey/surface.js'
@@ -193,12 +194,28 @@ function fatFit(ctx){
     row('Fat fit',choose('Fat fit',[['stable','Stable'],['creator','Creator']],creator?'creator':'stable',change)),
     info(creator?'Epic’s global fit can change skeletal proportions.':'Humanoit preserves the skeleton as volume changes.'))
 }
+function sizeControl(ctx){
+  const read=()=>globalScale(ctx.s)
+  const set=(v,phase)=>ctx.edit(s=>{s.globalScale=v},phase,{scene:false})
+  const control=slider(ctx,globalSize,read,set,{saved:globalScale,ends:ctx.showEnds})
+  const height=info('')
+  ctx.watch(()=>{
+    const raw=fittedHeight(ctx.model),unit=ctx.units
+    const format=v=>round(v*unitFactor[unit],2)+' '+unit
+    const scale=read()
+    const original=scale===1?'':' ('+format(raw)+' before scaling)'
+    height.textContent=Number.isFinite(raw)?'Height '+format(raw*scale)+original:''
+  })
+  return section(ctx,'Character size',[control,height,
+    info('Scales the whole character in GLB and OBJ. The fit and viewport framing stay unchanged.')],true)
+}
+
 export function bodyParams(ctx){
   const epic=ctx.s.engine==='epic'
   const clear=button('Clear pins',()=>ctx.edit(s=>{for(const id in s.targets)if(pinned(s,id))delete s.targets[id]},'commit',{measure:true,resetFit:!ctx.s.ranges?.creatorFit}),'','link')
   const count=span('pin-count')
   const gear=pressed(tool('SlidersHorizontal','Body range tools',()=>{ctx.showRanges=!ctx.showRanges;ctx.panel(true)}),ctx.showRanges)
-  const panel=div('param-body')
+  const panel=div('param-body',sizeControl(ctx))
   if(epic){
     ctx.watch(()=>{
       const ids=Object.keys(ctx.s.targets),n=ids.filter(k=>pinned(ctx.s,k)).length

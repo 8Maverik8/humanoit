@@ -41,6 +41,7 @@ import {rangeDialog} from './range-report.js'
 import {shell,pages,libraryOverlay} from './shell.js'
 import {project} from './models.js'
 import {normalizeProject,lastSavedProject,rememberSavedProject,legacyDraft,listProjects,saveProject,saveOutfit,removeProject,saveAsset,readProject,needsPrivateCopy,labelOf,bundle,projectFilename} from './storage.js'
+import {knownEngine,savedEngine,UnsupportedEngine} from './studio-presets.js'
 import {bindRuntime,engineFor,openPreset,stateFor} from './runtime.js'
 import {editorSession} from '../automation/session.js'
 import {projectWorkspace,previousWorkspace,readWorkspaceProject} from './projects.js'
@@ -97,7 +98,7 @@ const ctx={
     return ctx.task('Opening prior draft…',async()=>{
       const draft=legacyDraft()
       delete draft.resetPoint
-      const state=normalizeProject(draft,(await engineFor(draft.engine)).library)
+      const state=normalizeProject(draft,(await engineFor(savedEngine(draft))).library)
       await ctx.replace(state,{newProject:true})
     })
   },
@@ -111,13 +112,16 @@ const ctx={
     ctx.timer=setTimeout(()=>toast.classList.remove('show'),error?6800:2800)
   },
   error(e){console.error(e);ctx.notify(e?.message||String(e),true)},
-  async task(label,fn){
+  async task(label,fn,assistantSignal){
     if(ctx.loading)return
     ctx.loading=true
     const {busy,root}=ctx.dom
     const wasInert=root.inert
     busy.textContent=label;busy.hidden=false;root.inert=true
-    try{return await fn()}catch(e){ctx.error(e)}
+    try{return await fn()}catch(e){
+      ctx.error(e)
+      if(assistantSignal&&e instanceof UnsupportedEngine)throw e
+    }
     finally{root.inert=wasInert;ctx.loading=false;busy.hidden=true}
   },
   draw(fit=false,follow=false,ranges=false,bodyEditing=false,blendPreview){
@@ -824,7 +828,7 @@ window.addEventListener('humanoit-library-installed',()=>{
 bindDialogs(ctx)
 ctx.files=projectWorkspace(ctx)
 ctx.assistant=editorSession(ctx)
-export async function start(choice){
+export async function start(choice,previousEntry=history.state){
   // The wizard is a view in this history entry, independent of the selected
   // project. Launcher choices and explicit editor links own their startup.
   const restoreWizard=!choice&&!query.size&&history.state?.wizardOpen
@@ -843,15 +847,20 @@ export async function start(choice){
     const prev=record?.state
     let origin
     const key=params.get('source')==='creator'?'neutral':params.get('preset')||choice?.preset||preview?.key
-    const engine=(params.get('engine')||choice?.engine||preview?.engine||(!key&&(workspace?.engine||prev?.engine)))==='momentum'?'momentum':'epic'
+    const asked=params.get('engine')||choice?.engine||preview?.engine||(!key&&(workspace?.engine||prev?.engine))
+    const engine=knownEngine({engine:asked})??'epic'
     // Engine progress ends before the project, materials and viewport are ready.
     const data=await engineFor(engine,f=>advance(Math.round(5+70*f),f>.59?'Preparing face and rig…':'Reading body model…'))
     advance(80,'Opening project…')
     const restoreWorkspace=!key&&!params.has('engine')
-    const draft=restoreWorkspace&&workspace?.draft?workspace:null
+    let draft=restoreWorkspace&&workspace?.draft?workspace:null
+    let warning,presetWarning
+    if(draft){
+      try{savedEngine(draft)}
+      catch(e){warning=e.message;draft=null}
+    }
     // Older draft selections only stored the preset and engine.
     const fresh=choice?.fresh||(draft&&draft.fresh!==false)
-    let warning,presetWarning
     let state=await openPreset(key||draft?.preset,engine,data.library,{onWarning:message=>{presetWarning=message}})
     const skin=params.get('skin')??preview?.skin
     if(key&&Object.hasOwn(skinLibrary,skin))state.look.skinLibrary=skin
@@ -896,7 +905,7 @@ export async function start(choice){
       try{
         state=normalizeProject(prev,data.library)
         origin=resetPoint(state,record)
-      }catch{warning='Could not reopen the saved project. Its stored copy was retained.'}
+      }catch(e){warning='Could not reopen the saved project. '+e.message}
     }
     const fitMode=params.get('fit')||(params.get('source')==='creator'?'creator':!params.has('preset')&&preview?.fitMode)
     if(engine==='epic'&&key&&['creator','stable'].includes(fitMode)&&!isRigged(state)){
@@ -962,8 +971,9 @@ export async function start(choice){
           recovered=row.key
           notice='Restored your unsaved changes. Save to keep them in the project file.'
         }
-      }catch{
-        notice='Could not restore the unsaved changes for this project version. Check the last save before continuing.'
+      }catch(e){
+        if(e instanceof UnsupportedEngine)warning=e.message
+        else notice='Could not restore the unsaved changes for this project version. Check the last save before continuing.'
       }
     }
     try{if(!recovered)await ctx.setup(state,{origin,fresh,...page})}
@@ -1021,7 +1031,8 @@ export async function start(choice){
     if(footStudy)linkedPreset.study='footsie'
     if(portraitStudy)linkedPreset.study='face-fidelity'
     const entry=linked?{presetPreview:linkedPreset}:restoreWorkspace&&workspace&&!choice?{workspace}:null
-    history.replaceState(recovered||copy?{...entry,assistantRecovery:recover}:entry,'',location.pathname+(params.size?'?'+params:'')+location.hash)
+    const nextEntry=recovered||copy?{...entry,assistantRecovery:recover}:entry
+    history.replaceState(warning?previousEntry:nextEntry,'',location.pathname+(params.size?'?'+params:'')+location.hash)
     const converting=ctx.origin.migration
     if(!recovered&&!warning&&converting)await ctx.files.finishMigration()
     if(!warning&&converting&&!converting.file)notice='Save As to keep the converted copy. The original is unchanged.'
@@ -1030,7 +1041,7 @@ export async function start(choice){
     if(copy)ctx.files.recovery.keepCopy(recover,{...copy,name:copy.name+' recovered'})
     if(!warning&&(choice||requestedFile||converting))ctx.files.remember()
     ctx.events()
-    if(warning&&(choice||requestedFile)&&!custom)ctx.files.show(true)
+    if(warning&&(choice||requestedFile||workspace?.draft)&&!custom)ctx.files.show(true)
     if(warning)ctx.notify(warning,true)
     else if(notice)ctx.notify(notice,!recovered)
     else if(presetWarning)ctx.notify(presetWarning,true)
