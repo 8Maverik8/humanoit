@@ -18,6 +18,7 @@ export default {
     },
     joiner:' · ',
     prefixes:{
+      'Apply ':'Anwenden ',
       'joint ':'Gelenk · ','Pin ':'Fixieren ','Release ':'Lösen ','Reset ':'Zurücksetzen ',
       'Increase ':'Erhöhen ','Decrease ':'Verringern ','Add ':'Hinzufügen ','Hide ':'Ausblenden ','Show ':'Anzeigen ',
       'Edit ':'Bearbeiten ','Remove ':'Entfernen ','Select ':'Auswählen ','Save ':'Speichern ','Focus ':'Fokussieren ',

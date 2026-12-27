@@ -11,6 +11,7 @@ export default {
     guard:/\p{Script=Han}/u,
     joiner:' · ',
     prefixes:{
+      'Apply ':'应用 ',
       'joint ':'关节 · ','Pin ':'固定','Release ':'取消固定','Reset ':'重置',
       'Increase ':'增加','Decrease ':'减少','Add ':'添加','Hide ':'隐藏','Show ':'显示',
       'Edit ':'编辑','Remove ':'移除','Select ':'选择','Save ':'保存','Focus ':'聚焦',

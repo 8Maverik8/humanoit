@@ -10,7 +10,7 @@ export function sourceText(element){
 }
 
 const attributes=['title','placeholder','aria-label','alt']
-const skip='script,style,code,pre,textarea,svg,canvas,[contenteditable],[translate=no],.pg-project-tab-name,.pg-project-option,.pg-welcome-project-copy,.pg-welcome-project-icon'
+const skip='script,style,code,pre,svg,canvas,[contenteditable],[translate=no],.pg-project-tab-name,.pg-project-option,.pg-welcome-project-copy,.pg-welcome-project-icon'
 const translations=new WeakMap()
 let language=base,observer
 
@@ -44,26 +44,19 @@ function walk(node){
     localize(node,'text',node.data,value=>{node.data=value})
     return
   }
-  if(node.nodeType!==1)return
-  // Textarea values stay untouched, but their labels still need translation.
-  if(node.matches(skip)){
-    if(node.matches('textarea'))for(const name of attributes)if(node.hasAttribute(name))attribute(node,name)
-    return
-  }
+  if(node.nodeType!==1||node.matches(skip))return
   if(node.matches('option:not([value])'))return
   for(const name of attributes)if(node.hasAttribute(name))attribute(node,name)
+  // Translate labels and placeholders, leaving the textarea contents untouched.
+  if(node.matches('textarea'))return
   for(let child=node.firstChild;child;child=child.nextSibling)walk(child)
 }
 function update(records){
   for(const record of records){
     const el=record.target.nodeType===3?record.target.parentElement:record.target
-    if(!el?.isConnected||el.matches('option:not([value])'))continue
-    if(el.matches('textarea')){
-      if(record.type==='attributes')attribute(el,record.attributeName)
-      continue
-    }
-    if(el.closest(skip))continue
+    if(!el?.isConnected||el.closest(skip)||el.matches('option:not([value])'))continue
     if(record.type==='attributes')attribute(el,record.attributeName)
+    else if(el.matches('textarea'))continue
     else if(record.type==='characterData')walk(record.target)
     else for(const node of record.addedNodes)if(node.isConnected)walk(node)
   }

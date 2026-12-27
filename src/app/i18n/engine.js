@@ -21,6 +21,12 @@ export function translate(text){
   return result===key?text:text.replace(key,()=>result)
 }
 
+// Fold text for search. Lowercase alone breaks Turkish: "İris" gains a combining
+// dot and "Işık" turns into "işık", so neither matches what a person types.
+export function searchable(text){
+  return text.toLowerCase().replaceAll('\u0307','').replaceAll('ı','i')
+}
+
 // A composed label keeps no space between two Han characters: "拇趾" + " 亮度".
 function tidy(text){return text.replace(/(\p{Script=Han}) (?=\p{Script=Han})/gu,'$1')}
 
@@ -56,7 +62,7 @@ function compose(key){
   }
   // A prefix that stays translated even when the rest is a value or a name.
   for(const [prefix,start] of Object.entries(rules.glued??{})){
-    if(key.startsWith(prefix)&&key.length>prefix.length)return tidy(start+compose(key.slice(prefix.length)))
+    if(key.startsWith(prefix)&&key.length>prefix.length)return tidy(start+key.slice(prefix.length))
   }
   for(const group of rules.qualifiers??[]){
     if(!key.startsWith(group+' '))continue

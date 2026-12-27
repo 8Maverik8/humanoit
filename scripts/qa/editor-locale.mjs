@@ -72,7 +72,17 @@ try{
     probe.innerHTML='<span>Height</span><code>Body</code><span translate="no">Face</span><select><option value="Body">Body</option></select>'
     document.body.append(probe)
   })
+  await page.evaluate(()=>{
+    const probe=document.getElementById('locale-probe')
+    probe.insertAdjacentHTML('beforeend','<textarea placeholder="Height">Body</textarea><textarea translate="no" placeholder="Height">Body</textarea>')
+  })
   const germanProbe=page.locator('#locale-probe')
+  const fields=germanProbe.locator('textarea')
+  assert.equal(await fields.first().getAttribute('placeholder'),'Größe')
+  assert.equal(await fields.first().inputValue(),'Body')
+  assert.equal(await fields.last().getAttribute('placeholder'),'Height')
+  await fields.last().evaluate(node=>node.setAttribute('placeholder','Hair'))
+  assert.equal(await fields.last().getAttribute('placeholder'),'Hair')
   const germanLabel=germanProbe.locator('span').first()
   assert.equal(await germanLabel.textContent(),'Größe')
   assert.equal(await germanProbe.locator('code').textContent(),'Body')
