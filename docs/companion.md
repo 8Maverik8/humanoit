@@ -35,15 +35,16 @@ Everything Companion installs or downloads lives in one folder: `HUMANOIT_HOME` 
 | `Tools` | Node.js downloaded by the install command when no compatible one is present |
 | `PrivateAssets/Companion` | Character packages (`Packages`, `Imported`), saved connections (`connections.json`) and Nano Banana and Tripo job records (`hair-jobs`) |
 | `PrivateAssets/Epic`, `Speech`, `Motion`, `Models` | Local source packs and licensed models |
+| `PrivateAssets/Oodle`, or `HUMANOIT_OODLE` if set | Your own copy of the [Oodle library](packages.md#oodle-library). Companion reads it and never downloads it |
 | `Runtimes/safe-hair`, `Runtimes/cloth-bake`, `Runtimes/python` | Portrait hair runtime, cloth solvers and the Python that uv downloads for them |
 | `Caches/uv`, `Caches/warp`, `Caches/cloth-native` | uv downloads, Warp kernels and the compiled contact library |
 | `Logs` | `Companion.log` from the Mac launcher |
 
-Your own files stay where they are, whatever `HUMANOIT_HOME` is set to, so moving or removing Companion leaves them untouched:
+Your projects and keys stay where they are, whatever `HUMANOIT_HOME` is set to, so moving or removing Companion leaves them untouched:
 
 | Location | Contents |
 | --- | --- |
-| `~/Humanoit/Projects`, or `HUMANOIT_PROJECTS` if set | Projects saved by the local dev server, and by the web editor when Companion serves the folder |
+| `~/Humanoit/Projects`, or `HUMANOIT_PROJECTS` if set | Projects and the [hair library](library.md) saved by the local dev server, and by the web editor when Companion serves the folder |
 | `~/Library/Application Support/Humanoit/api-keys.json` (Mac), `%LOCALAPPDATA%\Humanoit\api-keys.json` (Windows), `~/.config/humanoit/api-keys.json` (Linux) | Provider keys |
 
 ### Serve a Projects folder
@@ -56,9 +57,9 @@ export HUMANOIT_PROJECTS="$HOME/Humanoit/Projects"
 
 In PowerShell use `$env:HUMANOIT_PROJECTS="$HOME\Humanoit\Projects"`. The browser still needs one approved connection. Turn on **Remember this connection** so later headless runs reuse it.
 
-While no browser folder is connected, the editor lists, opens, saves and exports through Companion. A folder chosen in the browser always takes priority. `humanoit_inspect` reports the current one as `"projects":{"source":"companion","writable":true}`.
+While no browser folder is connected, the editor lists, opens, saves and exports through Companion, and keeps the [hair library](library.md) there. A folder chosen in the browser always takes priority. `humanoit_inspect` reports the current one as `"projects":{"source":"companion","writable":true}`.
 
-This is off by default. When it is on, every editor you approve or already approved can list, read and save project files in that one folder, read its meshes and **Hairstyles**, and write new GLB exports. It cannot browse subfolders or replace an existing export. Companion never sends the folder’s path to the page.
+This is off by default. When it is on, every editor you approve or already approved can list, read and save project files in that one folder, read its meshes and **Hairstyles**, write new GLB exports, and read, save and delete entries of the [hair library](library.md) in **Library**. It cannot browse other subfolders or replace an existing export. Companion never sends the folder’s path to the page.
 
 Earlier versions used `~/Library/Application Support/Humanoit/safe-hair` (Mac) or `%LOCALAPPDATA%\Humanoit\safe-hair` (Windows) for the hair runtime, `~/.local/share/ultrahuman/cloth-bake` (Mac) or `%LOCALAPPDATA%\Humanoit\cloth-bake` (Windows) for the cloth solver, `~/.cache/forma/cloth`, `~/.forma/hair-jobs` and `~/Library/Logs/Humanoit`. Without `HUMANOIT_HOME`, Companion keeps using such a folder while the new one is missing, so nothing has to move.
 
@@ -97,7 +98,7 @@ Do not delete the data root itself. `PrivateAssets` holds your character package
 
 **Packages** checks installed files. Choose **Set up editor files** and press **Download** once for every missing component. Progress covers the whole set. See the [package guide](packages.md) for the inventory, local installation paths and restrictions.
 
-**Portrait hair** can be set up in **Settings → Integrations → Companion** or **Hair → Generate**. Connect, review the components and research terms, then choose **Download**. This is a one-time download of about 1.2 GB for the model files and reference inputs, plus Python and platform-specific packages. Allow extra space during installation. No separate Python installation, API key or terminal is required. Keep Companion open. Closing the panel stops status updates until you reopen it. Setup verifies the files, builds a reference head locally and tests the models before enabling **Generate 3D Hair**. If setup fails, retry from the same panel. Verified model files are reused.
+**Portrait hair** can be set up in **Settings → Integrations → Companion** or **Hair → Hairstyle → Create new**. Connect, review the components and research terms, then choose **Download**. This is a one-time download of about 1.2 GB for the model files and reference inputs, plus Python and platform-specific packages. Allow extra space during installation. No separate Python installation, API key or terminal is required. Keep Companion open. Closing the panel stops status updates until you reopen it. Setup verifies the files, builds a reference head locally and tests the models before enabling **Generate 3D Hair**. If setup fails, retry from the same panel. Verified model files are reused.
 
 Use **Attach reference → Use photo directly** for a fully local solve. **Generate with Nano Banana** is a separate online action. Existing hairstyles and editing brushes work without installing the solver. An older Companion may still connect but lack the setup action. Update it and reconnect.
 
@@ -117,6 +118,8 @@ The probe runs a small solve including collision, fold and stitch constraints. T
 
 In the Clothing inspector, check the fit and device on the garment itself. **Metal + CPU** means the neural update runs on the GPU while integration and contact checks use the CPU. Browser caches distinguish backend results. A saved, authored drape stays portable. Different solvers can yield different folds, and a successful probe does not guarantee that every mesh will settle or be free of clipping.
 
+**MetaHuman packages** with Oodle compression need the Oodle library from your own Unreal Engine installation in `~/Humanoit/PrivateAssets/Oodle`. Companion includes no library and downloads none. It unpacks only with a file whose SHA-256 it knows. See [the Oodle library](packages.md#oodle-library).
+
 **Voice** requires `~/Humanoit/PrivateAssets/Speech`. The public installer neither includes the required `face.bin` face-control mapping nor provides a tool to generate it from MetaHuman DNA. Without the mapping, Voice is unavailable even when the editor is fully installed. If you already have the mapping, also provide the licensed `epic/Source/MetaHumanSpeech2Face/Private/DataDefs.h` and the audio encoder and animation decoder assets under `epic/data`. Install [the requirements](../scripts/speech/requirements.txt) in `Speech/.venv`. A short silence sample verifies the actual mapping and output. The bundle excludes private models and licensed packs.
 
 **AI services** use **Settings → Integrations → Nano Banana**, **Meshy**, or **Tripo**. The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
@@ -125,7 +128,7 @@ In the Clothing inspector, check the fit and device on the garment itself. **Met
 
 ## Shared architecture
 
-The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. It passes motion prompts to one port on this computer. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
+The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. The MetaHuman decoder accepts only a bounded list of compressed blocks and returns their bytes, without paths or file names. It passes motion prompts to one port on this computer. It has no general file or command endpoint. Project and [hair library](library.md) routes exist only when a [Projects folder is served](#serve-a-projects-folder). The site must run on a dedicated, trusted origin.
 
 The [browser client](../src/platform/web/companion.js) waits for explicit use. An unpaired status request reveals the service identifier, protocol and support for remembering connections. Approval is a separate, non-embeddable loopback window. It validates the requested origin and uses a single-use challenge. The page verifies the popup, its origin and a random nonce. The grant is bound to the exact editor origin. The popup explicitly states when the grant can survive restarts. For a remembered connection, Companion stores the origin and a SHA-256 hash of the token in `~/Humanoit/PrivateAssets/Companion/connections.json`. This browser keeps the encrypted token in the site’s IndexedDB and checks it with Companion before use. Turning off remembering removes both saved records and leaves a temporary session in memory. Temporary sessions end on disconnect, page exit, Companion restart or after twelve hours. URLs and projects never include the grant. Approval grants the trusted editor access to all companion services, including provider settings. It does not authorize an MCP assistant to use them.
 

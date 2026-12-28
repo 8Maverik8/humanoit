@@ -10,6 +10,9 @@ const counts={
   pinned:'sabit',active:'etkin',fps:'FPS'
 }
 
+// A cause at the end of a message is translated when the catalog has it.
+const because=cause=>cause?' '+(Object.hasOwn(catalog,cause)?catalog[cause]:cause):''
+
 export default {
   id:'tr',
   label:'Türkçe',
@@ -100,7 +103,7 @@ export default {
       'Preparing ':'Hazırlanıyor: ','Reading ':'Okunuyor: ','Reducing ':'Azaltılıyor: ','Resetting ':'Sıfırlanıyor: ',
       'Settled ':'Yerleşti: ','Testing ':'Test ediliyor: ','Trimmed ':'Kırpıldı: ','Untitled ':'Adsız ',
       'Breast ':'Göğüs ','Glute ':'Kalça kası ','Eyelash ':'Kirpik ','Balance ':'Denge ',
-      'Mark ':'İşaretle: ','Match ':'Eşleştir: ','Step ':'Adım ','From ':'Kaynak: '
+      'Manage ':'Yönet: ','Mark ':'İşaretle: ','Match ':'Eşleştir: ','Step ':'Adım ','From ':'Kaynak: '
     },
     qualifiers:[
       'Proportions','Brows','Brow muscles','Eye shape','Nose','Cheeks','Mouth','Jaw and chin','Ears',
@@ -122,7 +125,15 @@ export default {
       [/^([.\d]+) MB installer \+ up to (\d+) MB of editor files after approval$/, '$1 MB yükleyici + onaydan sonra en fazla $2 MB editör dosyası'],
       [/^([.\d]+) MB installer · keeps existing packages$/, '$1 MB yükleyici · mevcut paketler korunur'],
       // Turkish keeps a noun singular after a number: "12 kılavuz".
-      [new RegExp('^([\\d.,]+) ('+Object.keys(counts).join('|')+')$'), (match,number,unit)=>number+' '+counts[unit]]
+      [new RegExp('^([\\d.,]+) ('+Object.keys(counts).join('|')+')$'), (match,number,unit)=>number+' '+counts[unit]],
+      [/^Could not update (\d+) styles?\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>count+' stil değiştirilemedi.'+because(cause)],
+      [/^Could not read the hair library on disk\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'Diskteki saç kitaplığı okunamadı.'+because(cause)],
+      [/^Could not copy 1 saved hairstyle to the Projects folder\. It stays in this browser\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'Kaydedilmiş 1 saç modeli Projeler klasörüne kopyalanamadı. Saç modeli bu tarayıcıda kalıyor.'+because(cause)],
+      [/^Could not copy (\d+) saved hairstyles to the Projects folder\. They stay in this browser\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>'Kaydedilmiş '+count+' saç modeli Projeler klasörüne kopyalanamadı. Saç modelleri bu tarayıcıda kalıyor.'+because(cause)]
     ]
   }
 }

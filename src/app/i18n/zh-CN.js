@@ -1,5 +1,9 @@
 import catalog from './zh-CN.json' with {type:'json'}
 
+// A cause at the end of a message is translated when the catalog has it, else
+// it stays as it is. No space follows the Chinese full stop.
+const because=cause=>!cause?'':Object.hasOwn(catalog,cause)?catalog[cause]:cause
+
 // Simplified Chinese. Another language is a file like this one: a catalog of
 // whole phrases plus the rules that compose the dynamic ones.
 export default {
@@ -166,14 +170,48 @@ export default {
       [/^With sculpt ([-.\d]+ .+)$/, '雕刻后 $1'],
       [/^([.\d]+) MB installer \+ up to (\d+) MB of editor files after approval$/, '安装程序 $1 MB，授权后最多再下载 $2 MB 编辑器文件'],
       [/^([.\d]+) MB installer · keeps existing packages$/, '安装程序 $1 MB，保留现有资源包'],
+      [/^Epic keeps these defaults in Unreal's code, not in its files\. class-defaults\.json has no value for them either\. Humanoit's values are used: (.+)$/,
+        'Epic 将这些默认值保存在 Unreal 的代码中，而不是文件中。class-defaults.json 中也没有它们的值。使用 Humanoit 的值：$1'],
+      [/^Roughness, specular, micro relief, color shading and the two reflection lobes come from your MetaHuman folder\. The roughness multiplier ([.\d]+) comes from (?:the file|(class-defaults\.json))\.$/,
+        (_,value,classes)=>'粗糙度、高光、微观起伏、颜色暗化和两个反射瓣来自您的 MetaHuman 文件夹。粗糙度倍数 '+value+' 来自'+(classes??'文件')+'。'],
+      [/^Roughness, specular, micro relief, color shading and the two reflection lobes come from your MetaHuman folder\. The file and class-defaults\.json give no roughness multiplier, so it is 1\.$/,
+        '粗糙度、高光、微观起伏、颜色暗化和两个反射瓣来自您的 MetaHuman 文件夹。文件和 class-defaults.json 都未给出粗糙度倍数，因此使用 1。'],
+      [/^The values of the face texture were not read, those of the materials are used\. (.+)$/,
+        '未读取面部纹理的数值，使用材质的数值。$1'],
+      [/^Face texture index (-?\d+) has no values of its own, those of the materials are used\.$/,
+        '面部纹理编号 $1 没有单独的数值，使用材质的数值。'],
+      [/^The skin values of face texture index (-?\d+) come from your MetaHuman folder\.$/,
+        '面部纹理编号 $1 的皮肤数值来自您的 MetaHuman 文件夹。'],
+      // What of the darkening of the skin color was not taken. Parameter names stay.
+      [/^(Basecolor Cavity Adjustments) of the (head|body) was not read\.$|^(Use Extra Shadowing) of the (head) was not read\.$/,
+        (_,cavity,tile,shadow,head)=>'未读取'+((tile??head)==='head'?'头部':'身体')+'的 '+(cavity??shadow)+'。'],
+      [/^(Basecolor Concavity Color Multiply) of the (head|body) is not a grey from 0 to 1\.$|^(Wet Color Multiply) of the (head) is not a grey from 0 to 1\.$/,
+        (_,cavity,tile,wet,head)=>((tile??head)==='head'?'头部':'身体')+'的 '+(cavity??wet)+' 不是 0 到 1 之间的灰色。'],
+      [/^(Basecolor (?:Convexity|Micro Cavity) Color Multiply) of the (head|body) is not 1\.$/,
+        (_,name,tile)=>(tile==='head'?'头部':'身体')+'的 '+name+' 不等于 1。'],
+      [/^Eyelashes Shadow of the head is not from 0 to 1\.$/, '头部的 Eyelashes Shadow 不在 0 到 1 之间。'],
+      [/^T_extra_shadows is changed by its settings (.+)\.$/, 'T_extra_shadows 已被其设置修改：$1。'],
+      [/^T_extra_shadows was not read: The file is not in your MetaHuman folder: (.+)$/,
+        '未读取 T_extra_shadows：您的 MetaHuman 文件夹中没有该文件：$1'],
+      // Another cause is shown translated when the catalog has it, else as it is.
+      [/^T_extra_shadows was not read: (.+)$/,
+        (_,cause)=>'未读取 T_extra_shadows：'+(Object.hasOwn(catalog,cause)?catalog[cause]:cause)],
+      [/^Not carried over: (.+)\.$/, '未移植：$1。'],
       [/^Nano Banana · generating (\d+) of (\d+)…$/, 'Nano Banana · 正在生成第 $1 个，共 $2 个…'],
       [/^Hairstyle (\d+)$/, '发型 $1'],
       [/^SAFE-Hair runs locally\. Allow 1–2 minutes, or longer on the first run\.$/, 'SAFE-Hair 在本地运行。大约需要 1–2 分钟，首次运行可能更久。'],
       [/^SAFE-Hair runs locally with (.+)\. Allow 1–2 minutes, or longer on the first run\.$/, 'SAFE-Hair 在本地以 $1 运行。大约需要 1–2 分钟，首次运行可能更久。'],
       [/^Meshy job · (.+)$/, 'Meshy 任务 · $1'],
       [/^Earlier job · (.+)$/, '先前任务 · $1'],
-      [/^Delete (.+) from library$/, '从资源库删除 $1'],
-      [/^The motion provider answered with an error \((\d+)\)\.$/, '动作生成服务返回错误（$1）。']
+      [/^Could not update (\d+) styles?\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>'有 '+count+' 个样式无法更改。'+because(cause)],
+      [/^The motion provider answered with an error \((\d+)\)\.$/, '动作生成服务返回错误（$1）。'],
+      [/^Could not read the hair library on disk\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'无法读取磁盘上的发型库。'+because(cause)],
+      [/^Could not copy 1 saved hairstyle to the Projects folder\. It stays in this browser\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'有 1 个已保存的发型无法复制到项目文件夹。它仍保存在此浏览器中。'+because(cause)],
+      [/^Could not copy (\d+) saved hairstyles to the Projects folder\. They stay in this browser\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>'有 '+count+' 个已保存的发型无法复制到项目文件夹。它们仍保存在此浏览器中。'+because(cause)]
     ]
   }
 }

@@ -1,5 +1,9 @@
 import catalog from './de.json' with {type:'json'}
 
+// A cause at the end of a message is translated when the catalog has it, else
+// it stays as it is.
+const because=cause=>cause?' '+(Object.hasOwn(catalog,cause)?catalog[cause]:cause):''
+
 // German. Another language is a file like this one: a catalog of whole
 // phrases plus the rules that compose the dynamic ones.
 export default {
@@ -179,7 +183,16 @@ export default {
       [/^SAFE-Hair runs locally with (.+)\. Allow 1–2 minutes, or longer on the first run\.$/, 'SAFE-Hair läuft lokal mit $1. Rechne mit 1–2 Minuten, beim ersten Lauf länger.'],
       [/^Meshy job · (.+)$/, 'Meshy-Auftrag · $1'],
       [/^Earlier job · (.+)$/, 'Früherer Auftrag · $1'],
-      [/^Delete (.+) from library$/, '$1 aus der Bibliothek löschen']
+      [/^Could not update 1 style\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'1 Stil konnte nicht geändert werden.'+because(cause)],
+      [/^Could not update (\d+) styles\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>count+' Stile konnten nicht geändert werden.'+because(cause)],
+      [/^Could not read the hair library on disk\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'Die Haarbibliothek auf dem Datenträger konnte nicht gelesen werden.'+because(cause)],
+      [/^Could not copy 1 saved hairstyle to the Projects folder\. It stays in this browser\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'1 gespeicherte Frisur konnte nicht in den Projektordner kopiert werden. Sie bleibt in diesem Browser.'+because(cause)],
+      [/^Could not copy (\d+) saved hairstyles to the Projects folder\. They stay in this browser\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>count+' gespeicherte Frisuren konnten nicht in den Projektordner kopiert werden. Sie bleiben in diesem Browser.'+because(cause)]
     ]
   }
 }

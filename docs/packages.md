@@ -121,6 +121,49 @@ Use `npm run packages:import -- "/path/to/pack"` for a complete source pack or `
 
 Companion installs to `~/Humanoit/PrivateAssets/Companion/Imported` and `~/Humanoit/PrivateAssets/Companion/Packages`. `HUMANOIT_HOME` moves both, along with everything else Companion installs. See [where Companion keeps files](companion.md#where-companion-keeps-files). The latter can be overridden with `HUMANOIT_PACKAGES_ROOT`. The verified input cache is `character-5.9/sources`. Each converter writes to private staging and verifies its results before replacing a group. Close the editor and Companion before moving installed data. The separate portrait hair folder is described in the [Companion guide](companion.md#optional-models-and-solvers).
 
+## Oodle library
+
+MetaHuman `.mhpkg` packages can hold data compressed with Oodle. Humanoit does not include Oodle. It uses the copy from your Unreal Engine installation. Your use of it is covered by the Unreal Engine EULA for that version. Epic Games has not reviewed or endorsed this feature. Packages without compressed data need no library. See [MetaHuman import](metahuman-import.md) for the import itself.
+
+Compressed packages have been opened with Epic's Oodle library 2.9.10 from Unreal Engine 5.8 on macOS with Apple silicon. Automated tests use a synthetic stand-in. Other platforms have not been tested.
+
+Humanoit loads these three builds of Oodle 2.9.10, from `Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/<platform>/native/` in the Unreal Engine 5.9 source. Which other engine versions and installations have the same files is not checked.
+
+| Computer | File |
+| --- | --- |
+| Mac, Apple silicon or Intel | `osx-arm64/native/liboo2core.dylib` |
+| Windows x64 | `win-x64/native/oo2core.dll` |
+| Linux x64 | `linux-x64/native/liboo2core.so` |
+
+Copy the file into `~/Humanoit/PrivateAssets/Oodle/` (inside `HUMANOIT_HOME` if set), then import the package again. To keep it elsewhere, set `HUMANOIT_OODLE` to the absolute path of its folder before starting Companion or the dev server. Humanoit reads up to 20 regular files of up to 4 MB there and ignores links. The SHA-256 in [pins.json](../services/metahuman-decoder/pins.json) decides which file is loaded, whatever its name. There is no option to load any other version, and nothing is downloaded or searched for.
+
+The editor sends compressed blocks to Companion on this computer, or to the local dev server, and receives bytes. Companion loads a private copy of the checked file in a short Python process, which it stops after 30 seconds. On macOS and Linux the process also ends by itself after 35 seconds, so it does not outlive a Companion or dev server which was killed. Windows has no such limit: there a hung process stays until you end it. The process keeps a crash of the library away from Companion. It is not a sandbox. Python comes from Companion's character tools.
+
+To see the state and the SHA-256 of the files in the folder, run `node services/metahuman-decoder.mjs --check`. It changes nothing.
+
+## MetaHuman shared look
+
+A `.mhpkg` package holds a character's own maps. The [MetaHuman import](metahuman-import.md) guide says what these files add to a character. The textures and materials which all characters share are part of your Unreal Engine. Humanoit does not include them and downloads nothing. Copy the contents of `Engine/Plugins/MetaHuman/MetaHumanCharacter/Content` into `~/Humanoit/PrivateAssets/MetaHuman` (inside `HUMANOIT_HOME` if set). To keep the files elsewhere, set `HUMANOIT_METAHUMAN` to the absolute path of a copy of that `Content` folder before starting the dev server or Companion. Your use of the files is covered by the Unreal Engine EULA.
+
+The editor reads a [fixed list](../services/metahuman-look.json) of files by name, without regard to case, and ignores links inside the folder. **Settings → Integrations → Packages** shows what was found. The list has the sizes and SHA-256 of engine version 5.9, and for textures the id of their pixels. A file of another version is read too. The import report, which the project file keeps, says how far it was compared: the files are those of 5.9, or the pixels of its textures match while the file itself differs (for example an uncompressed copy), or it was not compared. A file may have up to 64 MB, or the larger size which the list gives for its uncompressed copy, never more than 96 MB.
+
+The list also names the hairstyles, eyebrows and eyelashes of the `Optional/Grooms` folder: the wardrobe item, binding and groom of each, two binding heads and the hair material. **Packages** counts the complete ones as **Hair**, **Eyebrows** and **Eyelashes**, and these counts do not change the state of the shared look. They include hairstyles which are not supported: those with more than 2,097,151 points, and those made on the `MH_Groom_Head` mesh, which is not listed. The supported ones can be worn from [the hairstyle library](hair.md#wear-metahuman-hair-brows-and-lashes). The list also names the thumbnail of each eyebrow and eyelash item; the editor reads these pictures when their tiles are shown, keeps them in memory only, and a missing one does not make a style incomplete. A hairstyle stored in the `.mhpkg` itself is read from the package, with its binding, head and materials, if it has at most 200,000 strands and 4,194,303 points and, with its guide strands, at most 4,194,304 points; this needs no copy of the hairstyle in the folder, but its colour still needs the `hair` section of `class-defaults.json`.
+
+The list is rebuilt from a copy of the `Content` folder with `node scripts/metahuman-look-list.mjs <Content folder>`; `--check` only compares. The copy is only read, and the list is not changed when a file is missing or differs from what was listed before.
+
+An optional `class-defaults.json` of your own, of up to 64 KB, in the root of the folder holds class defaults which Unreal writes in its code and no asset contains, as `{"version": 1, "eyes": {…}, "skin": {…}, "hair": {…}, "sources": {…}}`. Entries of `eyes` and `skin` are numbers, entries of `hair` are numbers or lists of 1 to 6 numbers. `sources` is optional: a text for each name, saying where you took the number from. No calculation reads it. For the eyes a name such as `Sclera.TransmissionSpread` fills a number which the `.mhpkg` leaves out, for both eyes. Humanoit provides no such numbers.
+
+If `HUMANOIT_METAHUMAN` names a folder which cannot be opened, or the default folder is there but cannot be read, for example on a disconnected disk, the state is **Folder not found**. Connect the disk and try again.
+
+Importing a `.mhpkg` takes three groups from these files, each as a whole and independent of the others. If something of a group is missing, cannot be read or uses a setting which is not drawn, that part stays Humanoit's. The reason is written to the import report, which the project file keeps and no window shows. After the import the **Imported character** window, also in the menu, lists the parts of the character.
+
+- **Eyes**: the iris, sclera, veins and shell. When the `.mhpkg` names no iris pattern, Humanoit chooses one and the report says so.
+- **Teeth, gums and tongue**: colour, roughness, specular and normal maps baked from the teeth material. Occlusion is baked into the colour. Scattering and depth offset are not drawn.
+- **Skin**: roughness and specular by face and body zone, the tiled micro relief and its masks, and the two reflection lobes. The cavity maps come from the package; without a body cavity map Humanoit takes one of these files and says so. Humanoit's own procedural skin effects are then off. The wet colour and normal values, the mip adjustments and the neck fade of the cavity are not read. The values of the face texture index come from the parameter override table; without a readable table those of the materials are used and the report says so. The roughness multiplier comes from the `.mhpkg`, else from `Skin.Roughness` in `class-defaults.json`, else it is 1.
+- **Body colour** (only for a character without a body colour map of its own, that is, with the texture overrides off or without one for the body): the body map without a tone, from the `.mhpkg` or from the shared body maps, is tinted by `U`, `BodyBias` and `BodyGain` of the file, else of the `skin` entries of `class-defaults.json` (`U`, `BodyBias.X`, `.Y`, `.Z` and `BodyGain.X`, `.Y`, `.Z`), and the lower part of the face map takes the chest tone. The other numbers come from the skin material function of your folder. The map without a tone is never drawn as it is: if a number or a file is missing, Humanoit's own body stays and the report says why. The body relief and the tint of the palms and nails are not added. These four maps do not count towards the state of the shared look. The maps made here fall under the same export block.
+
+A character with such maps cannot be exported as an assembly, and with its texture overrides on also not as GLB, OBJ, animation, game package or texture maps. This block is temporary. Saving the `.humanoit` project, the character files and the CSV exports are not affected.
+
 ## File inventory
 
 Bob Straight and Short Casual are retired. Older projects open without those styles and keep their saved settings. Choose another style in **Hair → Hairstyle**. Cached files can stay in place.

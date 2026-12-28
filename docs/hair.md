@@ -1,8 +1,41 @@
 # Edit and reuse a hairstyle
 
-Open **Hair → Hairstyle → Library** and choose a style. **Edit hairstyle** opens the strand controls. If the hair covers the screen while you work, hold <kbd>Alt</kbd> and drag to orbit.
+Open **Hair → Hairstyle**. The hairstyle you are wearing is on top, with **Remove** beside it. Below it are two sections, [**Presets**](#presets) and then **Hairstyles**, each with the number of its tiles in the title. **Hairstyles** lists every style, 12 tiles to a page: your saved and recent styles, workspace files, packages, the built-in cuts and MetaHuman hair. Each tile names its catalog, if it has one. Narrow the list with **All / Women / Men**, **Catalog** and **Length**. A style whose type is not set shows only under **All**; one whose length is not known stays under every choice. **Catalog** offers only the catalogs which have a style, and is hidden while there is just one. **Create new** opens the generation screen, and **Import** opens a `.hair`, `.locks.json`, OBJ, GLB or `.hgr` file. Choose a style to wear it. **Edit hairstyle** opens the strand controls. If the hair covers the screen while you work, hold <kbd>Alt</kbd> and drag to orbit.
 
 The built-in **Short side part**, **Crew cut**, **Buzz cut** and **Slicked back** work on any starter without extra packages. These are procedural designs with no research-only hair dependency. With MCP, call `humanoit_list_hairstyles` and pass the current revision as `expected` to `humanoit_apply_hairstyle`. The four IDs are `preset:sidePart`, `preset:crew`, `preset:buzz` and `preset:slickBack`.
+
+## Catalogs and types
+
+A catalog is a group of your own. Built-in styles start in **Humanoit** and MetaHuman hair in **MetaHuman**. **Catalog and type** in the menu of a tile changes where a style belongs and whether it is offered under **Women** or **Men**. To change several, choose **Select**, mark the tiles and choose **Catalog and type**; **Done** ends the selection. Recent styles and workspace files cannot be marked. A new catalog exists as long as a style is in it. **Save to library** asks for the catalog and type too. For built-in and MetaHuman styles the change needs a Projects folder.
+
+With a catalog other than **Humanoit** chosen, the button beside the filter deletes it. **Delete catalog** keeps every hairstyle. **Delete catalog and its hairstyles** also deletes your own saved styles which are in it and in view; projects keep their copies, and built-in styles are never deleted. The **MetaHuman** catalog can be deleted only while its styles are loaded. While the Projects folder has not been read yet, built-in styles keep their catalog and type and no catalog can be deleted.
+
+## Presets
+
+A preset keeps your own variant of a style, such as another length or color. Wear a style, change it, then choose **Save preset** and give it a name. The button is at the top of the **Presets** section, which also stands on the **Edit hairstyle** screen. In **Hair → Brows & lashes** the section has **Save brows** and **Save lashes**. The style itself is never changed. Presets belong to styles in the library. Imported strands, such as the hair, brows and lashes of an imported character or an `.hgr` file, are put into it by their first preset: they appear as a style in the catalog **Imported**, which any character can wear. For other hair which is not in the library, such as Recent styles, workspace files and hair imported or generated as a hairstyle, the button is dimmed and the line under it says why. Where **Save to library** is offered, choose it first. Presets need a [Projects folder](library.md#presets).
+
+The **Presets** section shows the presets of every style as tiles, newest first, each with its name and the name of its style. Choose a tile to wear the style with its changes, in one step which Undo returns. A preset chosen on the **Edit hairstyle** screen keeps you there, except one of MetaHuman hair. **Undo**, **Redo** and **Reset** keep the edit screen too. **Hair → Brows & lashes** has one **Presets** section for both, and each tile says whether it is for brows or lashes. Once there are more presets than fit on a page, filters narrow the list as they do for the styles; a preset follows the catalog, type and length of its style.
+
+The way back is the tile of the style: a click on the worn style puts its own look back, also while a preset of it is worn or after edits. It is one step which Undo returns, and nothing happens when nothing differs.
+
+| Style | A preset keeps | A click on the worn style gives |
+| --- | --- | --- |
+| Your saved hairstyles and packages | the whole recipe and the color | the style as saved |
+| Built-in cuts | the whole recipe and the color | the default recipe in the color you wear now. A preset which differs only in color keeps it |
+| MetaHuman and imported hair | **Length**, **Density**, **Thickness** and **Color** | the length, density, thickness and color of the file |
+| MetaHuman and imported brows and lashes | **Thickness** and **Color** | the thickness and color of the file |
+| Built-in brows | color, density, fill, length and softness | the defaults, in the starting brow color |
+| Built-in lashes | every lash setting | the defaults |
+
+The menu of a preset has **Rename** and **Delete**. Deleting a preset does not change any character. Deleting a hairstyle deletes its presets too. A preset has the picture taken when it was saved; without one it shows the picture of its style, and its color beside it. A dimmed tile cannot be worn and says why when you point at it: its style is not installed, too heavy, not supported or no longer available. A preset whose style is gone can still be renamed or deleted. Built-in brows take no presets while **Face fidelity** is on. Built-in lash shapes share their settings, and a color or thickness you set on MetaHuman strands stays when you change the style, so sometimes no preset is marked as worn.
+
+## Wear MetaHuman hair, brows and lashes
+
+MetaHuman hairstyles are part of the library in **Hair → Hairstyle**; choose **Catalog → MetaHuman** to see only them. Brows and lashes are in **Hair → Brows & lashes**, in the **Brows** and **Lashes** sections, next to [**Presets**](#presets). Brows and Lashes are each the same library: the worn style on top and every style below as a tile with its picture. **Tiles per page** below a list sets 12, 24 or 48 tiles for the hair library, brows and lashes alike. Humanoit reads the files and pictures from your own Unreal Engine, so set up the [MetaHuman shared look](packages.md#metahuman-shared-look) first. Choose a tile to wear the style. It fits any open character with the standard head, and Undo returns the previous one. The hair, brows and lashes of your own character arrive with the [MetaHuman import](metahuman-import.md).
+
+Brows and lashes have catalogs like hairstyles, without a type: **Catalog**, **Select** and deleting a catalog work the same way, within their own section, except that deleting a catalog there always keeps the styles. The natural brows and the built-in lash shapes start in **Humanoit**, MetaHuman strands in **MetaHuman** and imported ones in **Imported**. While MetaHuman lashes are worn, choosing a Humanoit shape or **None** takes them off in one step which Undo returns. A rigged character keeps its lash shape.
+
+To take hair off, choose **No hair**, or **Remove** beside the worn hairstyle. **Remove** beside worn brow strands returns the natural brows, and beside lashes leaves none. Settings of the worn style are under **Adjust**: **Length** (20–100 %), **Density** (50–200 %), **Thickness** and **Color** of MetaHuman hair, and for brows and lashes **Thickness** and **Color**, or the settings of the built-in forms. At 100 % of both **Length** and **Density** the hairstyle is the original one. Near the point limit not all hairs are added, and the editor says so. A new style brings its own color and shine and drops the length and density you set, while a color or thickness you set yourself on that slot stays. A dimmed tile cannot be worn: **Too heavy** styles have more strands than the editor loads, and **Not supported** ones are made for another head mesh. If a file of a style is missing from your folder, choosing it tells you which one. After installing the files, reload the page. The **Anime face rig** hides these strands. With that face, hidden brow or lash strands are named in a card of their own, where **Remove** takes them off. To load an `.hgr` file of your own, choose **Import** above the library of the hairstyle, brows or lashes. Such strands count as Epic material, so [some exports](metahuman-import.md#export) are refused while they are worn.
 
 ## Convert a wig mesh into strands
 
@@ -23,7 +56,7 @@ For a layered style, trace the fringe, side sweeps and ends separately in both v
 
 When generating from a portrait, **Use portrait colors** appears during review if the solver has enough color information. It starts off. Toggle it to compare the suggested hair and root colors before applying. Some results also include an accent. Strong colored lighting can resemble a dye or root transition. Review the result under your character’s lights. See [Companion setup](companion.md#optional-models-and-solvers) for the local solver.
 
-To reuse an existing look, apply a library hairstyle with **Detailed strands** before opening **Generate**. In the new portrait’s review, enable **Use current finish**. This copies global strand thickness, gloss, shading, tip fullness, hairline softness and colors. Combine it with **Use portrait colors** to prefer the new photo’s pigment and root pattern. The new cut keeps its own curves, trim and motion. Hand-painted locks and group selections belong to the original curves.
+To reuse an existing look, apply a library hairstyle with **Detailed strands** before choosing **Create new**. In the new portrait’s review, enable **Use current finish**. This copies global strand thickness, gloss, shading, tip fullness, hairline softness and colors. Combine it with **Use portrait colors** to prefer the new photo’s pigment and root pattern. The new cut keeps its own curves, trim and motion. Hand-painted locks and group selections belong to the original curves.
 
 ## Match the size of a cut
 
@@ -76,13 +109,13 @@ In **Motion**, choose a section and run **Shake test**. If short strands slip ac
 | Destination | How to use it |
 | --- | --- |
 | Current project | Save the project to keep the editable style with this character. The project includes its imported curves. |
-| Browser library | Choose **Back to library → Save to library** to keep a named copy for other projects in this browser. |
+| Hair library | Choose **Back to library → Save to library** to keep a named copy for other projects. It is stored [in the Projects folder](library.md), or in this browser where there never was a folder. A style which is already in the library can be saved as a [preset](#presets) instead, also right on the **Edit hairstyle** screen. |
 | Editable file | Choose **Bake → Save editable style** for a `.hair` file. With a MetaHuman character open, use **Import file** or drop the file onto the viewport. Use Undo to return to the previous style. Keep any included terms with the file. |
 | Workspace library | Choose **Bake → Workspace copy · ZIP**. Extract the `.hair` and `.jpg` together into the **Hairstyles** subfolder of your projects folder. The preview uses a neutral mannequin. Keep the filenames paired, for example `Hairstyles/Waves.hair` and `Hairstyles/Waves.jpg`. |
 
-The local editor reads **Projects/Hairstyles**. Reopen the library after adding the first file. In the web editor, go to **Hair → Hairstyle → Library → Workspace hairstyles** and select **Choose Projects folder**. Select the folder that holds your projects, one level above **Hairstyles**. If the browser remembers the folder but needs permission, select **Allow access**. Use **Refresh workspace hairstyles** after adding files, even if the connected folder was empty.
+The local editor reads **Projects/Hairstyles**. Reopen the library after adding the first file. In the web editor, go to **Hair → Hairstyle** and select **Choose Projects folder** below the library. Select the folder that holds your projects, one level above **Hairstyles**. If the browser remembers the folder but needs permission, select **Allow access**. Use **Refresh workspace hairstyles** after adding files, even if the connected folder was empty.
 
-A standalone `.hair` also works. Its optional JPEG must be at most 512,000 bytes. The editor loads each archive when you select it. Editing the character or saving a browser copy leaves the workspace file untouched. Styles carry the hair settings. The receiving project retains its own lights and camera.
+A standalone `.hair` also works. Its optional JPEG must be at most 512,000 bytes. The editor loads each archive when you select it. Editing the character or saving a library copy leaves the workspace file untouched. Styles carry the hair settings. The receiving project retains its own lights and camera.
 
 Use a current editor for files with saved groups and newer brush operations. Keep private or restricted hairstyles and thumbnails in your own workspace and follow the terms of the source assets.
 

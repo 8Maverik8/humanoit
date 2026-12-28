@@ -70,6 +70,8 @@ Start a new **Petite** project. In **Body → Params**, pin **Height** and adjus
 
 For a stylized character, choose **Explore Templates → Anime**. The [illustrated character guide](docs/editor.md#start-with-anime) covers applying the body and face separately, fitting a drawing set and changing the renderer.
 
+To start from your own MetaHuman character, see [MetaHuman import](docs/metahuman-import.md).
+
 <table>
 <tr>
 <td width="50%" valign="top">

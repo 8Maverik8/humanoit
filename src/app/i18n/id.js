@@ -47,6 +47,8 @@ const headPattern=new RegExp(`^${whole}([^·]+) (${any(heads)})$`)
 const sidePattern=new RegExp(`^(Left|Right) ${whole}([^·]+)$`)
 const names=/^(?:Humanoit|MetaHuman|Unreal|Tripo|Creator|Companion|Footsie|Python|Projects)\b/
 
+const because=cause=>cause?' '+(Object.hasOwn(catalog,cause)?catalog[cause]:cause):''
+
 // Labels are often lowercased before they are joined, so try both forms.
 function known(label){
   if(Object.hasOwn(catalog,label))return catalog[label]
@@ -87,12 +89,19 @@ export default {
     joiner:' · ',
     // Prefixes that stay translated even when the rest is a value or a name.
     glued:{
-      'Untitled ':'Tanpa judul ','Breast ':'Payudara ','Glute ':'Bokong ','Eyelash ':'Bulu mata ','Step ':'Langkah '
+      'Manage ':'Kelola ','Untitled ':'Tanpa judul ','Breast ':'Payudara ','Glute ':'Bokong ','Eyelash ':'Bulu mata ','Step ':'Langkah '
     },
     qualifiers:['Proportions','Brows','Brow muscles','Eye shape','Nose','Cheeks','Mouth','Jaw and chin','Ears'],
     templates:[
       // The catalog has "Lock" as the action, not as a lock of hair.
       [/^Lock group$/,'Grup untaian'],
+      // A cause is shown translated when the catalog has it, else as it is.
+      [/^Could not read the hair library on disk\.(?: ([\s\S]+))?$/,
+        (_,cause)=>'Tidak dapat membaca pustaka rambut di disk.'+because(cause)],
+      [/^Could not copy (\d+) saved hairstyles? to the Projects folder\. (?:It stays|They stay) in this browser\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>'Tidak dapat menyalin '+count+' gaya rambut tersimpan ke folder Projects. Gaya rambut itu tetap ada di browser ini.'+because(cause)],
+      [/^Could not update (\d+) styles?\.(?: ([\s\S]+))?$/,
+        (_,count,cause)=>'Tidak dapat mengubah '+count+' gaya.'+because(cause)],
       [/^Save changes to “(.+)” before continuing\?$/,'Simpan perubahan pada “$1” sebelum melanjutkan?'],
       [/^Frame (\d+) \/ (\d+)$/,'Frame $1 dari $2'],
       [/^Export (.+)$/,'Ekspor $1'],
