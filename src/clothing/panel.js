@@ -38,14 +38,15 @@ export function garmentLibrary(ctx){
     apply(s)
     ctx.clothing.showOutfit()
   },'commit',{panel:true})
+  const wearer=()=>({body:ctx.runtime.root,frame:ctx.model})
   function card(preset){
     const {id,name,type,accessory}=preset
     const image=type==='accessory'?accessoryThumbnail(accessory.design):attr(h('img'),{src:'./thumbs/garments/'+(preset.slot?id:type)+'.webp',alt:''})
-    const pick=button('',()=>add(s=>accessory?addAccessory(s,preset):addGarmentPreset(s,id)),'','garment-template','Add '+name)
+    const pick=button('',()=>add(s=>accessory?addAccessory(s,preset):addGarmentPreset(s,id,wearer())),'','garment-template','Add '+name)
     pick.append(image,span('',name,icon('Plus',14)))
     if(preset.slot){
       pick.classList.add('garment-product')
-      ctx.clothing.prepareCard(pick,()=>{
+      if(!preset.sewn)ctx.clothing.prepareCard(pick,()=>{
         const wardrobe=ctx.s.wardrobe
         const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
         addGarmentPreset(state,id)
@@ -78,7 +79,10 @@ export function garmentLibrary(ctx){
     const material=current?.regions.suiting?.material??current?.regions.whole?.material??
       {shader:'fineWoven',color:'#38383a',roughness:.81}
     const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
-    addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
+    const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
+    // A shirt tucks into the layers below it.
+    const shirt=wardrobe.items.findLastIndex(i=>i.visible&&i.pattern?.shirt)
+    if(shirt>0)moveGarment(wardrobe,added.id,shirt)
     if(current)current.visible=false
     visible(s)
   })
@@ -88,7 +92,7 @@ export function garmentLibrary(ctx){
     Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon']}
   const filter=select('Garment category',Object.keys(categories),'All',value=>{
     const slots=categories[value]
-    const rows=builtIn.filter(p=>!slots.length||slots.includes(garmentSlot(p.type)??p.type))
+    const rows=builtIn.filter(p=>!slots.length||slots.includes(p.slot??garmentSlot(p.type)??p.type))
     pieces.replaceChildren(...rows.map(card))
   })
   return div('param-body garment-inspector',div('garment-header stack',

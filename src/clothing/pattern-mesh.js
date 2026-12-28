@@ -4,6 +4,8 @@ import {pleatedMesh} from './pattern-pleats.js'
 import {gatherSeams} from './pattern-gathers.js'
 import {joinSleeves} from './pattern-sleeve.js'
 import {finishTrousers} from './trousers.js'
+import {bindButtons} from './pattern-buttons.js'
+import {armClearance,finishShirt} from './dress-shirt.js'
 import {seamTable} from './pattern-weld.js'
 import {arcSamples,sampleEdge,edgeLength,panelSpacing,seamIntervals,validatePattern} from './pattern.js'
 import {arrangement,attachAnchors} from './pattern-fit.js'
@@ -258,7 +260,7 @@ export function meshPattern(pattern,options={}){
   if(pattern.pleats&&pattern.kind==='skirt'&&pattern.panels.every(p=>p.points.length===6))return pleatedMesh(pattern,options)
   const {refs,pairs,gathers}=boundaries(pattern),arrange=arrangement(pattern,options)
   const draft=[]
-  const tackPoints=(pattern.tacks??[]).flatMap(({a,b})=>[a,b]),vertices=new Map()
+  const tackPoints=[...(pattern.tacks??[]).flatMap(({a,b})=>[a,b]),...pattern.buttons??[]],vertices=new Map()
   const pinnedElastic=new Set()
   const positions=[],rest=[],uv=[],indices=[],pins=new Set(),elastic=[],groups=[],panelIds=[]
   for(const [index,panel] of pattern.panels.entries()){
@@ -326,8 +328,19 @@ export function meshPattern(pattern,options={}){
     seams,seamPairs,pins:[...pins],pinnedElastic,elastic,panelIds:Uint16Array.from(panelIds),groups}
   joinSleeves(pattern,mesh)
   bindTacks(pattern,mesh,vertices)
+  bindButtons(pattern,mesh,vertices)
   if(gathers.length)gatherSeams(mesh,draft,pairs,gathers)
-  if(pattern.trousers&&options.frame?.joints&&options.body)finishTrousers(mesh,pattern,options)
-  mesh.anchors=attachAnchors(mesh,options.body,options.frame)
+  if(pattern.trousers&&options.frame?.joints&&options.body){
+    mesh.trousers=true
+    finishTrousers(mesh,pattern,options)
+  }
+  let {body,frame}=options
+  if(pattern.shirt&&frame?.joints&&body){
+    const positions=armClearance(body,frame)
+    mesh.shirt=true
+    if(positions!==frame.positions){frame={...frame,positions};mesh.armRoom=true}
+    finishShirt(mesh,{body,frame})
+  }
+  mesh.anchors=attachAnchors(mesh,body,frame)
   return mesh
 }

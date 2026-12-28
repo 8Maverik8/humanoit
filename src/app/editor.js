@@ -902,7 +902,7 @@ export async function start(choice,previousEntry=history.state){
       (params.has('preset')?params.get('study'):preview?.study??draft?.study)==='face-fidelity'
     if(portraitStudy)faceFidelityStudy(state,data.root)
     const tryOn=!portraitStudy&&!footStudy&&!study&&!choice&&!requestedFile&&engine==='epic'&&
-      starter.bodies.some(body=>body.id===key)&&starter.garments.some(g=>g.id===garment)
+      starter.bodies.some(body=>body.id===key)&&starter.garments.some(g=>g.id===garment&&!g.sewn)
     if(tryOn)addGarmentPreset(state,garment)
     params.delete('garment')
     if(study)crossedHands(state)

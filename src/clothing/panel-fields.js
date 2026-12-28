@@ -1,6 +1,8 @@
 import {stockingDetail} from './stocking-pack.js'
 import {presetRegions} from './atelier.js'
 import {setPleats} from './pleated-skirt.js'
+import {draftShirt} from './dress-shirt.js'
+import {shirtFits,shirtRanges} from './shirt-settings.js'
 import {draftTrousers,trouserFits,trouserRanges} from './trousers.js'
 import {normalizePattern,validateGathers} from './pattern.js'
 // Bind against the active document at each read. A save replaces the checkpoint
@@ -287,10 +289,20 @@ export function garmentFields(ctx,item,key,active){
       position(panel,field('offsetZ','Forward',-1000,1000,1,'mm')),
       position(panel,field('rotation','Rotation',-180,180,1,'°'))
     ]))
-    if(key==='whole'&&item.pattern.trousers){
+    // Both blocks redraft from the wearer and keep each panel's placement.
+    const cut=item.pattern.trousers?{kind:'trousers',title:'Trouser cut',draft:draftTrousers,fits:trouserFits,ranges:trouserRanges,
+      labels:{waistHeight:'Waist height',thighEase:'Thigh ease',kneeEase:'Knee ease',hem:'Hem circumference',
+        length:'Length adjustment',break:'Front break',press:'Pressed crease',pleat:'Front pleat',shoe:'Shoe clearance'},
+      note:'Ease adds room around each leg. Knee ease uses the widest measurement from knee to calf. Rebake to save the new drape.'
+    }:item.pattern.shirt?{kind:'shirt',title:'Shirt cut',draft:draftShirt,fits:shirtFits,ranges:shirtRanges,
+      labels:{chestEase:'Chest ease',waistEase:'Waist ease',sleeveEase:'Sleeve ease',length:'Length adjustment',
+        sleeveLength:'Sleeve length',collarEase:'Collar ease',collarPoint:'Collar point',cuffEase:'Cuff ease'},
+      note:'Ease adds room around the whole chest, waist, upper arm, neck or wrist. Rebake to save the new drape.'
+    }:null
+    if(key==='whole'&&cut){
       const recut=(patch,phase='commit')=>edit(target=>{
         const old=target.pattern
-        const pattern=draftTrousers(ctx.runtime.root,ctx.model,{...old.trousers,...patch})
+        const pattern=cut.draft(ctx.runtime.root,ctx.model,{...old[cut.kind],...patch})
         pattern.spacing=old.spacing
         for(const panel of pattern.panels){
           const prev=old.panels.find(p=>p.id===panel.id)
@@ -301,19 +313,17 @@ export function garmentFields(ctx,item,key,active){
         target.pattern=normalizePattern(pattern,'custom',true)
         syncRegions(target)
       },phase)
-      const labels={waistHeight:'Waist height',thighEase:'Thigh ease',kneeEase:'Knee ease',hem:'Hem circumference',
-        length:'Length adjustment',break:'Front break',press:'Pressed crease',pleat:'Front pleat',shoe:'Shoe clearance'}
-      const adjust=Object.entries(labels).map(([idKey,label])=>{
-        const [min,max,v]=trouserRanges[idKey]
-        const read=s=>find(s,id)?.pattern?.trousers?.[idKey]??v
+      const adjust=Object.entries(cut.labels).map(([idKey,label])=>{
+        const [min,max,v]=cut.ranges[idKey]
+        const read=s=>find(s,id)?.pattern?.[cut.kind]?.[idKey]??v
         return number(ctx,field(idKey,label,min,max,1,idKey==='press'?'%':'mm',v),read,
           (value,phase)=>recut({[idKey]:value},phase))
       })
-      contents.push(group('Trouser cut',[
+      contents.push(group(cut.title,[
         info('Changing the cut replaces manual pattern edits. Duplicate first to keep them.'),
-        div('garment-actions',Object.entries(trouserFits).map(([name,patch])=>
+        div('garment-actions',Object.entries(cut.fits).map(([name,patch])=>
           button(name,()=>recut(patch),'','secondary small'))),
-        ...adjust,info('Ease adds room around each leg. Knee ease uses the widest measurement from knee to calf. Rebake to save the new drape.')
+        ...adjust,info(cut.note)
       ]))
     }else if(key==='whole')contents.push(group('Garment size',fields('fit',[
       {key:'autoSize',label:'Resize to body',type:'boolean',default:item.type!=='custom'},

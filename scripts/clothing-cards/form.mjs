@@ -201,6 +201,8 @@ export function dressForm(){
     [556,237,4,32,30],[607,239,9,26,26],[670,241,14,20,25],
     [688,241,16,20,26],[717,241,19,17,32],[742,240,22,13,30]
   ]
+  // First coordinate of the arms, for callers that turn them.
+  const armStart=vertices.length
   for(const sign of [1,-1]){
     let prev
     for(const [x,h,z,ry,rz] of courses(arm,12)){
@@ -245,5 +247,5 @@ export function dressForm(){
   samples[4]=ruler.map((id,i)=>[id,ruler[(i+1)%ruler.length],id,.5,.5,0])
   const frame={positions,joints:Float32Array.from(joints),rotations:Float32Array.from(rotations),stature:cm,samples}
   const body={jointNames,triangles}
-  return {body,frame}
+  return {body,frame,armStart}
 }
