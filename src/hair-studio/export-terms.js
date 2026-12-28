@@ -28,10 +28,13 @@ export function researchHair(groom,asset,assetId){
 
 // Neutral exports switch even a wireframe viewport back to Studio. Inspect
 // the exported look before building the rig, independent of preview shading.
-export function exportGroom(look,studio,kind){
+export function exportGroom(look,studio,kind,imported=false){
   if(kind==='assembly')return look.groom
   if(kind==='glb'||kind==='obj')return studio?.root.visible?look.groom:null
   if(!['animation','game','voice'].includes(kind))return null
+  // Imported hair takes the place of the chosen style in these files. The
+  // illustrated face has no imported sets, so there the style stays.
+  if(imported&&!(look.renderStyle==='anime'&&look.animeFace===true))return null
   const covered=look.clothing!==false&&look.head&&look.head!=='none'
   return look.hair==='studio'&&look.showHair!==false&&!covered?look.groom:null
 }

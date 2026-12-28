@@ -42,10 +42,12 @@ import {shell,pages,libraryOverlay} from './shell.js'
 import {project} from './models.js'
 import {normalizeProject,lastSavedProject,rememberSavedProject,legacyDraft,listProjects,saveProject,saveOutfit,removeProject,saveAsset,readProject,needsPrivateCopy,labelOf,bundle,projectFilename} from './storage.js'
 import {knownEngine,savedEngine,UnsupportedEngine} from './studio-presets.js'
+import {migrateHairstyles,onHairLibraryProblem} from './hair-library.js'
 import {bindRuntime,engineFor,openPreset,stateFor} from './runtime.js'
 import {editorSession} from '../automation/session.js'
 import {projectWorkspace,previousWorkspace,readWorkspaceProject} from './projects.js'
 import {bindDialogs} from './dialogs.js'
+import {needsImporter} from './import-types.js'
 import {h,span,button,$,readFile,download,slug} from './ui.js'
 import {preference} from './preferences.js'
 import {capture,thumbnail} from './photo.js'
@@ -908,7 +910,9 @@ export async function start(choice,previousEntry=history.state){
     if(study)crossedHands(state)
     params.delete('study')
     if(workspace?.id&&!record)warning='This browser save is no longer available.'
-    if(choice?.external){
+    // Passed to the importer once the editor is ready.
+    const importing=choice?.external&&needsImporter(choice.external.name)?choice.external:null
+    if(choice?.external&&!importing){
       try{
         if(choice.external.size>256e6)throw Error('Choose a file under 256 MB.')
         state=await readProject(new Uint8Array(await choice.external.arrayBuffer()),data.library)
@@ -1058,7 +1062,8 @@ export async function start(choice,previousEntry=history.state){
     ctx.files.mark(recovered?ctx.origin.state:ctx.s)
     if(recovered)ctx.files.recovery.resume(recovered)
     if(copy)ctx.files.recovery.keepCopy(recover,{...copy,name:copy.name+' recovered'})
-    if(!warning&&(choice||requestedFile||converting))ctx.files.remember()
+    // The character under a pending import is not the person's choice.
+    if(!warning&&!importing&&(choice||requestedFile||converting))ctx.files.remember()
     ctx.events()
     if(warning&&(choice||requestedFile||workspace?.draft)&&!custom)ctx.files.show(true)
     if(warning)ctx.notify(warning,true)
@@ -1068,7 +1073,14 @@ export async function start(choice,previousEntry=history.state){
     ctx.dom.root.inert=false
     loading.remove()
     document.documentElement.dataset.ready='true'
-    if(!warning)ctx.assistant.restore()
+    // Copies browser hairstyles to the Projects folder, also a later one.
+    onHairLibraryProblem(message=>ctx.notify(message,true))
+    const keepHairstyles=()=>{migrateHairstyles().catch(e=>ctx.error(e))}
+    window.addEventListener('humanoit-projects-changed',keepHairstyles)
+    keepHairstyles()
+    // Before an import, the setup of the imported project restores it.
+    if(!warning&&!importing)ctx.assistant.restore()
+    if(importing&&!warning)ctx.files.openStartFile(importing)
     if(restoreWizard&&!warning)ctx.newHuman()
     if(custom)ctx.customMesh(null,example).catch(e=>ctx.notify(e.message,true))
   }catch(err){

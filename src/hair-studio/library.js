@@ -1,11 +1,18 @@
 import {preference} from '../app/preferences.js'
+import {hairLook} from './looks.js'
 import {researchHair} from './export-terms.js'
-import {listHairstyles,saveHairstyle,removeHairstyle,saveAsset,listRecentHairstyles,removeRecentHairstyle,saveRecentHairstyle} from '../app/storage.js'
-import {select,attr,h,div,span,info,button,tool,titleRow,pressed,icon} from '../app/ui.js'
+import {readHairLibrary,saveHairstyle,saveAsset,listRecentHairstyles,removeRecentHairstyle,saveRecentHairstyle} from '../app/storage.js'
+import {section,attr,h,div,span,info,button,tool,icon} from '../app/ui.js'
 import {validHairstyle,hairstyleLimit} from '../platform/hairstyles.js'
 import {cuts,settings,retiredCut,validateGroom} from './curves.js'
+import {hairCovered,removeGroom} from './groom/project.js'
+import {drawWornPicture,groomControls,strandPicture} from './groom/panel.js'
+import {bounded,cutTraits,groomTitle,libraryView,sameHairstyle} from './catalog.js'
+import {catalogFields} from './catalog-fields.js'
 import {hairThumbnail} from './mannequin.js'
 import {hairPackages,installed,readLibraryFile} from '../content/character-library.js'
+import {libraryShelf,wornCard} from './shelf.js'
+import {presetShelf} from './presets.js'
 
 async function readHairBytes(name,bytes){
   const {readStyle}=await import('./bake.js')
@@ -30,10 +37,24 @@ export async function readPackageHair(item,signal){
   if(!signal?.aborted)return {...style,id:'library:'+item.id}
 }
 
+// A click on a worn package style puts back the look of its file, which is read
+// once for the page.
+const packageStyles=new Map()
+function packageStyle(item){
+  let read=packageStyles.get(item.id)
+  if(!read){
+    packageStyles.set(item.id,read=readPackageHair(item))
+    read.catch(()=>packageStyles.delete(item.id))
+  }
+  return read
+}
+
 export function setHairStyle(state,{groom,color,item,name,id,recentId}){
   validateGroom(groom,!!item)
   Object.assign(state.look,{hair:'studio',groom:{...structuredClone(groom),title:name,libraryId:id||'',recentId:id?'':recentId||''},
     hairColor:color,showHair:true,head:'none',shade:'studio'})
+  // Imported hair would cover the chosen style. Brows and lashes stay.
+  removeGroom(state,'hair')
   if(item)state.attachments.groom=item
   else delete state.attachments.groom
 }
@@ -47,17 +68,25 @@ export function rememberPreview(ctx,draft){
 }
 
 // Restoring attachments through setup keeps undo/redo, the fitted source
-// mesh and the current project's other assets in sync.
-export function applyStyle(ctx,entry){
+// mesh and the current project's other assets in sync. saved is the look of a
+// preset, put on in the same step. The panel then keeps its place, as further
+// presets are tried from it.
+export function applyStyle(ctx,entry,saved){
   return ctx.task('Applying hairstyle…',async()=>{
     // Large workspace archives are opened only on demand. Read through the
     // ordinary importer so undo and saved projects own a copy of the asset.
     const state=ctx.s
-    const style=entry.load?await entry.load():entry
+    const style=entry.load?await bounded(signal=>entry.load(signal)):entry
     if(!style||state!==ctx.s)return
     const next=ctx.snapshot()
     setHairStyle(next,style)
-    await ctx.replace(next,{fit:false,id:ctx.saveId})
+    if(saved){
+      // What a preset may hold is known only from the loaded style.
+      const look=hairLook({cut:style.groom.cut,mesh:!!style.item})
+      if(!look.valid(saved))throw Error('This preset cannot be used.')
+      look.apply(next,saved)
+    }
+    await ctx.replace(next,{fit:false,id:ctx.saveId,...saved&&{keep:true}})
     ctx.focus('head')
   })
 }
@@ -67,145 +96,243 @@ export function saveRow(ctx,entry,done){
   name.value=entry.name||''
   const save=button('Save to library',async()=>{
     if(!name.value.trim()){name.focus();return}
+    const marks=fields.read()
+    if(!marks)return
     save.disabled=true
     try{
       const {renderer,figure}=ctx.stage
       const item=entry.item
       const color=entry.color
       const thumb=entry.thumb||hairThumbnail(renderer,figure.studio,color)
-      const row=await saveHairstyle({name:name.value,thumb,groom:structuredClone(entry.groom),color,item})
+      const row=await saveHairstyle({name:name.value,thumb,groom:structuredClone(entry.groom),color,item,...marks})
       if(save.isConnected)done(row)
       ctx.notify('Saved '+row.name+' to the hair library')
     }catch(e){ctx.error(e)}
     finally{save.disabled=false}
-  },'Save','primary')
+  },'Save','primary fill')
   name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save.click()}}
-  const box=div('groom-row hair-save',name,save)
+  const fields=catalogFields({catalogs:libraryView(ctx).catalogs,values:[{}],submit:()=>save.click()})
+  const box=div('stack',div('groom-row hair-save',name),fields.element,save)
   if(!entry.thumb)ctx.watch(()=>{box.hidden=!ctx.stage.figure.studio.root.visible})
   return box
 }
 
-export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
+// The pictures of the procedural cuts, drawn once from the cuts themselves.
+const cutPicture=cut=>'./thumbs/hair/'+cut+'.webp'
+
+// The hairstyle which is worn, its presets, then the library of all others as
+// one paged and filtered list. open is the Import button, generate opens the
+// Create screen. strands is true when the figure takes imported and MetaHuman
+// strands. editing gives the presets section alone, for the screen which edits
+// the worn hairstyle: the styles are still read, as they give the presets their
+// names and are what a preset puts on.
+export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal,strands,editing=false}){
   const state=ctx.s,{look,attachments}=state,groom=look.groom
-  const area=div('stack'),grid=div('hair-library')
+  const area=div('stack')
   const hideResearch=preference('hideResearchHair')
+  // Imported strands stand in place of the hairstyle below them.
+  const imported=!!attachments.groomHair
   const active=look.hair==='studio'&&groom&&!groom.pending
-  if(look.hair==='none'&&retiredCut(groom?.cut))
+  // Takes off whichever hair is worn, also a hairstyle below imported strands.
+  const bare=()=>{
+    if(!imported)return remove()
+    return ctx.task('Removing strands…',async()=>{
+      const next=ctx.snapshot()
+      removeGroom(next,'hair')
+      Object.assign(next.look,{hair:'none',showHair:true})
+      delete next.look.groom
+      delete next.attachments.groom
+      await ctx.replace(next,{fit:false,id:ctx.saveId})
+      ctx.focus('head')
+    })
+  }
+  // The picture of a new preset. Worn strands draw their own. Hidden or covered
+  // hair, and hair in Clay or Rig shading, would not show what a preset keeps.
+  // Its tile then shows the style and the color.
+  const draw=imported&&strands?saved=>strandPicture(ctx,saved):saved=>{
+    const {renderer,figure}=ctx.stage,now=ctx.s.look
+    if(figure.studio.root.visible&&(now.shade??'studio')==='studio'&&!hairCovered(now,ctx.s.wardrobe?.items))
+      return hairThumbnail(renderer,figure.studio,saved.color)
+  }
+  if(!editing&&look.hair==='none'&&retiredCut(groom?.cut))
     area.append(info('The saved hairstyle is no longer available. This project keeps its edits until you choose another style.'))
-  if(look.hair!=='none'){
-    const current=active?(groom.title||attachments.groom?.name||'Current hairstyle'):'Current hairstyle'
-    const actions=div('groom-row')
-    if(active)actions.append(button('Edit hairstyle',edit,'Scissors','secondary'))
-    actions.append(button('Remove hair',remove,'X','secondary'))
-    area.append(titleRow(current),actions)
-    const studio=ctx.stage?.figure?.studio
-    if(active&&researchHair(groom,studio?.asset,studio?.assetId??attachments.groom?.id))
-      area.append(info('SAFE-Hair · Internal noncommercial research only.'))
-    if(active){
-      const save=button('Save to library',()=>{
-        const editor=saveRow(ctx,{groom,item:attachments.groom,get color(){return look.hairColor}},row=>{
-          ctx.edit(st=>Object.assign(st.look.groom,{title:row.name,libraryId:row.id}),'commit',{panel:true,scene:false})
-        })
-        save.replaceWith(editor)
-        const input=editor.querySelector('input')
-        input.value=current==='Current hairstyle'?'':current
-        input.select()
-      },'Save','secondary fill')
-      ctx.watch(()=>{save.disabled=!ctx.stage.figure.studio.root.visible})
-      area.append(save)
+
+  // ---- the worn hairstyle
+
+  let onTop
+  if(!editing&&(imported&&strands||look.hair!=='none')){
+    const current=active?(groom.title||attachments.groom?.name||cuts[groom.cut]||'Current hairstyle'):'Current hairstyle'
+    const strand=imported&&strands&&groomTitle(attachments.groomHair.name)
+    onTop=wornCard(strand?strand.label:current,strand?bare:remove)
+    area.append(onTop.element)
+    if(strand){
+      // Worn strands draw their own picture.
+      onTop.painted=true
+      drawWornPicture(ctx,'hair',onTop.picture,signal)
+      area.append(section(ctx,'Adjust',groomControls(ctx,'hair')))
+    }else{
+      const studio=ctx.stage?.figure?.studio
+      if(active&&researchHair(groom,studio?.asset,studio?.assetId??attachments.groom?.id))
+        area.append(info('SAFE-Hair · Internal noncommercial research only.'))
+      if(active){
+        area.append(button('Edit hairstyle',edit,'Scissors','secondary fill'))
+        // A style of the library keeps its changes as presets instead. The
+        // button waits until it is known whether the worn one is such a style.
+        const save=button('Save to library',()=>{
+          const editor=saveRow(ctx,{groom,item:attachments.groom,get color(){return look.hairColor}},row=>{
+            ctx.edit(st=>Object.assign(st.look.groom,{title:row.name,libraryId:row.id}),'commit',{panel:true,scene:false})
+          })
+          save.replaceWith(editor)
+          const input=editor.querySelector('input')
+          input.value=current==='Current hairstyle'?'':current
+          input.select()
+        },'Save','secondary fill')
+        ctx.watch(()=>{save.disabled=!ctx.stage.figure.studio.root.visible})
+        save.hidden=true
+        onTop.change=(entry,pending)=>{save.hidden=pending||!!entry?.look}
+        area.append(save)
+      }
     }
   }
-  const recentGrid=div('hair-library hair-recent')
-  const recent=div('stack',titleRow('Recent',span('hint','This project')),recentGrid)
-  recent.hidden=true
-  function promote(entry){
+
+  // ---- the entries, in the order in which they are listed
+
+  let recent=[],files=[]
+  const packages=[]
+  const isWorn=({id,recentIds=[],workspace})=>{
+    if(!active||imported)return false
+    if(!groom.libraryId&&recentIds.includes(groom.recentId))return true
+    if(id&&groom.libraryId===id)return true
+    // A native project has no browser folder ID. Resolve its relative style
+    // only inside the workspace that supplied the open project file.
+    return !!workspace?.folderId&&!!ctx.origin?.file&&workspace.folderId===ctx.origin.folderId&&
+      groom.libraryId==='folder:local:'+workspace.file
+  }
+  const available=row=>!retiredCut(row.groom?.cut)&&(!hideResearch||!researchHair(row.groom,undefined,row.item?.id))
+  // A saved or recent style, saved by name or kept from the Create screen.
+  // answered counts the folder reads, for the key of a saved one.
+  function stored(row,kind,worn,answered){
+    const label=researchHair(row.groom,undefined,row.item?.id)?'Research only · '+row.name:row.name
+    // A saved row reads from the folder which listed it, so a new list gets new tiles.
+    // A worn saved style takes presets, unless its mesh was swapped.
+    const look=worn&&kind==='saved'&&attachments.groom?.id===row.item?.id&&
+      hairLook({cut:row.groom.cut,mesh:!!row.item,original:()=>({groom:row.groom,color:row.color})})
+    return {key:kind+':'+(row.id??row.recentId)+':'+worn+(kind==='saved'?':'+answered:''),name:row.name,label,worn,
+      wear:saved=>applyStyle(ctx,row,saved),thumb:row.thumb,draw:shelf.card,
+      ...kind==='saved'?{id:row.id,row,look,catalog:row.catalog,audience:row.type}:{extra:box=>options(box,row)}}
+  }
+  function promote(row){
     const {main,close}=ctx.modal('Add to library')
-    const editor=saveRow(ctx,entry,row=>{
+    const editor=saveRow(ctx,row,added=>{
       close()
-      if(grid.isConnected)grid.prepend(card(row))
+      shelf.add(added)
     })
     main.append(info('Name this copy to use it across projects. The original stays in Recent.'),editor)
     editor.querySelector('input').select()
   }
-  function recentOptions(box,entry){
-    const options=tool('Ellipsis','Manage '+entry.name,()=>ctx.showMenu(options,[
-      ['Add to library','Library',()=>promote(entry)],
+  function options(box,row){
+    shelf.menuOn(box,row.name,()=>[
+      ['Add to library','Library',()=>promote(row)],
       ['Remove from project','Trash2',async()=>{
-        if(!window.confirm('Remove “'+entry.name+'” from Recent? This keeps the current hairstyle and any library copies.'))return
+        if(!window.confirm('Remove “'+row.name+'” from Recent? This keeps the current hairstyle and any library copies.'))return
         try{
-          await removeRecentHairstyle(state.hairHistoryId,entry.recentId)
-          forget(entry.recentId)
-          box.remove()
-          recent.hidden=!recentGrid.childElementCount
+          await removeRecentHairstyle(state.hairHistoryId,row.recentId)
+          forget(row.recentId)
+          recent=recent.filter(kept=>kept!==row)
+          shelf.render()
         }catch(e){ctx.error(e)}
       },'','danger']
-    ]),'hair-options')
-    options.setAttribute('aria-haspopup','menu')
-    box.append(options)
-    box.oncontextmenu=e=>{e.preventDefault();options.click()}
+    ])
   }
-  function card(entry){
-    const {id,name,thumb}=entry
-    const image=attr(h('img'),{alt:''})
-    const placeholder=()=>div('hair-preview',icon('Scissors',22))
-    if(entry.builtIn)image.onerror=()=>image.replaceWith(placeholder())
-    if(thumb)image.src=thumb
-    // A native project has no browser folder ID. Resolve its relative style
-    // only inside the workspace that supplied the open project file.
-    const source=entry.workspace
-    const local=source?.folderId&&ctx.origin?.file&&source.folderId===ctx.origin.folderId&&
-      groom?.libraryId==='folder:local:'+source.file
-    const selected=active&&(entry.recentId?!groom.libraryId&&groom.recentId===entry.recentId:groom.libraryId===id||local)
-    const pick=pressed(attr(h('button','hair-card',thumb?image:placeholder(),span('',researchHair(entry.groom,undefined,entry.item?.id)?'Research only · '+name:name)),{'aria-label':'Apply '+name,title:'Apply '+name}),selected)
-    pick.onclick=()=>applyStyle(ctx,entry)
-    const box=div('hair-tile',pick)
-    if(entry.recentId)recentOptions(box,entry)
-    else if(!entry.builtIn){
-      box.append(tool('Trash2','Delete '+name+' from library',async()=>{
-        if(!window.confirm('Remove “'+name+'” from the hair library? Saved projects will keep their copies.'))return
-        try{await removeHairstyle(id);box.remove()}catch(e){ctx.error(e)}
-      },'hair-trash'))
+  const procedural=Object.entries(cuts).map(([cut,name])=>()=>{
+    const worn=!!active&&!imported&&!groom.libraryId&&!groom.recentId&&groom.cut===cut
+    // A cut has no color of its own and keeps the one which is worn.
+    const look=worn&&hairLook({cut,mesh:false,
+      original:state=>({groom:settings(cut),color:state.look.hairColor})})
+    return {id:'preset:'+cut,key:'cut:'+cut+':'+worn,name,catalog:'Humanoit',...cutTraits[cut],worn,look,builtIn:true,
+      thumb:cutPicture(cut),draw:shelf.card,
+      // Fresh editable guides in the colour which is worn now.
+      wear:saved=>applyStyle(ctx,{load:async()=>({name,groom:settings(cut),color:ctx.s.look.hairColor})},saved)}
+  })
+  function found({rows,answered}){
+    const shown=[],aliases=new Map(),mine=rows.filter(available)
+    for(const row of recent){
+      const same=mine.find(kept=>sameHairstyle(kept,row))
+      if(!same)shown.push(row)
+      else aliases.set(same,[...aliases.get(same)??[],row.recentId])
     }
-    return box
+    return [
+      ...mine.map(row=>stored(row,'saved',isWorn({id:row.id,recentIds:aliases.get(row)}),answered)),
+      ...shown.map(row=>stored(row,'recent',isWorn({recentIds:[row.recentId]}))),
+      ...files.map(file=>{
+        const worn=isWorn({id:file.id,workspace:file.row})
+        return {key:file.key+':'+worn,name:file.name,worn,wear:()=>applyStyle(ctx,file.style),picture:file.picture,draw:shelf.card}
+      }),
+      ...packages.filter(Boolean),
+      ...procedural.map(make=>make())
+    ]
   }
-  const add=button('Generate new',generate,'Plus','hair-new')
-  grid.append(add)
-  const offers=div('stack')
+
+  const presets=presetShelf(ctx,{view:libraryView(ctx,'presets'),signal,slots:['hair'],typed:true,draw})
+  const shelf=libraryShelf(ctx,'hair',{signal,strands,read:readHairLibrary,list:found,visible:available,worn:onTop,presets,
+    tiles:!editing,
+    none:{label:'No hair',worn:look.hair==='none'&&!imported,remove:()=>{
+      if(look.hair!=='none'||imported)return bare()
+    }},
+    actions:[button('Create new',generate,'Plus','link'),...open?[open]:[]]})
+
   // Only the small mannequin portrait is loaded while browsing. Applying
   // the cut follows the same editable, project-owned path as a .hair file.
-  for(const item of hairPackages)(async()=>{
-    if(!await installed(item,signal)){
-      if(!signal.aborted)offers.append(button(item.title+' · Packages',()=>ctx.preferences('packages'),'Download','secondary fill'))
+  hairPackages.forEach((item,index)=>shelf.ask((async()=>installed(item,signal))(),ready=>{
+    const entry={id:'package:'+item.id,name:item.title,catalog:'Humanoit'}
+    if(!ready){
+      packages[index]={...entry,offer:true,key:'offer:'+item.id,draw:()=>{
+        const pick=attr(h('button','hair-card',div('hair-preview',icon('Download',22)),span('',item.title),span('hint','Packages')),
+          {'aria-label':item.title+' · Packages',title:item.title+' · Packages'})
+        pick.type='button'
+        pick.onclick=()=>ctx.preferences('packages')
+        return div('hair-tile',pick)
+      }}
       return
     }
-    if(signal.aborted)return
-    const id='library:'+item.id
-    const box=card({name:item.title,id,builtIn:true,load:()=>readPackageHair(item,signal)})
-    grid.prepend(box)
-    const bytes=await readLibraryFile(item.keys[0],signal).catch(()=>null)
-    if(!bytes||signal.aborted)return
-    const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}))
-    signal.addEventListener('abort',()=>URL.revokeObjectURL(url),{once:true})
-    box.querySelector('.hair-preview')?.replaceWith(attr(h('img'),{alt:'',src:url}))
-  })().catch(e=>{if(!signal.aborted)ctx.error(e)})
-  const available=row=>!retiredCut(row.groom?.cut)&&(!hideResearch||!researchHair(row.groom,undefined,row.item?.id))
-  listHairstyles().then(rows=>{
-    if(grid.isConnected)grid.prepend(...rows.filter(available).map(card))
-  }).catch(e=>ctx.error(e))
-  listRecentHairstyles(state.hairHistoryId).then(rows=>{
-    if(!recent.isConnected)return
-    recentGrid.append(...rows.filter(available).map(card))
-    recent.hidden=!recentGrid.childElementCount
-  }).catch(e=>ctx.error(e))
+    let url
+    const read=async()=>{
+      const bytes=await readLibraryFile(item.keys[0],signal).catch(()=>null)
+      if(!bytes||signal.aborted)return
+      const made=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}))
+      signal.addEventListener('abort',()=>URL.revokeObjectURL(made),{once:true})
+      return made
+    }
+    const picture=async(box,own)=>{
+      const made=await (url??=read())
+      if(made&&!own.aborted)box.querySelector('.hair-preview')?.replaceWith(attr(h('img'),{alt:'',src:made}))
+    }
+    const worn=isWorn({id:'library:'+item.id})
+    packages[index]={...entry,key:entry.id,worn,picture,draw:shelf.card,
+      wear:saved=>applyStyle(ctx,{load:late=>readPackageHair(item,AbortSignal.any([signal,late]))},saved)}
+    // A file which cannot be read leaves its reason under Save preset.
+    if(worn)shelf.ask(packageStyle(item).catch(e=>{
+      packages[index].presetBlock='The file of this style could not be read.'
+      throw e
+    }),style=>{
+      if(attachments.groom?.id===style.item?.id)
+        packages[index].look=hairLook({cut:style.groom.cut,mesh:!!style.item,original:()=>style})
+    })
+  }))
+
+  const presetBox=section(ctx,'Presets',div('stack',presets.nodes),true,presets.total)
   const workspace=div('stack hair-workspace')
   workspace.hidden=true
-  let cut=Object.hasOwn(cuts,groom?.cut)?groom.cut:'lob'
-  const picker=select('Procedural hairstyle',Object.entries(cuts),cut,value=>cut=value)
-  area.append(titleRow('Procedural hairstyles'),div('groom-row',picker,
-    button('Apply cut',()=>applyStyle(ctx,{name:cuts[cut],groom:settings(cut),color:ctx.s.look.hairColor}),'Scissors','secondary')),
-    info('Creates fresh editable guides without importing strands. Replaces the current hairstyle. Undo restores it.'))
-  area.append(workspace,recent,titleRow('Hairstyles',open),offers,grid,info('Saved hairstyles are available to all projects in this browser.'))
-  workspaceStyles(workspace,card,signal)
+  if(!editing)area.append(presetBox,
+    section(ctx,'Hairstyles',div('stack',shelf.nodes,workspace,info('Saved hairstyles are available to all projects.')),
+      true,shelf.total))
+  presets.start()
+  // The workspace folder may still bring files, none of which takes presets.
+  if(!editing)shelf.hold(true)
+  shelf.start()
+  shelf.ask(listRecentHairstyles(state.hairHistoryId),rows=>{recent=rows.filter(available)})
+  if(editing)return presetBox
+  workspaceStyles(workspace,taken=>{files=taken;shelf.render()},shelf.hold,signal)
   return area
 }
 
@@ -218,13 +345,14 @@ function validWorkspaceRow(row){
 }
 
 // Files in Projects/Hairstyles belong to the workspace, separately from
-// browser saves. Never delete a file or implicitly overwrite a library row.
-async function workspaceStyles(area,card,signal){
+// library saves. Never delete a file or implicitly overwrite a library row.
+// show takes them as entries of the library, busy whether more may come.
+async function workspaceStyles(area,show,busy,signal){
   const {projectStore}=await import('../app/project-catalog.js')
-  if(!projectStore?.listHairstyles||signal.aborted)return
-  const grid=div('hair-library'),description=attr(info(''),{role:'status'})
+  if(!projectStore?.listHairstyles||signal.aborted)return busy(false)
+  const description=attr(info(''),{role:'status'})
   const refresh=tool('RefreshCw','Refresh workspace hairstyles',list)
-  area.append(titleRow('Workspace hairstyles',refresh),grid,description)
+  area.append(div('hair-workspace-row',description,refresh))
   const connect=projectStore.choose?button('',connectFolder,'FolderOpen','secondary fill'):null
   const label=span('')
   if(connect){connect.append(label);area.append(connect)}
@@ -233,16 +361,12 @@ async function workspaceStyles(area,card,signal){
     for(const {target,isIntersecting} of entries){
       if(!isIntersecting)continue
       observer.unobserve(target)
-      const row=previews.get(target)
+      const found=previews.get(target)
       previews.delete(target)
-      if(row)preview(target,row)
+      if(found)preview(target,...found)
     }
   })
-  function clear(){
-    observer.disconnect()
-    previews.clear()
-  }
-  signal.addEventListener('abort',clear,{once:true})
+  signal.addEventListener('abort',()=>{observer.disconnect();previews.clear()},{once:true})
   window.addEventListener('humanoit-projects-changed',list,{signal})
   let generation=0
   async function connectFolder(){
@@ -258,28 +382,34 @@ async function workspaceStyles(area,card,signal){
         description.textContent=error.message||'Could not open the Projects folder.'
     }finally{connect.disabled=false}
   }
-  async function preview(target,row){
+  async function preview(target,row,own){
     try{
       const bytes=await projectStore.readHairstyle(row,true)
-      if(!target.isConnected||signal.aborted)return
+      if(!target.isConnected||own.aborted)return
       const image=attr(h('img'),{alt:''})
       const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}))
       try{
         image.src=url
         await image.decode()
-        if(!signal.aborted)target.querySelector('.hair-preview')?.replaceWith(image)
+        if(!own.aborted)target.querySelector('.hair-preview')?.replaceWith(image)
       }finally{URL.revokeObjectURL(url)}
     }catch{
       // A missing or damaged sidecar leaves the style and its icon usable.
     }
   }
+  // Watches a mounted tile until own ends.
+  function picture(row,target,own){
+    if(row.hasThumbnail!==true)return
+    previews.set(target,[row,own])
+    observer.observe(target)
+    own.addEventListener('abort',()=>{previews.delete(target);observer.unobserve(target)},{once:true})
+  }
   async function list(){
     const current=++generation
     const active=()=>current===generation&&!signal.aborted
     refresh.disabled=true
-    clear()
-    grid.replaceChildren()
-    grid.hidden=true
+    busy(true)
+    show([])
     try{
       if(connect){
         connect.hidden=projectStore.connected
@@ -297,19 +427,17 @@ async function workspaceStyles(area,card,signal){
       if(!active())return
       if(!Array.isArray(listed))throw Error('Could not read Projects/Hairstyles.')
       const rows=listed.filter(validWorkspaceRow)
-      for(const row of rows){
+      show(rows.map(row=>{
         const id='folder:'+(row.folderId??'local')+':'+row.file
-        const tile=card({id,name:row.name,workspace:row,builtIn:true,async load(){
-          if(!active())return
-          const bytes=await projectStore.readHairstyle(row)
-          if(!active())return
-          const entry=await readHairBytes(row.file,bytes)
-          if(active())return {...entry,id}
-        }})
-        grid.append(tile)
-        if(row.hasThumbnail===true){previews.set(tile,row);observer.observe(tile)}
-      }
-      grid.hidden=!rows.length
+        return {id,row,name:row.name,key:'file:'+current+':'+id,picture:(box,own)=>picture(row,box,own),
+          style:{async load(){
+            if(!active())return
+            const bytes=await projectStore.readHairstyle(row)
+            if(!active())return
+            const entry=await readHairBytes(row.file,bytes)
+            if(active())return {...entry,id}
+          }}}
+      }))
       area.hidden=!connect&&!rows.length
       const path=(projectStore.projectsName||'Projects')+'/Hairstyles'
       description.textContent=rows.length?'From '+path+'. Save edits to the library to keep a separate copy.':
@@ -318,7 +446,12 @@ async function workspaceStyles(area,card,signal){
       if(!active())return
       area.hidden=false
       description.textContent=error.message||'Could not read Projects/Hairstyles.'
-    }finally{if(current===generation)refresh.disabled=false}
+    }finally{
+      if(current===generation){
+        refresh.disabled=false
+        busy(false)
+      }
+    }
   }
   await list()
 }

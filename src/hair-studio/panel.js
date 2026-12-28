@@ -6,6 +6,9 @@ import {adaptiveStrands} from './strand-preview.js'
 import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
 import {createPanel,steps} from './create.js'
 import {applyStyle,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
+import {libraryView} from './catalog.js'
+import {importGroom} from './groom/panel.js'
+import {hairCovered} from './groom/project.js'
 import {example} from './example.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
@@ -41,16 +44,25 @@ export function hairPanel(ctx,colors){
   const strandTool=tool=>isCutTool(tool)||tool==='Shape'||tool==='Select'||proportional(tool)||tool==='Roots'&&ui.traceRootLine
   if(ctx.openHairGenerator){ui.mode='Generate';ctx.openHairGenerator=false}
   const area=div('groom-studio pad stack')
-  const panel=()=>{ctx.panel(false);ctx.repaint()}
-  const switchTo=page=>{ui.page=page;panel()}
+  // keep leaves the scroll, as the presets stand above the tools of a page.
+  const panel=(keep=false)=>{ctx.panel(keep);ctx.repaint()}
+  // It keeps the query of "Filter controls" too, which would hide the next page.
+  // The kept presets section loses its mark of a filtered page with it, under
+  // which folding it is not remembered.
+  const switchTo=page=>{ui.page=page;ctx.fieldQuery='';delete ui.presets?.box.dataset.filter;panel(true)}
   const mode=value=>{if(ui.mode===value&&!ui.edit)return;ui.mode=value;ui.edit=false;panel()}
   const abort=new AbortController()
   const alive=()=>ctx.s===state&&!abort.signal.aborted
   let cleanup=()=>{}
   ctx.clearHairPanel=()=>{
     abort.abort();cleanup();ui.token=(ui.token||0)+1;ui.busy=false
-    const editing=ctx.s===state&&ctx.tab==='Hair'&&ctx.sub==='Hairstyle'&&ui.edit&&ui.mode==='Library'&&ui.page==='Edit'
-    if(!editing&&ctx.s===state&&studio.view&&state.look.groom&&!state.look.groom.pending){
+    const editing=ctx.s===state&&ctx.tab==='Hair'&&ctx.sub==='Hairstyle'&&ui.edit&&ui.mode==='Library'
+    if(!editing){ui.presets?.abort.abort();ui.presets=null}
+    // A preset of another hairstyle, Undo and Reset replace the project. The
+    // same hairstyle history goes on being edited.
+    if(ctx.s!==state&&state.hairHistoryId&&ctx.s.hairHistoryId===state.hairHistoryId&&ui.edit&&ui.mode==='Library')
+      Object.assign(getUI(ctx.s),{edit:true,page:ui.page})
+    if(!(editing&&ui.page==='Edit')&&ctx.s===state&&studio.view&&state.look.groom&&!state.look.groom.pending){
       const preferred=state.look.groom.renderMode==='strands'?'Strands':'Hybrid'
       if(studio.mode!==preferred){studio.display(preferred);studio.refresh()}
       if(strandTool(ui.tool))ui.tool='Orbit'
@@ -124,14 +136,14 @@ export function hairPanel(ctx,colors){
     const fit={...fitDefaults,...data.fit}
     if(data.up)fit.up=data.up
     const checkPlacement=!key&&file!=='sample'&&!data.fit
-    await preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
+    await preview({...settings('custom'),pending:true,fit,...generated&&{generated:true}},data,file.name||'Practice bob',data.color,checkPlacement)
   }
   async function fromPortrait(buffer,edge){
     const {fitSafeHair,portraitChoice}=await import('./safe-hair.js')
     if(!alive())return
     const {data,color,mapping,pigment}=fitSafeHair(buffer,studio.scalpRadius)
     const groom={...settings('custom'),fit:{...fitDefaults,follow:false},strandOnly:true,pending:false,
-      density:20000,clump:0,frizz:0,hold:rootHold(data.fibers),renderMode:'strands',width:120}
+      density:20000,clump:0,frizz:0,hold:rootHold(data.fibers),renderMode:'strands',width:120,generated:true}
     if(Number.isFinite(edge)){
       const {min,max}=cutBounds(data)
       const height=Math.round(edge*mapping.scaleY+mapping.originY)
@@ -157,29 +169,49 @@ export function hairPanel(ctx,colors){
     actions.append(reset)
     return div('stack',amount,variation,actions)
   }
-  const open=button('Import',guard(ctx,async()=>load(await readFile('.glb,.obj,.hair,.locks.json'))),'Upload','link','Open a .hair style, .locks.json recipe or hair-only OBJ or GLB')
+  const open=button('Import',guard(ctx,async()=>{
+    const file=await readFile('.glb,.obj,.hair,.locks.json,.hgr')
+    // MetaHuman strands go to the hair slot.
+    if(!file||!/\.hgr$/i.test(file.name))return load(file)
+    if(!ctx.stage.figure.grooms)throw Error('This character does not take .hgr strands.')
+    await importGroom(ctx,'hair',file)
+  }),'Upload','link','Open a .hair style, .locks.json recipe, hair-only OBJ or GLB, or .hgr strands')
   const remove=()=>ctx.edit(st=>{
     Object.assign(st.look,{hair:'none',showHair:true})
     delete st.look.groom;delete st.attachments.groom
     ui.edit=false
   },'commit',{panel:true})
   const generate=()=>mode('Generate')
-  area.append(choose('Hairstyle',['Library','Generate'],ui.mode,mode,'hair-modes'))
+  if(ui.mode==='Generate')
+    area.append(titleRow('Create hairstyle',button('Library',()=>mode('Library'),'ChevronLeft','link')))
   if(ui.mode==='Library'){
     const notice=info('')
     ctx.watch(()=>{
-      notice.textContent=look.hair==='none'?'':look.clothing!==false&&look.head&&look.head!=='none'?'Headwear covers this hairstyle. Remove it in Clothing.':
+      notice.textContent=look.hair==='none'&&!state.attachments.groomHair?'':hairCovered(look,state.attachments.groomHair?state.wardrobe?.items:[])?'Headwear covers this hairstyle. Remove it in Clothing.':
         look.showHair===false?'Check Show hair above the viewport to see this hairstyle.':
         look.shade==='wire'?'Switch out of Wire to preview hair.':''
     })
     area.append(notice)
-    if(!ui.edit||look.hair!=='studio'||!s||s.pending){
+    // Worn strands stand in place of the hairstyle below them, which is then not
+    // edited.
+    if(!ui.edit||look.hair!=='studio'||!s||s.pending||state.attachments.groomHair&&ctx.stage.figure.grooms){
+      ui.edit=false
+      // The edit screen which was open here ends with it, and its presets section.
+      ui.presets?.abort.abort();ui.presets=null
       const forget=id=>{if(ui.draft?.recentId===id)ui.draft=null}
-      area.append(libraryPanel(ctx,{open,generate,forget,edit:()=>{ui.edit=true;ui.page='Edit';panel()},remove,signal:abort.signal}))
+      area.append(libraryPanel(ctx,{open,generate,forget,edit:()=>{ui.edit=true;ui.page='Edit';panel()},remove,signal:abort.signal,
+        strands:!!ctx.stage.figure.grooms}))
       return area
     }
+    // The presets section is made once and stays while this screen is open, so
+    // that the rebuilds of the tools neither read the library again nor blink.
+    if(ui.presets)ctx.watch(libraryView(ctx,'presets').mark)
+    else{
+      const own=new AbortController()
+      ui.presets={abort:own,box:libraryPanel(ctx,{editing:true,signal:own.signal,strands:!!ctx.stage.figure.grooms})}
+    }
     area.append(titleRow(s.title||'Current hairstyle',button('Back to library',()=>mode('Library'),'ChevronLeft','link')),
-      choose('Hair tools',['Edit','Motion','Bake'],ui.page,switchTo,'groom-tabs'))
+      ui.presets.box,choose('Hair tools',['Edit','Motion','Bake'],ui.page,switchTo,'groom-tabs'))
   }else if(!draft){
     area.append(createPanel(ctx,ui,(file,key)=>load(file,key,true),abort.signal,fromPortrait))
     const local=div('stack',
@@ -191,7 +223,8 @@ export function hairPanel(ctx,colors){
     // Mount only the candidate on the current head. Saving the project,
     // undo history and the original attachment stay independent of fitting.
     const prev=studio.asset,prevId=studio.assetId
-    const previewLook={hair:'studio',groom:s,hairColor:draft.color,head:'none',shade:'studio',showHair:true}
+    // nativeHair keeps an imported groom out of the way while reviewing.
+    const previewLook={hair:'studio',groom:s,hairColor:draft.color,head:'none',shade:'studio',showHair:true,nativeHair:true}
     const token=Symbol('preview')
     cleanup=()=>{
       ctx.hairPreview=null
@@ -223,7 +256,7 @@ export function hairPanel(ctx,colors){
       color.onchange=guard(ctx,()=>rememberPreview(ctx,draft))
       area.append(titleRow('Review hairstyle'),info(s.strandOnly?
         'Rotate to check the back and sides. Apply to use the brushes, or save a copy for other projects.':
-        'Find this cut in Library → Recent. Apply it here or save a copy for all projects.'),
+        'Find this cut in the hair library. Apply it here or save a copy for all projects.'),
         row('Hair color',color))
       if(choice){
         const change=async(enabled,copy)=>{
@@ -360,6 +393,8 @@ export function hairPanel(ctx,colors){
     status.hidden=!status.textContent
   },abort.signal)
   if(ui.page==='Edit'){
+    // A preset brings a new recipe, which resets the display the tool needs.
+    if(strandTool(ui.tool)&&studio.mode!=='Strands'){studio.display('Strands');studio.refresh()}
     area.append(picker(ctx,'hairColor','Color',colors))
     if(s.strandOnly)area.append(trimControls())
     if(s.cut==='custom'&&!s.strandOnly)area.append(button('Refit original wig',()=>{
@@ -378,7 +413,7 @@ export function hairPanel(ctx,colors){
           ctx.edit(st=>{st.look.groom.renderMode=choice},'commit')
         }
       }
-      studio.display(v);studio.refresh();panel()
+      studio.display(v);studio.refresh();panel(true)
     }
     function tool(k){
       const wasStrands=strandTool(ui.tool)
@@ -417,15 +452,13 @@ export function hairPanel(ctx,colors){
         field('Brush depth','brushDepth',1,80,'mm','local'))
       cleanup=brush(ctx,ui)
     }else if(isCutTool(ui.tool)){
-      if(studio.mode==='Strands'){
-        const sweep=ui.tool==='Cut'
-        const action=sweep?'Click or sweep over loose strands.':'Drag a line across the hair.'
-        area.append(info(action+' Release to trim at the marks. Esc cancels. Hold Alt to orbit.'))
-        if(sweep)area.append(field('Radius','cutSize',2,80,'px','local'))
-        area.append(field('Cut depth','cutDepth',1,80,'mm','local'),
-          info('Lower depth for stray hairs. Increase it to cut through a thicker lock.'))
-        cleanup=sweep?brush(ctx,ui):scissors(ctx,ui)
-      }else area.append(info('Switch to Strands to use '+ui.tool+'.'))
+      const sweep=ui.tool==='Cut'
+      const action=sweep?'Click or sweep over loose strands.':'Drag a line across the hair.'
+      area.append(info(action+' Release to trim at the marks. Esc cancels. Hold Alt to orbit.'))
+      if(sweep)area.append(field('Radius','cutSize',2,80,'px','local'))
+      area.append(field('Cut depth','cutDepth',1,80,'mm','local'),
+        info('Lower depth for stray hairs. Increase it to cut through a thicker lock.'))
+      cleanup=sweep?brush(ctx,ui):scissors(ctx,ui)
     }else if(ui.tool!=='Orbit'){
       const roots=ui.tool==='Roots'
       if(roots)area.append(field('Length offset','rootShift',-120,120,'mm','local'))

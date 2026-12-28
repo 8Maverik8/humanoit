@@ -23,6 +23,8 @@ import {checkWardrobeSize,wardrobeBudget} from '../clothing/wardrobe-size.js'
 export {checkWardrobeSize}
 import {checkFaceSteps} from '../head/operations.js'
 import {web} from '../platform/host.js'
+import {checkedReport} from '../metahuman/report.js'
+import {checkedSource} from '../metahuman/source.js'
 import {normalizeSavedProject} from './legacy-project.js'
 import {detachRig,rigSlots,validateRig} from '../rig/schema.js'
 import {checkedSides,validatePupilResponse} from '../portrait/eye-settings.js'
@@ -47,6 +49,7 @@ import {verifiedQuality} from '../studio/quality.js'
 import {normalizeCloseLights} from '../studio/close-light.js'
 import {readViewpoint} from '../studio/view.js'
 import {validateGroom,retiredCut} from '../hair-studio/curves.js'
+import {groomSlots,groomSkin,checkedGrooms} from '../hair-studio/groom/project.js'
 import {project,names,faceSettings,lookFor,presetsFor} from './models.js'
 import {donorsFor,knownEngine,savedEngine} from './studio-presets.js'
 import {poses as momentumPoses} from '../body/parameters.js'
@@ -119,7 +122,9 @@ export function normalizeProject(input,library){
   const engine=savedEngine(input)
   if(!plain(input)||!input.preset&&!input.targets)throw Error('Choose a Humanoit project or MetaHuman DNA file')
   // Garment images and pattern records have their own validation and size limits.
-  const {wardrobe,faceLibrary,lipLibrary,...ordinary}=input
+  // An import report is checked on its own. A damaged one is dropped, as is a
+  // damaged record of the MetaHuman file.
+  const {wardrobe,faceLibrary,lipLibrary,metahumanReport,metahumanSource,...ordinary}=input
   // Only these fixed-size, validated charts can exceed the normal string
   // budget. Keep that budget even for matching keys elsewhere in the file.
   const maps={}
@@ -162,6 +167,10 @@ export function normalizeProject(input,library){
     s.wardrobe=normalizeWardrobe(wardrobe)
   }
   if(engine==='epic'&&plain(source.dynamics))s.dynamics=dynamicsProfile(source.dynamics)
+  const imported=engine==='epic'?checkedReport(metahumanReport):undefined
+  if(imported)s.metahumanReport=imported
+  const origin=engine==='epic'?checkedSource(metahumanSource):undefined
+  if(origin)s.metahumanSource=origin
   for(const [k,v] of Object.entries(source))if(k in base||['camera','scale','measurements','customId','rig'].includes(k))s[k]=v
   if(engine==='epic'&&plain(source.fitTargets)){
     const entries=Object.entries(source.fitTargets).filter(([id,v])=>/^([0-9]|[12][0-9])$/.test(id)&&
@@ -364,7 +373,8 @@ export function normalizeProject(input,library){
   if('globalScale' in source)s.globalScale=globalScale(source)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
-  const slots=['outer','head','bottom','body','face','groom',...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
+  const slots=['outer','head','bottom','body','face','groom',...Object.values(groomSlots),groomSkin,...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots,
+    'metahumanCavityFace','metahumanCavityBody']
   for(const [slot,x] of Object.entries(s.attachments)){
     if(!plain(x)||typeof x.id!=='string'||!/^[0-9a-f]{64}$/.test(x.id))throw Error('Invalid attachment reference')
     if(voiceSlot(slot))checkVoice(slot,x)
@@ -372,6 +382,9 @@ export function normalizeProject(input,library){
     else if(!slots.includes(slot))throw Error('Invalid attachment reference')
   }
   validatePoseCharts(s.attachments)
+  const grooms=checkedGrooms(s.look.grooms,s.attachments)
+  if(grooms)s.look.grooms=grooms
+  else delete s.look.grooms
   validateRig(s)
   for(const slot of referenceSlots)if(s.attachments[slot])validateReference(s.attachments[slot],slot)
   if(s.look.hair==='studio'||s.look.groom)validateGroom(s.look.groom,!!s.attachments.groom,{project:true})
@@ -438,21 +451,11 @@ export async function cacheClothPreview(project,id,drape){
   fit.preview=drape
 }
 export const removeProject=id=>tx('projects','readwrite',t=>t.delete(id))
+// The hair library is kept on disk where there is one.
+export {listHairstyles,readHairLibrary,readHairMarks,saveHairstyle,removeHairstyle,updateHairstyle,updateMarks,
+  readPresets,readPresetLook,savePreset,updatePreset,removePreset,saveStrands} from './hair-library.js'
 // String keys with a prefix cannot collide with content-addressed assets.
 // Store only a recipe, a thumbnail and a reference to the immutable wig.
-export async function listHairstyles(){
-  const rows=await tx('assets','readonly',t=>t.getAll(IDBKeyRange.bound('hair:','hair:~')))
-  return rows.sort((a,b)=>b.updated-a.updated)
-}
-export async function saveHairstyle({name,thumb,groom,color,item}){
-  if(!name.trim()||groom.pending||!/^#[0-9a-f]{6}$/i.test(color))throw Error('Choose a name and a finished hairstyle.')
-  validateGroom(groom,!!item)
-  if(item)await getAsset(item.id)
-  const row={id:crypto.randomUUID(),updated:Date.now(),name:name.trim().slice(0,64),thumb,groom,color,item}
-  await tx('assets','readwrite',t=>t.add(row,'hair:'+row.id))
-  return row
-}
-export const removeHairstyle=id=>tx('assets','readwrite',t=>t.delete('hair:'+id))
 // Recent recipes share the immutable asset with the applied and library copies.
 // Keep this index outside the undo stack and project snapshots.
 const recentPrefix=projectId=>'recent:'+projectId+':'
@@ -468,6 +471,17 @@ export async function saveRecentHairstyle(projectId,{recentId,name,groom,item,co
   await tx('assets','readwrite',t=>t.put(row,recentPrefix(projectId)+recentId))
 }
 export const removeRecentHairstyle=(projectId,recentId)=>tx('assets','readwrite',t=>t.delete(recentPrefix(projectId)+recentId))
+// Drawn pictures, a cache which may be lost. Saving one also drops those under
+// prefix which are not among keep, so that older ones do not pile up.
+const pictureSlot='picture:'
+export const getPicture=key=>tx('assets','readonly',t=>t.get(pictureSlot+key))
+export const savePicture=(key,picture,prefix,keep)=>tx('assets','readwrite',t=>{
+  const kept=t.getAllKeys(IDBKeyRange.bound(pictureSlot+prefix,pictureSlot+prefix+'~'))
+  kept.onsuccess=()=>{
+    for(const slot of kept.result)if(!keep.has(slot.slice(pictureSlot.length)))t.delete(slot)
+  }
+  return t.put(picture,pictureSlot+key)
+})
 async function digest(bytes){
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
   return Array.from(hash,n=>n.toString(16).padStart(2,'0')).join('')

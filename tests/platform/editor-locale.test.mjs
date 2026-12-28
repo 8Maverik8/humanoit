@@ -1,5 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {audiences,importedCatalog,lengths,slowLoad} from '../../src/hair-studio/catalog.js'
+import {groomReasons,styleBlock} from '../../src/app/metahuman-wardrobe.js'
+import {lockMessage} from '../../src/rig/schema.js'
 import {searchable,translate,useLocale} from '../../src/app/i18n/engine.js'
 import {base,findLocale,loadLocale,preferredLocale} from '../../src/app/i18n/locales.js'
 import labels from '../../src/app/i18n/zh-CN.json' with {type:'json'}
@@ -29,8 +33,8 @@ test('navigation and translated phrases preserve values, units and shortcuts',as
   for(const tab of ['Presets','Body','Face','Eyes','Hair','Hands','Feet','Style','Clothing','Pose','Dynamics','Animation']){
     assert.match(translate(tab),/\p{Script=Han}/u)
   }
-  assert.equal(translate('Procedural hairstyles'),'程序化发型')
-  assert.equal(translate('Apply cut'),'应用发型')
+  assert.equal(translate('Create new'),'新建')
+  assert.equal(translate('No hair'),'无头发')
   assert.equal(translate('Face fidelity'),'面部精细度')
   assert.equal(translate('480 guides'),'480 根引导线')
   assert.equal(translate('438 locks · 121 motion guides'),'438 个发束 · 121 条运动引导线')
@@ -49,8 +53,8 @@ test('German navigation and translated phrases preserve values, units and shortc
   assert.equal(translate('Face'),'Gesicht')
   assert.equal(translate('Eyes'),'Augen')
   assert.equal(translate('Hair'),'Haare')
-  assert.equal(translate('Procedural hairstyles'),'Prozedurale Frisuren')
-  assert.equal(translate('Apply cut'),'Schnitt anwenden')
+  assert.equal(translate('Create new'),'Neu erstellen')
+  assert.equal(translate('No hair'),'Keine Haare')
   assert.equal(translate('Waves'),'Wellen')
   assert.equal(translate('Face fidelity'),'Gesichtsdetail')
   assert.equal(translate('Reset Hairstyle'),'Frisur zurücksetzen')
@@ -120,6 +124,138 @@ test('Turkish has no stale phrases and composes dynamic labels',async()=>{
     assert.equal(translate(key),value)
     assert.equal(translate(value),value)
   }
+})
+
+// Quoted texts of these sources which are not words of the interface: icons,
+// names and keys.
+const notWords=new Set(['AbortError','Beard','Check','ChevronLeft','ChevronRight','DETAILS','Ellipsis','Enter','Eye',
+  'FileText','Focus','Folder','FolderOpen','Hair.Brows & lashes..Eyebrows','Humanoit','MetaHuman','NFC','Plus',
+  'RefreshCw','RotateCcw','Scissors','Trash2','Upload'])
+// The files of the library, and the parts of two larger files which belong to
+// it, from one line of code to another.
+const hairSources=[['hair-studio/library.js'],['hair-studio/shelf.js'],['hair-studio/face-library.js'],
+  ['hair-studio/catalog-fields.js'],['hair-studio/groom/panel.js'],['hair-studio/presets.js'],['hair-studio/tile-list.js'],
+  ['app/parts.js','// The lists of brows and lashes come after the brush',"if(ctx.sub==='Scene')"],
+  ['hair-studio/panel.js',"const open=button('Import'",'area.append(libraryPanel(']]
+
+// The words which the hairstyle library and the sections of brows and lashes
+// show: every whole phrase quoted in their source, and the texts which they take
+// from the catalogue and the wardrobe.
+function hairWords(){
+  const words=new Set()
+  for(const [file,from,to] of hairSources){
+    let source=readFileSync(new URL('../../src/'+file,import.meta.url),'utf8')
+    if(from){
+      const start=source.indexOf(from),end=source.indexOf(to,start)
+      assert.ok(start>=0&&end>start,file+': '+from)
+      source=source.slice(start,end)
+    }
+    for(const [,text] of source.matchAll(/'((?:[^'\\\n]|\\.)*)'/g))
+      if(/^[A-Z].*[^ “]$/.test(text)&&!notWords.has(text))words.add(text)
+  }
+  for(const [,name] of [...lengths,...audiences])words.add(name)
+  for(const block of [styleBlock({heavy:true}),styleBlock({unsupported:true})]){
+    words.add(block.caption)
+    words.add(block.reason)
+  }
+  for(const state of ['companion','update','folder','missing'])
+    for(const reason of Object.values(groomReasons({state})))words.add(reason)
+  // The last step of the Create screen points to the library.
+  const review=readFileSync(new URL('../../src/hair-studio/panel.js',import.meta.url),'utf8')
+  words.add(review.match(/'(Find this cut[^']*)'/)[1])
+  // The title of a blocked tile, and the message of a change without a folder.
+  for(const word of ['Create hairstyle',slowLoad,lockMessage,'Choose a Projects folder to change built-in styles.',
+    'Choose a Projects folder to save presets.','This preset was removed from the library.',
+    'This preset is not in the library folder.'])
+    words.add(word)
+  // The one catalog which the editor names itself.
+  words.add(importedCatalog)
+  return words
+}
+
+test('the window of an imported character is translated in every language',()=>{
+  const keys=['Imported character','Can be used on other characters','This character has','In the file, not added yet',
+    'In library','Import failed','Setup instructions','Beard','Mustache','Add','Add to library','Close','Catalog',
+    'Imported','Body','Face','Skin','Eyes','Hair','Brows','Lashes','Makeup','Project changed',
+    'Missing source file. Open the bundled Humanoit project to restore it.','Choose a name and a finished hairstyle.',
+    'Choose a Projects folder to save presets.',
+    'Reconnect Humanoit Companion or choose a Projects folder to change the hair library.']
+  for(const [id,catalog] of Object.entries({'zh-CN':labels,de:german,tr:turkish,id:indonesian}))
+    assert.deepEqual(keys.filter(key=>!catalog[key]?.trim()),[],id)
+})
+
+// Hair length has keys of its own, so that it does not read as body height.
+test('the hairstyle library is translated in every language',async()=>{
+  const keys=hairWords()
+  for(const known of ['Audience','Loading strands…','Lash color','Too heavy','Short hair','Medium hair','Tiles per page',
+    'Catalog','The styles stay in the library.','Natural','Frame eyelashes','Shape and thickness','Brow fill',
+    'Imported','Delete style?','The file of this style could not be read.'])
+    assert.ok(keys.has(known),known)
+  for(const [id,catalog] of Object.entries({'zh-CN':labels,de:german,tr:turkish,id:indonesian}))
+    assert.deepEqual([...keys].filter(key=>!catalog[key]?.trim()),[],id)
+  useLocale(await loadLocale('zh-CN'))
+  assert.equal(translate('Short hair'),'短发')
+  assert.equal(translate('Create new'),'新建')
+  useLocale(await loadLocale('de'))
+  assert.equal(translate('Short hair'),'Kurzes Haar')
+  useLocale(null)
+})
+
+test('composed hair library messages are translated with their known cause',async()=>{
+  const read='Could not read the hair library on disk. '
+  const one='Could not copy 1 saved hairstyle to the Projects folder. It stays in this browser. '
+  const many='Could not copy 3 saved hairstyles to the Projects folder. They stay in this browser. '
+  const known='A copy does not match its original.',unknown='EACCES: permission denied, open \'a.json\''
+  for(const [id,space,catalog,texts] of [
+    ['de',' ',german,['Die Haarbibliothek auf dem Datenträger konnte nicht gelesen werden.',
+      '1 gespeicherte Frisur konnte nicht in den Projektordner kopiert werden. Sie bleibt in diesem Browser.',
+      '3 gespeicherte Frisuren konnten nicht in den Projektordner kopiert werden. Sie bleiben in diesem Browser.']],
+    ['id',' ',indonesian,['Tidak dapat membaca pustaka rambut di disk.',
+      'Tidak dapat menyalin 1 gaya rambut tersimpan ke folder Projects. Gaya rambut itu tetap ada di browser ini.',
+      'Tidak dapat menyalin 3 gaya rambut tersimpan ke folder Projects. Gaya rambut itu tetap ada di browser ini.']],
+    ['tr',' ',turkish,['Diskteki saç kitaplığı okunamadı.',
+      'Kaydedilmiş 1 saç modeli Projeler klasörüne kopyalanamadı. Saç modeli bu tarayıcıda kalıyor.',
+      'Kaydedilmiş 3 saç modeli Projeler klasörüne kopyalanamadı. Saç modelleri bu tarayıcıda kalıyor.']],
+    ['zh-CN','',labels,['无法读取磁盘上的发型库。',
+      '有 1 个已保存的发型无法复制到项目文件夹。它仍保存在此浏览器中。',
+      '有 3 个已保存的发型无法复制到项目文件夹。它们仍保存在此浏览器中。']]
+  ]){
+    useLocale(await loadLocale(id))
+    assert.ok(catalog[known],id)
+    for(const [index,source] of [read,one,many].entries()){
+      for(const [cause,shown] of [[known,catalog[known]],[unknown,unknown]]){
+        const text=translate(source+cause)
+        assert.equal(text,texts[index]+space+shown)
+        assert.equal(translate(text),text)
+      }
+      assert.equal(translate(source),texts[index]+' ')
+    }
+  }
+  useLocale(null)
+})
+
+test('the words of catalogs are translated, the names of the user are not',async()=>{
+  const busy='The library is busy. Try again.'
+  for(const [id,space,catalog,texts] of [
+    ['de',' ',german,['1 Stil konnte nicht geändert werden.','3 Stile konnten nicht geändert werden.']],
+    ['id',' ',indonesian,['Tidak dapat mengubah 1 gaya.','Tidak dapat mengubah 3 gaya.']],
+    ['tr',' ',turkish,['1 stil değiştirilemedi.','3 stil değiştirilemedi.']],
+    ['zh-CN','',labels,['有 1 个样式无法更改。','有 3 个样式无法更改。']]
+  ]){
+    for(const word of ['selected',busy,'This hairstyle is not in the library folder.',
+      '“Delete catalog” keeps the hairstyles in the library.','The styles stay in the library.',
+      'Choose a Projects folder to change built-in styles.'])
+      assert.ok(catalog[word]?.trim(),id+' '+word)
+    useLocale(await loadLocale(id))
+    for(const [index,source] of ['Could not update 1 style. ','Could not update 3 styles. '].entries()){
+      const text=translate(source+busy)
+      assert.equal(text,texts[index]+space+catalog[busy])
+      assert.equal(translate(text),text)
+    }
+    assert.notEqual(translate('Manage Film'),'Manage Film',id)
+    assert.ok(translate('Manage Film').endsWith('Film'),id)
+  }
+  useLocale(null)
 })
 
 test('search matches Turkish dotted and dotless letters',()=>{

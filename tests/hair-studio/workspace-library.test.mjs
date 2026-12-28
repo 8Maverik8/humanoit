@@ -43,18 +43,25 @@ globalThis.indexedDB={
 }
 
 class Element {
-  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.className='';this.hidden=false}
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.className='';this.hidden=false}
   get isConnected(){return this.tag==='root'||!!this.parent?.isConnected}
   get textContent(){return this.children.map(c=>c instanceof Element?c.textContent:c).join('')}
   set textContent(str){this.replaceChildren(str)}
   add(option){this.appendChild(option)}
   append(...children){for(const node of children)this.appendChild(node)}
-  appendChild(node){if(node instanceof Element)node.parent=this;this.children.push(node)}
-  prepend(...children){for(const node of children.reverse()){node.parent=this;this.children.unshift(node)}}
+  adopt(node){if(node instanceof Element){node.remove();node.parent=this}return node}
+  contains(node){return node===this||this.children.some(c=>c instanceof Element&&c.contains(node))}
+  insertBefore(node,before){this.adopt(node);this.children.splice(before?this.children.indexOf(before):this.children.length,0,node)}
+  appendChild(node){this.children.push(this.adopt(node))}
+  prepend(...children){this.children.unshift(...children.map(node=>this.adopt(node)))}
   replaceChildren(...children){for(const n of this.children)if(n instanceof Element)n.parent=null;this.children=[];this.append(...children)}
   replaceWith(node){this.parent.children[this.parent.children.indexOf(this)]=node;node.parent=this.parent;this.parent=null}
+  remove(){if(this.parent){this.parent.children.splice(this.parent.children.indexOf(this),1);this.parent=null}}
   setAttribute(k,v){this.attrs[k]=String(v)}
   getAttribute(k){return this.attrs[k]??null}
+  hasAttribute(k){return k in this.attrs}
+  addEventListener(){}
+  focus(){}
   querySelectorAll(sel){
     const matches=n=>sel[0]==='.'?n.className.split(' ').includes(sel.slice(1)):n.tag===sel
     return this.children.filter(n=>n instanceof Element).flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(sel)])
@@ -91,6 +98,8 @@ async function mount(t,list,read,initial={},rows=[]){
   db.clear()
   for(const row of rows)db.set('hair:'+row.id,row)
   t.mock.method(globalThis,'fetch',async url=>{
+    // The saved hairstyles, marks and presets on disk. There are none here.
+    if(/^\/api\/humanoit\/projects\/library\?kind=(hair|marks|presets)$/.test(url))return Response.json({records:[],removed:[]})
     assert.equal(url,libraryStatusRoute)
     return Response.json({installed:false})
   })
@@ -105,23 +114,29 @@ async function mount(t,list,read,initial={},rows=[]){
     replace:async(s,options)=>{replaced.push([s,options]);ctx.s=s;return true},
     error:e=>errors.push(e),focus:()=>{},watch:()=>{},...initial
   }
-  const panel=libraryPanel(ctx,{signal:abort.signal})
+  const panel=libraryPanel(ctx,{signal:abort.signal,strands:false,generate(){},remove(){},edit(){},forget(){}})
   root.append(panel)
   t.after(()=>{abort.abort();root.replaceChildren();assert.deepEqual(errors,[])})
   await tick()
+  // .hair-workspace holds the state of the folder. Its files are tiles of the
+  // one list, where only they and saved styles without a catalog name none.
   const workspace=root.querySelector('.hair-workspace')
-  const card=(i=0)=>workspace.querySelectorAll('.hair-card')[i]
-  const tile=(i=0)=>workspace.querySelectorAll('.hair-tile')[i]
-  return {panel,workspace,card,tile,ctx,calls,replaced,abort,observer:Observer.last,lists:()=>listMock.mock.callCount()}
+  const hint=button=>button.querySelector('.hint')?.textContent
+  const styles=()=>panel.querySelectorAll('details')
+    .find(box=>box.querySelector('.section-title').textContent==='Hairstyles')
+  const mine=()=>styles().querySelector('.hair-library').querySelectorAll('.hair-card').filter(b=>hint(b)==='')
+  const card=(i=0)=>mine()[i]
+  const tile=(i=0)=>mine()[i]?.parent
+  return {panel,workspace,mine,card,tile,ctx,calls,replaced,abort,observer:Observer.last,lists:()=>listMock.mock.callCount()}
 }
+const named=(card,name)=>assert.equal(card.querySelector('span').textContent,name)
 
-test('a fresh procedural cut comes from the picker and preserves unrelated attachments',async t=>{
+test('a fresh procedural cut is one click and preserves unrelated attachments',async t=>{
   const {panel,ctx,replaced}=await mount(t,async()=>[])
-  const picker=panel.querySelector('select')
-  assert.ok(picker.children.some(option=>option.value==='lob'&&option.textContent==='Layered lob'))
-  picker.value='bob'
-  picker.onchange()
-  await panel.querySelectorAll('button').find(btn=>btn.textContent==='Apply cut').click()
+  const tool=label=>panel.querySelectorAll('button').find(b=>b.getAttribute('aria-label')===label)
+  const find=()=>tool('Apply Bob')
+  while(!find()&&!tool('Next page').disabled)tool('Next page').click()
+  await find().click()
   assert.equal(replaced.length,1)
   assert.equal(ctx.s.look.groom.cut,'bob')
   assert.equal(ctx.s.look.hair,'studio')
@@ -133,9 +148,9 @@ test('retired styles are hidden without touching user library entries or other h
     name:'Saved '+cut,id:cut,groom:{...settings('bob'),cut},thumb:'thumbnail',updated:1
   }))
   const s={look:{hair:'none',groom:rows[0].groom},attachments:{}}
-  const {panel}=await mount(t,async()=>[],undefined,{s},rows)
+  const {panel,mine}=await mount(t,async()=>[],undefined,{s},rows)
   assert.match(panel.textContent,/saved hairstyle is no longer available/)
-  assert.deepEqual(panel.querySelectorAll('.hair-card').map(c=>c.textContent),['Saved waves'])
+  assert.deepEqual(mine().map(c=>c.querySelector('span').textContent),['Saved waves'])
   assert.deepEqual(await listHairstyles(),rows)
 })
 
@@ -203,7 +218,7 @@ test('hosted setup waits for a click and an empty connected workspace can refres
   assert.equal(reload.hidden,false)
   rows=[row('First',{folderId:store.id})]
   await reload.click()
-  assert.equal(card().textContent,'First')
+  named(card(),'First')
   assert.deepEqual(calls,['choose','allow','remember'])
 })
 
@@ -223,7 +238,7 @@ test('a remembered web folder can be reauthorized after denial without opening a
   await grant.click()
   await tick()
   assert.deepEqual(calls,['allow'])
-  assert.equal(card().textContent,'Bun')
+  named(card(),'Bun')
 })
 
 test('native IDs match the same hosted project folder only, without rewriting saved data',async t=>{
@@ -265,7 +280,7 @@ test('discovery reads no bodies, and only an intersecting thumbnail is decoded a
   const {workspace,observer,tile,calls,card}=await mount(t,async()=>[row('Braids'),row('Bun',{hasThumbnail:false})],async()=>new Uint8Array([255,216]))
   assert.equal(workspace.hidden,false)
   assert.equal(card().getAttribute('aria-label'),'Apply Braids')
-  assert.equal(workspace.querySelector('.hair-trash'),null)
+  assert.equal(tile().querySelector('.hair-options'),null)
   assert.deepEqual([...observer.targets],[tile()])
   observer.intersect(tile(),false)
   assert.deepEqual(calls,[])
@@ -351,7 +366,7 @@ test('late discovery cannot revive another folder, abort disconnects observers a
   await tick()
   first.resolve([row('Stale')])
   await tick()
-  assert.equal(card().textContent,'Current')
+  named(card(),'Current')
   assert.equal(observer.targets.size,1)
   abort.abort()
   refresh()
@@ -398,12 +413,12 @@ test('the ordinary file importer still rejects unsolved assets before persistenc
 })
 
 test('malformed metadata is skipped without hiding valid neighboring rows',async t=>{
-  const {workspace,card,observer}=await mount(t,async()=>[
+  const {mine,card,observer}=await mount(t,async()=>[
     null,row('No version',{version:''}),row('No name',{name:[]}),row('Remote',{file:'../Remote.hair'}),
     row('Bad size',{size:-1}),row('Bad workspace',{folderId:{}}),row('Valid')
   ])
-  assert.equal(workspace.querySelectorAll('.hair-card').length,1)
-  assert.equal(card().textContent,'Valid')
+  assert.equal(mine().length,1)
+  named(card(),'Valid')
   assert.equal(observer.targets.size,1)
 })
 
@@ -436,7 +451,7 @@ test('permission loss clears old cards and a newly authorized folder can repopul
   refresh()
   await tick()
   assert.equal(workspace.hidden,false)
-  assert.equal(card().textContent,'New')
+  named(card(),'New')
   assert.equal(observer.targets.size,1)
 })
 

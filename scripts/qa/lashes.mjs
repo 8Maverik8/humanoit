@@ -6,7 +6,7 @@ import {chromium} from 'playwright-core'
 import {studio} from './material-mode.mjs'
 
 const port=process.env.PORT||5848
-const url='http://127.0.0.1:'+port+'/editor?qa=1&preset=asian&motion=off&tab=Hair&tool=Brows%20%26%20lashes&focus=eyes'
+const url='http://127.0.0.1:'+port+'/editor?qa=1&preset=asian&motion=off&tab=Face&tool=Features&focus=eyes'
 const types=['ShortSparse','ShortFine','ShortThin','LongSlightCurl','LongCurl','LongThickCurl']
 const shape=['UpperLength','LowerLength','FibreWidth','Curl','Fan','Clumping']
 const materials=['Melanin','Redness','Roughness']
@@ -132,6 +132,8 @@ async function roundTrip(){
 
 try{
   await p.goto(url);await wait();await studio(p)
+  // Features opens on the teeth.
+  await click(button('Eyelashes'))
   assert.deepEqual(await panel.locator('[data-lash]').evaluateAll(nodes=>nodes.map(n=>n.dataset.lash)),['none',...types,'default'])
   await click(button('Frame eyelashes'))
   await select('none')

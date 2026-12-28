@@ -183,6 +183,7 @@ leg-widths.json
 !/public/thumbs/faces/sora-05.webp
 !/public/thumbs/features/*.webp
 !/public/thumbs/garments/*.webp
+!/public/thumbs/hair/*.webp
 
 # Reviewed documentation images. The package audit also pins their contents.
 !/docs/images/banner.webp
@@ -212,5 +213,6 @@ leg-widths.json
 /Addons/
 *.task
 *.uasset
+*.mhpkg
 *.fmr
 *.fmo

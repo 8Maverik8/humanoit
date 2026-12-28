@@ -44,14 +44,61 @@ export function hairThumbnail(renderer,studio,color){
   finally{if(temporary)view.suspend()}
 }
 
-function portrait(renderer,view,color){
-  const {mesh}=view
+// Where the bust stands among the portrait coordinates, in metres.
+export const bustPlace={scale:.001,position:[0,1.19,.01]}
+
+// The bust, its lamps and the background. Whoever draws adds the hair. dispose
+// releases the bust only.
+export function portraitScene(){
   // A warm, low-chroma surface keeps the wispy fringe legible. The green
   // segmentation pass used during generation has its own material.
   const scene=new T.Scene(),mat=new T.MeshStandardMaterial({color:0xc5bcb0,roughness:.76,side:T.DoubleSide})
   const bust=mannequin(mat)
-  bust.scale.setScalar(.001)
-  bust.position.set(0,1.19,.01)
+  bust.scale.setScalar(bustPlace.scale)
+  bust.position.fromArray(bustPlace.position)
+  const light=new T.DirectionalLight(0xfff8ef,2.4)
+  light.position.set(-2,4,3)
+  scene.background=new T.Color(0xd9d9d5)
+  scene.add(bust,light,new T.HemisphereLight(0xffffff,0xbac5d2,1.55))
+  return {scene,bust,dispose(){
+    bust.traverse(o=>o.geometry?.dispose())
+    mat.dispose()
+  }}
+}
+
+// Frames the head and all of the hair in box.
+export function portraitCamera(box){
+  const top=Math.max(1.74,box.max.y),low=Math.min(1.37,box.min.y)
+  const r=Math.max(.223,(top-low)*.57,Math.abs(box.min.x)*1.13,Math.abs(box.max.x)*1.13)
+  const y=top-r+.12*r
+  const camera=new T.OrthographicCamera(-r,r,r,-r,.1,4)
+  camera.position.set(.29,y+.045,1);camera.lookAt(0,y,0)
+  return camera
+}
+
+// What draw renders, as a square JPEG data URL.
+export function portraitImage(renderer,draw){
+  const target=new T.WebGLRenderTarget(384,384,{samples:4})
+  target.texture.colorSpace=T.SRGBColorSpace
+  const prev=renderer.getRenderTarget()
+  try{
+    renderer.setRenderTarget(target)
+    draw()
+    const raw=new Uint8Array(384*384*4)
+    renderer.readRenderTargetPixels(target,0,0,384,384,raw)
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=384
+    const g=canvas.getContext('2d'),img=g.createImageData(384,384)
+    for(let i=0;i<384;i++)img.data.set(raw.subarray(i*1536,(i+1)*1536),(383-i)*1536)
+    g.putImageData(img,0,0)
+    return canvas.toDataURL('image/jpeg',.91)
+  }finally{
+    renderer.setRenderTarget(prev);target.dispose()
+  }
+}
+
+function portrait(renderer,view,color){
+  const {mesh}=view
   const hair=new T.Mesh(mesh.geometry,mesh.material.clone())
   const u=hair.material.uniforms
   u.tint.value.set(color);u.power.value=1
@@ -73,33 +120,14 @@ function portrait(renderer,view,color){
   u.motion.value.needsUpdate=true
   hair.onBeforeRender=()=>{u.viewportHeight.value=384}
   hair.frustumCulled=false
-  const light=new T.DirectionalLight(0xfff8ef,2.4)
-  light.position.set(-2,4,3)
-  scene.background=new T.Color(0xd9d9d5)
-  scene.add(bust,hair,light,new T.HemisphereLight(0xffffff,0xbac5d2,1.55))
-  const box=new T.Box3().setFromArray(view.fibers.out)
-  const top=Math.max(1.74,box.max.y),low=Math.min(1.37,box.min.y)
-  const r=Math.max(.223,(top-low)*.57,Math.abs(box.min.x)*1.13,Math.abs(box.max.x)*1.13)
-  const y=top-r+.12*r
-  const camera=new T.OrthographicCamera(-r,r,r,-r,.1,4)
-  camera.position.set(.29,y+.045,1);camera.lookAt(0,y,0)
-  const target=new T.WebGLRenderTarget(384,384,{samples:4})
-  target.texture.colorSpace=T.SRGBColorSpace
-  const prev=renderer.getRenderTarget()
+  const stage=portraitScene()
+  stage.scene.add(hair)
+  const camera=portraitCamera(new T.Box3().setFromArray(view.fibers.out))
   try{
-    renderer.setRenderTarget(target)
-    view.withPortraitOrder(camera,u.motion.value.image.data,()=>renderer.render(scene,camera))
-    const raw=new Uint8Array(384*384*4)
-    renderer.readRenderTargetPixels(target,0,0,384,384,raw)
-    const canvas=document.createElement('canvas')
-    canvas.width=canvas.height=384
-    const g=canvas.getContext('2d'),img=g.createImageData(384,384)
-    for(let i=0;i<384;i++)img.data.set(raw.subarray(i*1536,(i+1)*1536),(383-i)*1536)
-    g.putImageData(img,0,0)
-    return canvas.toDataURL('image/jpeg',.91)
+    return portraitImage(renderer,()=>
+      view.withPortraitOrder(camera,u.motion.value.image.data,()=>renderer.render(stage.scene,camera)))
   }finally{
-    renderer.setRenderTarget(prev);target.dispose()
-    bust.traverse(o=>o.geometry?.dispose())
-    mat.dispose();u.motion.value.dispose();hair.material.dispose()
+    stage.dispose()
+    u.motion.value.dispose();hair.material.dispose()
   }
 }

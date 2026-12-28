@@ -37,6 +37,7 @@ thumbs/bodies/petite.webp
 thumbs/faces/anime.webp
 thumbs/faces/neutral.webp
 thumbs/faces/sora-05.webp
+thumbs/features/brows-natural.webp
 thumbs/features/eye-01.webp
 thumbs/features/eye-02.webp
 thumbs/features/eye-03.webp
@@ -49,6 +50,7 @@ thumbs/features/eye-09.webp
 thumbs/features/eye-10.webp
 thumbs/features/eye-11.webp
 thumbs/features/eye-12.webp
+thumbs/features/lashes-natural.webp
 thumbs/features/Angled.webp
 thumbs/features/Apple.webp
 thumbs/features/CatEye.webp
@@ -147,4 +149,16 @@ thumbs/garments/tourTee-side.webp
 thumbs/garments/tourTee.webp
 thumbs/garments/velvetBand-side.webp
 thumbs/garments/velvetBand.webp
+thumbs/hair/bob.webp
+thumbs/hair/braid.webp
+thumbs/hair/buzz.webp
+thumbs/hair/cascade.webp
+thumbs/hair/coils.webp
+thumbs/hair/crew.webp
+thumbs/hair/lob.webp
+thumbs/hair/sidePart.webp
+thumbs/hair/silk.webp
+thumbs/hair/slickBack.webp
+thumbs/hair/tail.webp
+thumbs/hair/waves.webp
 wizard/fitting-template.png

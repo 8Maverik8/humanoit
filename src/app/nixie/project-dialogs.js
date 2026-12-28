@@ -4,6 +4,7 @@ import {catalog,chooseFolder,projectStore} from '../project-catalog.js'
 import {h,span,div,icon,tool,button,attr,readFile} from '../ui.js'
 import {versionLabel} from './brand.js'
 import {showAbout} from '../about.js'
+import {projectTypes,openTypes} from '../import-types.js'
 import './projects.css'
 
 const colors=['#cc785c','#d8965a','#bf6a4a','#c9a263','#a8794e','#8aa86b','#d2855f','#b5654a']
@@ -121,9 +122,9 @@ export function saveAs(name,submit,message=''){
   })
 }
 
-export function launcher({closed=false,open,graphicsOption}){
+// external: a file which the window opens at once.
+export function launcher({closed=false,open,graphicsOption,external}){
   const create=()=>open({fresh:true})
-  const projectTypes='.humanoit,.ultrahuman,.forma'
   async function pickFile(accept){
     const external=await readFile(accept)
     return external&&open({external})
@@ -143,15 +144,18 @@ export function launcher({closed=false,open,graphicsOption}){
     if(panel.inert)return
     panel.inert=true
     error.textContent=''
-    const previous=status.textContent
-    status.textContent='Opening…'
+    showStatus()
     try{
       if(await action())dialog.close()
     }catch(e){error.textContent=e.message}
     finally{
-      status.textContent=previous
       panel.inert=false
+      showStatus()
     }
+  }
+  // A list which arrives during an opening leaves "Opening…" in place.
+  function showStatus(){
+    status.textContent=panel.inert?'Opening…':source==='folder'?'External projects open as copies':'Local workspace'
   }
   function start(label,description,ic,action,accent=false){
     const arrow=icon('ChevronRight')
@@ -181,7 +185,7 @@ export function launcher({closed=false,open,graphicsOption}){
       start('New Project','Start with a fresh character','FilePlus2',()=>run(create),true),
       start('Open Project','Browse for a .humanoit file','FileBox',()=>run(()=>pickFile(projectTypes))),
       directory,templates,recent),
-    div('pg-welcome-more',button('Import file',()=>run(()=>pickFile(projectTypes+',.zip,.json')),'FileUp','link'),library),
+    div('pg-welcome-more',button('Import file',()=>run(()=>pickFile(openTypes)),'FileUp','link'),library),
     graphicsOption,
     div('pg-welcome-foot',span('pg-welcome-foot-dot'),status))
   const folder=folderControls(dialog,error,()=>{
@@ -249,7 +253,7 @@ export function launcher({closed=false,open,graphicsOption}){
       input.value='';input.disabled=!projects.length
       const [label,ic]=views[source]
       title.replaceChildren(icon(ic),label,span('pg-welcome-count',projects.length))
-      status.textContent=source==='folder'?'External projects open as copies':'Local workspace'
+      showStatus()
       body.scrollTop=0
       render()
       if(!input.disabled&&!matchMedia('(pointer: coarse)').matches)input.focus()
@@ -259,4 +263,5 @@ export function launcher({closed=false,open,graphicsOption}){
   }
   dialog.showModal()
   refresh('recent')
+  if(external)run(()=>open({external}))
 }

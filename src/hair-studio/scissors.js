@@ -39,12 +39,13 @@ function sceneDepth({renderer,camera,scene},w,h){
 
 export function project(stage,studio,w,h){
   const depth=sceneDepth(stage,w,h)
-  const {camera}=stage,{fibers}=studio.view
+  const {camera}=stage,{fibers,exact}=studio.view
   const local=new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse,studio.root.matrixWorld)
   const a=fibers.out.slice(),v=new T.Vector3()
   for(let i=0;i<a.length;i+=3){
     const j=i/3%N
-    if(j){
+    // Exact strands are drawn where they are stored.
+    if(j&&!exact){
       const u=Math.min(1,j/4)
       if(a[i+1]<=1.53)studio.contact.project(a,i,.006)
       studio.scalp.project(a,i,.00055+.00225*u*u*(3-2*u))

@@ -9,7 +9,7 @@ export function pendingExportTerms(ctx,kind){
   const notice=characterNotice(ctx.runtime?.root,ctx.s,kind)
   if(notice&&!confirmExport.accepted())terms.push(Object.assign(()=>confirmExport(notice),{title:confirmExport.title}))
   const studio=ctx.stage?.figure?.studio
-  const hair=hairExportConsent(exportGroom(ctx.s.look,studio,kind),studio?.asset,studio?.assetId)
+  const hair=hairExportConsent(exportGroom(ctx.s.look,studio,kind,!!ctx.s.attachments?.groomHair),studio?.asset,studio?.assetId)
   if(hair&&!hair.accepted())terms.push(hair)
   return terms
 }

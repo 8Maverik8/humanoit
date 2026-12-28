@@ -146,6 +146,18 @@ test('neutral exports check hair hidden by wireframe, while invisible hair stays
   assert.equal(exportGroom(look,studio,'csv'),null)
 })
 
+test('imported hair replaces the chosen style in rigged files only',()=>{
+  const look={groom:{cut:'custom',strandOnly:true},hair:'studio'}
+  const studio={root:{visible:true}}
+  for(const kind of ['animation','game','voice']){
+    assert.equal(exportGroom(look,studio,kind,true),null,kind)
+    assert.equal(exportGroom({...look,renderStyle:'anime'},studio,kind,true),null,kind)
+    // The illustrated face shows no imported sets, so the style is in the file.
+    assert.equal(exportGroom({...look,renderStyle:'anime',animeFace:true},studio,kind,true),look.groom,kind)
+  }
+  for(const kind of ['glb','obj','assembly'])assert.equal(exportGroom(look,studio,kind,true),look.groom,kind)
+})
+
 test('only the approved strand digest identifies original library hair',async()=>{
   const {includeHairNotice}=await import('../../src/hair-studio/export-terms.js')
   const {libraryItems}=await import('../../services/content-catalog.mjs')

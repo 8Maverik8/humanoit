@@ -1,7 +1,8 @@
 import {assetTerms} from './asset-terms.js'
 import {showAbout} from './about.js'
 import {settingsDialog} from './settings/dialog.js'
-import {legacyDraft,assemblyIncludesProject,projectTypes} from './storage.js'
+import {legacyDraft,assemblyIncludesProject} from './storage.js'
+import {importTypes} from './import-types.js'
 import {applyStyle,readHairFile} from '../hair-studio/library.js'
 import {hairstyleLimit} from '../platform/hairstyles.js'
 import {isRigged} from '../rig/schema.js'
@@ -13,6 +14,7 @@ import {sharedKey,draftKey,openFaceDocument,applyFace,faceDocument,faceJSON} fro
 
 import {presetChoices} from './preset-parts.js'
 import {preference,setPref} from './preferences.js'
+import {packageRefusal} from './package-limit.js'
 import {boneNames} from '../rig/bone-names.js'
 const profileOnly=import.meta.env?.HUMANOIT_PROFILE_ONLY
 import {hasConversion} from '../character/compatibility.js'
@@ -77,7 +79,7 @@ export function bindDialogs(ctx){
   ctx.modal=modal
   ctx.importAny=async file=>{
     const state=ctx.s
-    file??=await readFile(projectTypes+',.json,.dna,.body,.face,.bin,.zip,.glb,.obj,.hair')
+    file??=await readFile(importTypes)
     if(!file)return
     if(/\.hair$/i.test(file.name)){
       if(ctx.loading||state!==ctx.s)return
@@ -89,6 +91,10 @@ export function bindDialogs(ctx){
       return applyStyle(ctx,{load:()=>readHairFile(file)})
     }
     if(/\.glb$/i.test(file.name)&&file.size>128e6&&ctx.s.engine==='epic')return ctx.customMesh(file)
+    if(/\.mhpkg$/i.test(file.name)){
+      const refusal=packageRefusal(file.size,globalThis.navigator?.deviceMemory)
+      return refusal?ctx.notify(refusal,true):ctx.importMetaHuman(file)
+    }
     if(file.size>256e6)return ctx.notify('Choose a file under 256 MB',true)
     if(/\.obj$/i.test(file.name)){
       if(!profileOnly)return ctx.conformMesh(file)
@@ -104,6 +110,16 @@ export function bindDialogs(ctx){
     }
     if(/\.glb$/i.test(file.name))return ctx.chooseGarment(file)
     return ctx.importDocument(file)
+  }
+  // decompress: see metahuman/compressed.js. Without it the import uses the
+  // user's own Oodle library through Companion.
+  ctx.importMetaHuman=async (file,{decompress}={})=>{
+    const {importMetaHuman}=await import('./metahuman-import.js')
+    return importMetaHuman(ctx,modal,file,{decompress})
+  }
+  ctx.importedCharacter=async()=>{
+    const {showImportedCharacter}=await import('./imported-character.js')
+    await showImportedCharacter(ctx,modal)
   }
   ctx.customMesh=async (file,example=false,variant='combined')=>{
     let module
@@ -127,6 +143,7 @@ export function bindDialogs(ctx){
     ...(ctx.s.engine==='epic'?[['Conform mesh…','Scan',()=>ctx.conformMesh()],['Custom mesh…','ScanLine',()=>ctx.customMesh()]]:[]),
     null,
     ['Rename project…','FileText',()=>ctx.renameProject()],
+    ...(ctx.s.metahumanReport?[['Imported character','UserRound',()=>ctx.importedCharacter()]]:[]),
     ['Save project','Save',()=>ctx.files.save(),'⌘S'],
     ['Save as…','Copy',()=>ctx.files.save(true),'⇧⌘S'],
     ['Download project','FileDown',()=>ctx.downloadProject()],

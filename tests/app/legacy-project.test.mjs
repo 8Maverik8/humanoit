@@ -98,6 +98,30 @@ test('only older DNA attachments need validation schemas and fake records are re
   assert.deepEqual(schemasFor(s),['body-schema','face-schema'])
 })
 
+test('only the web editor asks for a missing paint layout, and a refusal is not an error',async()=>{
+  const {paintLayout}=await import('../../src/character/project-migration.js')
+  const asked=[]
+  const convert=async names=>{asked.push(...names)}
+  const none=async()=>({})
+  assert.equal(await paintLayout({isWeb:false,installedRecords:none,convert}),false)
+  assert.equal(await paintLayout({isWeb:false,installedRecords:async()=>({'layout-combined':{}}),convert}),true)
+  assert.equal(await paintLayout({isWeb:true,installedRecords:async()=>({'layout-combined':{}}),convert}),true)
+  assert.deepEqual(asked,[])
+  assert.equal(await paintLayout({isWeb:true,installedRecords:none,convert}),true)
+  assert.deepEqual(asked,['layout-combined'])
+  const refuse=async()=>{throw new DOMException('Cancelled.','AbortError')}
+  assert.equal(await paintLayout({isWeb:true,installedRecords:none,convert:refuse}),false)
+  assert.equal(await paintLayout({isWeb:true,installedRecords:refuse,convert}),false)
+  // A cancelled import is not a refusal.
+  const control=new AbortController()
+  const cancel=async(names,{signal})=>{
+    assert.equal(signal,control.signal)
+    control.abort()
+    throw Error('closed')
+  }
+  await assert.rejects(paintLayout({signal:control.signal,isWeb:true,installedRecords:none,convert:cancel}),{name:'AbortError'})
+})
+
 test('embedded bodies open and save without a local schema or Companion',async()=>{
   const {prepareMigration,includeMigration,pins}=await import('../../src/character/project-migration.js')
   const state=project('neutral','epic')

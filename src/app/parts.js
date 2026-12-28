@@ -33,6 +33,8 @@ import {closeLightPanel} from './close-light-panel.js'
 import {templateFor} from '../posing/templates.js'
 import {div,h,span,button,tool,choose,toggle,select,row,titleRow,info,slider,section,component,groupBy,picker,colorPicker,pressed,fmt,attr} from './ui.js'
 import {hairPanel} from '../hair-studio/panel.js'
+import {strandsShown} from '../hair-studio/groom/panel.js'
+import {faceLibraries} from '../hair-studio/face-library.js'
 import {skinPanel} from '../skin/panel.js'
 import {appearanceControls} from '../studio/fabric.js'
 import {moods,defaultKeyElevation,localLights} from '../studio/rig-light.js'
@@ -71,6 +73,13 @@ function polishControls(ctx,nail='Toenail'){
     slider(ctx,{label:label+' polish',min:0,max:100,step:1,unit:'%'},()=>intensity(ctx.s),
       (v,phase)=>ctx.editPolish(s=>set(s,v),phase),{saved:intensity})
   ]
+}
+// Opening one of these sections by hand closes the others. A search of the
+// controls opens several by itself and is left alone.
+function oneAtATime(sections){
+  for(const box of sections)box.querySelector('summary').addEventListener('click',()=>{
+    if(!box.open)for(const other of sections)if(other!==box)other.open=false
+  })
 }
 export function stylePanel(ctx){
   const s=ctx.s,epic=s.engine==='epic'
@@ -148,7 +157,8 @@ export function stylePanel(ctx){
       controls.append(button('Open stubble study',open,'FilePlus2','link','Open an editable portrait in a new project tab'))
       panel.append(controls)
     }
-    if(epic&&s.look.faceFidelity===true){
+    const fidelity=epic&&s.look.faceFidelity===true
+    if(fidelity){
       const mismatch=groomMismatch(s.look,ctx.body)
       if(mismatch){
         const rebind=()=>ctx.edit(s=>bindGroom(s.look,ctx.body),'commit',{panel:true})
@@ -156,16 +166,29 @@ export function stylePanel(ctx){
           info(mismatch+' Brush and photo edits are paused. Rebind to apply them at their saved positions. Check the result and use Undo if they moved.'),
           button('Rebind groom',rebind,'RotateCcw','secondary')))
       }else panel.append(groomBrushPanel(ctx))
-      panel.append(...fiberPanel(ctx,hair,editShape),lashPanel(ctx))
-      return panel
     }
-    panel.append(div('pad stack',titleRow('Eyebrows',epic?button('Shape and thickness',editShape,'','link'):null),style('browColor','Brow color',hair),
-      field('browDensity','Density',0,100,68),epic?field('browFill','Brow fill'):null,
-      field('browLength','Brow length'),field('browSoftness','Brow softness')),lashPanel(ctx))
-    if(epic)panel.append(div('pad stack',titleRow('Facial hair'),
+    // The lists of brows and lashes come after the brush, which replaces
+    // ctx.clearHairPanel, and before the fibre panel, which chains it.
+    // Imported strands replace the fitted hairs, whose settings then change nothing.
+    const nativeBrows=!fidelity&&div('stack',epic?button('Shape and thickness',editShape,'','link'):null,
+      ...strandsShown(ctx,'brows')?[]:[style('browColor','Brow color',hair),field('browDensity','Density',0,100,68),
+        epic?field('browFill','Brow fill'):null,field('browLength','Brow length'),field('browSoftness','Brow softness')])
+    const lashShape=!strandsShown(ctx,'lashes')&&s.head.lashes!=='none'&&lashPanel(ctx,{tiles:false})
+    const lists=faceLibraries(ctx,{brows:[nativeBrows].filter(Boolean),lashes:[lashShape].filter(Boolean)})
+    const presets=section(ctx,'Presets',lists.presets,true,lists.totals.presets)
+    panel.append(presets,section(ctx,'Brows',lists.brows,true,lists.totals.brows),
+      section(ctx,'Lashes',lists.lashes,false,lists.totals.lashes))
+    if(fidelity){
+      const fiber=fiberPanel(ctx,hair,editShape)
+      // One section starts open, the brows above.
+      for(const box of fiber)if(box.tagName==='DETAILS'&&!ctx.open.has('Hair.Brows & lashes..Eyebrows'))box.open=false
+      panel.append(...fiber)
+    }else if(epic)panel.append(section(ctx,'Facial hair',[div('pad stack',
       info('Lower chin coverage for sparse stubble. Set mustache density independently or use −1 to follow beard density and linked coverage. Use the fitted head in Realistic or Anime fill. Saved in projects only. Mesh exports omit facial hair.'),
       style('beardColor','Beard color',hair),
-      ...appearanceControls.filter(c=>c.group==='Beard'&&c.type==='range').map(c=>component(ctx,c,look,{onSet:visible}))))
+      ...appearanceControls.filter(c=>c.group==='Beard'&&c.type==='range').map(c=>component(ctx,c,look,{onSet:visible})))]))
+    // The presets stay open beside whichever of the others is.
+    oneAtATime([...panel.children].filter(box=>box.tagName==='DETAILS'&&box!==presets))
     return panel
   }
   if(ctx.sub==='Scene'){

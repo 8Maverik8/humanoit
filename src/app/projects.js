@@ -324,14 +324,20 @@ export function projectWorkspace(ctx){
     },assistantSignal)
   }
   const fresh=()=>open({fresh:true})
+  async function openFromLauncher(row,closed){
+    // A failed startup leaves no user document behind the recovery picker.
+    const placeholder=active
+    const opened=await open(row)
+    if(opened&&closed&&active!==placeholder)await close(placeholder)
+    return opened
+  }
   function show(closed=false){
-    launcher({closed,open:async row=>{
-      // A failed startup leaves no user document behind the recovery picker.
-      const placeholder=active
-      const opened=await open(row)
-      if(opened&&closed&&active!==placeholder)await close(placeholder)
-      return opened
-    }})
+    launcher({closed,open:row=>openFromLauncher(row,closed)})
+  }
+  // A start screen file which only the importer reads. The closed launcher
+  // waits under the import, so a refusal or a failure report ends on it.
+  function openStartFile(external){
+    launcher({closed:true,external,open:row=>openFromLauncher(row,true)})
   }
   async function close(session=active){
     if(ctx.loading||!sessions.includes(session))return
@@ -369,5 +375,5 @@ export function projectWorkspace(ctx){
     if(!projectStore)return null
     const {connected,source=connected===undefined?'local':null}=projectStore
     return {source,writable:connected!==false}
-  },show,close,save,saveProject,checkpoint,queueSave:autosave.queueSave,cancelAutosave:autosave.cancel,guard,fresh,mark,remember,dirty,recovery,projects,switchTo,open,activate,forget}
+  },show,openStartFile,close,save,saveProject,checkpoint,queueSave:autosave.queueSave,cancelAutosave:autosave.cancel,guard,fresh,mark,remember,dirty,recovery,projects,switchTo,open,activate,forget}
 }
