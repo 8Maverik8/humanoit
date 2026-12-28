@@ -281,7 +281,9 @@ export function garmentMaterials(){
     if(!u)return src
     if(cache.has(src))return cache.get(src)
     const m=src.clone()
-    m.transparent=sheer(u)||m.opacity<1||u.g_opacityMapSet.value
+    const cutout=!!src.defines.CLOTH_RIGID_SHOE_CUTOUT&&u.g_opacityMapSet.value
+    m.transparent=!cutout&&(sheer(u)||m.opacity<1||u.g_opacityMapSet.value)
+    if(cutout){m.alphaTest=.5;m.depthWrite=true}
     m.wireframe=false
     m.name=m.name.replace(/[\r\n]/g,' ')
     const tiled=(tex,repeat=u.g_mapScale.value)=>{

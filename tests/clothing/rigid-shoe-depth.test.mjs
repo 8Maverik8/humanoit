@@ -20,3 +20,14 @@ test('ordinary sheer and mapped fabric remains blended',()=>{
   assert.equal(m.defines.CLOTH_RIGID_SHOE_CUTOUT,undefined)
   m.dispose()
 })
+
+test('explicit opaque cutout keeps woven masks in the depth buffer',()=>{
+  const m=createGarmentMaterial({shader:'woven',opacity:1,opacityMap,opacityCutout:true},{type:'projectProp',region:'frill'})
+  assert.equal(m.transparent,false)
+  assert.equal(m.depthWrite,true)
+  assert.equal(m.defines.CLOTH_RIGID_SHOE_CUTOUT,1)
+  updateGarmentMaterial(m,{shader:'woven',opacity:1,opacityMap,opacityCutout:false},{type:'projectProp',region:'frill'})
+  assert.equal(m.transparent,true)
+  assert.equal(m.defines.CLOTH_RIGID_SHOE_CUTOUT,undefined)
+  m.dispose()
+})

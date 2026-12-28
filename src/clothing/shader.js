@@ -364,13 +364,13 @@ export function updateGarmentMaterial(material,input,options={}){
   const sheer=!!hosiery||settings.shader==='lace'
   // A rigid opaque leather shoe uses its opacity map as a cutout, not as
   // blended transparent leather; otherwise a sheer stocking can draw over it.
-  const cutout=!mode&&state.rigidShoe&&settings.shader==='leather'&&settings.opacity===1&&!!settings.opacityMap
+  const cutout=!mode&&settings.opacity===1&&!!settings.opacityMap&&(settings.opacityCutout===true||state.rigidShoe&&settings.shader==='leather')
   if(!!material.defines.CLOTH_RIGID_SHOE_CUTOUT!==cutout){
     if(cutout)material.defines.CLOTH_RIGID_SHOE_CUTOUT=1
     else delete material.defines.CLOTH_RIGID_SHOE_CUTOUT
     material.needsUpdate=true
   }
-  const translucent=!mode&&(sheer||settings.opacity<1||!!settings.opacityMap&&!cutout)
+  const translucent=!mode&&!cutout&&(sheer||settings.opacity<1||!!settings.opacityMap)
   const side=settings.twoSided===false?T.FrontSide:T.DoubleSide
   if(material.transparent!==translucent||material.side!==side){
     material.transparent=translucent
