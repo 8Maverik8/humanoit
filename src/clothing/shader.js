@@ -219,7 +219,7 @@ function assignImage(state,key,uri){
       image.onload=()=>{
         resolve()
         if(!resource.listeners.size)return
-        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>512||image.naturalHeight>512)){
+        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>4096||image.naturalHeight>4096)){
           resource.failed=true
           return
         }
