@@ -355,7 +355,7 @@ if(process.env.SKIN_BROWSER==='1')test('F0 and the two lobes compute the expecte
       uniforms.view.value.set(Math.sin(p.b)*Math.cos(p.phi),Math.sin(p.b)*Math.sin(p.phi),Math.cos(p.b))
       uniforms.lobe.value.fromArray(p.lobe)
       uniforms.rough.value=p.rough;uniforms.weight.value=p.weight
-      const fade=Math.min(1,10*p.weight)
+      const t=Math.min(1,p.weight/.15),fade=t*t*(3-2*t)
       const [r0,r1]=[0,1].map(i=>Math.min(1,Math.max(.0525,p.rough*(1+(p.lobe[i]-1)*fade))))
       uniforms.meanRough.value=r0+(r1-r0)*p.lobe[2]
       renderer.render(scene,camera)

@@ -28,8 +28,11 @@ test('hairstyles of the user\'s Unreal block what holds strands, whatever the ma
   // With Epic maps as well, the maps keep their own rule.
   assert.deepEqual(blocked(state({groomHair:{id:'a',epic:true},mapEyeMask:{id:'b',epic:true}})),
     ['glb','obj','assembly','animation','game','maps','faceMaps','faceCurves','voice'])
-  // Own strands stay free, and so does a project whose Epic strands were removed.
-  assert.deepEqual(blocked(state({groomHair:{id:'a'},groomSkin:{id:'b'},groomBrows:undefined})),[])
+  // Strands saved before the mark are refused too, as their origin is unknown.
+  for(const slot of ['groomHair','groomBrows','groomLashes'])
+    assert.deepEqual(blocked(state({[slot]:{id:'a'}})),all,slot)
+  // A project whose strands were removed is free.
+  assert.deepEqual(blocked(state({groomHair:undefined,groomSkin:{id:'b'},groomBrows:undefined})),[])
 })
 
 test('colour maps made from the skin tone block the exports which would hold them',()=>{

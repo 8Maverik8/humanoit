@@ -15,8 +15,8 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const absent=e=>{if(e.code!=='ENOENT')throw e}
 const unsafe=()=>problem(403,'Use a local Library folder.')
 
-// The Projects folder itself may be a link, as the list of projects follows it.
-// Below it check every level and never follow a link. Reading creates nothing.
+// The Projects folder itself may be a link. Below it check every level and never
+// follow a link. Reading creates nothing.
 async function folder(root,parts,create){
   let path=root
   const found=await lstat(root).catch(absent)

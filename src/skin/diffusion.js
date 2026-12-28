@@ -75,13 +75,13 @@ vec3 diffuseProfile(float cosine,vec3 curvature){
               texture2D(skinDiffusion,vec2(x,uv.g)).g,
               texture2D(skinDiffusion,vec2(x,uv.b)).b);
 }
-// Two GGX distributions under one Fresnel, as in Unreal's dual specular.
-// Visibility and energy compensation use the average roughness.
+// Two GGX lobes under one Fresnel term. Visibility and energy compensation
+// come from the mean roughness.
 uniform vec3 lobesFace,lobesBody;
 vec3 dualLobe(const in vec3 L,const in vec3 V,const in vec3 N,const in PhysicalMaterial mat,const in vec3 lobes){
   // Close to the edge of the skin mask both lobes meet the single lobe of
   // the uncovered path, so the highlight does not jump there.
-  vec2 scale=mix(vec2(1.),lobes.xy,saturate(10.*skinWeight));
+  vec2 scale=mix(vec2(1.),lobes.xy,smoothstep(0.,.15,skinWeight));
   float rough0=clamp(mat.roughness*scale.x,.0525,1.),rough1=clamp(mat.roughness*scale.y,.0525,1.);
   PhysicalMaterial mean=mat;
   mean.roughness=mix(rough0,rough1,lobes.z);
