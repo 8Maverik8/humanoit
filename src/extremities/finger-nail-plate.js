@@ -27,6 +27,7 @@ export function fingerPlate({id,sign},{surface,local,tip,radius,contour},c){
   // Shift the widest section slightly with it to retain rounded shoulders.
   const reach=c[id+'NailRoot']??0
   const fitContour=c.fingerPlateContourFit>0&&contour
+  const smoothThumb=fitContour&&id==='thumb'
   const pivot=fitContour?contour.lo+(contour.hi-contour.lo)*.45:tip*.45
   const center=pivot-.23*reach,base=(fitContour?contour.lo-.18:tip*.044)-reach
   // A trimmed edge still leaves a distal half beyond the widest section.
@@ -63,7 +64,17 @@ export function fingerPlate({id,sign},{surface,local,tip,radius,contour},c){
   function sample(a,b){
     const t=b/tip
     const u=a/radius,dy=b-tip*.52
-    const h=surface(a,b)
+    const raw=surface(a,b)
+    // The thumb has a wide, asymmetric pad: individual coarse skin facets
+    // must not become raised steps in the reflective enamel.
+    let h=raw
+    if(smoothThumb&&Number.isFinite(raw)){
+      let sum=4*raw,w=4
+      for(const [x,y,k] of [[-.32,0,2],[.32,0,2],[0,-.32,2],[0,.32,2],[-.25,-.25,1],[-.25,.25,1],[.25,-.25,1],[.25,.25,1]]){
+        const z=surface(a+x,b+y);if(Number.isFinite(z)){sum+=k*z;w+=k}
+      }
+      h=sum/w
+    }
     const blend=smooth(.11,.52,t)
     const station=smooth(.44,.78,t)
     const arch=(root.rise+blend*(crown.rise-root.rise)+station*extraRise)*(1+c.fingerPlateArch*.007)
@@ -119,9 +130,40 @@ export function fingerPlate({id,sign},{surface,local,tip,radius,contour},c){
     const seat=sample(.96*dx,center+.96*(b-center))
     profile.push([dx,b,smooth(2.2,.93,roof-h),seat.h-seat.roof])
   }
+  if(smoothThumb){
+    // Make the anatomical envelope convex, then round the sampled boundary.
+    // This removes mask triangulation notches and prevents a folded sidewall.
+    const pts=profile.map(p=>p.slice(0,2)).sort((a,b)=>a[0]-b[0]||a[1]-b[1])
+    const turn=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    function half(points){const out=[];for(const p of points){while(out.length>1&&turn(out.at(-2),out.at(-1),p)<=0)out.pop();out.push(p)}return out}
+    const hull=half(pts).slice(0,-1).concat(half([...pts].reverse()).slice(0,-1))
+    const envelope=profile.map(([x,y],i)=>{
+      const hits=[];for(let k=0;k<hull.length;k++){
+        const a=hull[k],b=hull[(k+1)%hull.length],t=(y-a[1])/(b[1]-a[1]);if(t>=0&&t<=1)hits.push(a[0]+t*(b[0]-a[0]))
+      }
+      const q=Math.cos(i*Math.PI*2/N),edge=hits.length?(q>=0?Math.max(...hits):Math.min(...hits)):x
+      return [edge,y]
+    })
+    for(let i=0;i<N;i++){
+      const q=Math.cos(i*Math.PI*2/N),w=[1,4,6,4,1];let x=0
+      for(let j=-2;j<=2;j++)x+=w[j+2]*envelope[(i+j+N)%N][0]/16
+      const y=envelope[i][1]
+      // Extend a steep exposed side down the pad rather than enlarging the
+      // entire thumbnail. The measured local surface slope determines the
+      // allowance, independent of which hand or character is being fitted.
+      const s0=surface(x,y),s1=surface(x-.3*Math.sign(q),y)
+      const midY=contour.lo+(contour.hi-contour.lo)*.58,mid=contour.section(midY)
+      const mx=mid?.[q<0?0:1],m0=surface(mx,midY),m1=surface(mx-.3*Math.sign(q),midY)
+      const midSlope=Number.isFinite(m0+m1)?Math.abs((m0-m1)/.3):0
+      const slope=Math.max(Number.isFinite(s0+s1)?Math.abs((s0-s1)/.3):0,.85*midSlope)
+      x+=q*(.14+.84*smooth(.20,.80,slope)*smooth(contour.lo,contour.lo+.8,y)*(1-smooth(contour.hi,Math.max(contour.hi+.3,end),y)))
+      const {h,roof}=sample(x,y),seat=sample(.96*x,center+.96*(y-center))
+      profile[i]=[x,y,smooth(2.2,.93,roof-h),seat.h-seat.roof]
+    }
+  }
   function point(dx,b,r,drop,lip,tissue,shade,attached=1,seat=-Infinity){
     const {a,t,u,h:pad,roof}=sample(dx,b)
-    const h=r>.96?Math.max(pad,roof+seat):pad
+    const h=smoothThumb?pad:r>.96?Math.max(pad,roof+seat):pad
     const [x,y]=local(a,b)
     const d=distal(t)
     // The contact groove follows the actual skin, then fades away where
@@ -130,9 +172,9 @@ export function fingerPlate({id,sign},{surface,local,tip,radius,contour},c){
     // Narrow the lateral folds and lower the ridge before it meets the
     // free edge. Their pigment and the shadow in the groove recede with it.
     const tail=smooth(.38,.74,d)
-    const bank=contact*smooth(.80+.085*tail,.944+.035*tail,r)
+    const bank=contact*(smoothThumb?smooth(.91+.035*tail,.995,r):smooth(.80+.085*tail,.944+.035*tail,r))
     const top=roof+lift(h+enamelClearance-roof)-(contact?contact*lift(roof-h-thick-.13):0)
-    const z=bank?top+(h+lip*fold*(1-.85*tail)+.065*Math.max(0,1-fold)-top)*bank:top
+    const z=bank?top+(h+(smoothThumb?Math.min(.035,lip):lip)*fold*(1-.85*tail)+.065*Math.max(0,1-fold)-top)*bank:top
     let depth=drop*(thick+(contact?contact*lift(z-h-thick+.04):0))
     // Seat the inner wall only. Fade before the bevel and the free edge
     // so the change cannot turn the tip or crease the reflected highlight.
@@ -155,7 +197,7 @@ export function fingerPlate({id,sign},{surface,local,tip,radius,contour},c){
     const moon=smooth(.31,.14,t+.15*u*u)*smooth(.02,.13,t)
     const support=bank*(1-tail)
     const occlusion=shade*(1-.13*support*(1-tissue))
-    const skinWeight=tissue*support*Math.min(1,1.5*fold)
+    const skinWeight=tissue*support*Math.min(1,1.5*fold)*(smoothThumb?smooth(.98,1,r):1)
     channels.push(free,moon,skinWeight,occlusion)
     // Store the tissue fraction and distance across the folded lip as two bytes.
     foldField.push(Math.round(255*skinWeight),Math.round(255*clamp((r-.944)/.056,0,1)))

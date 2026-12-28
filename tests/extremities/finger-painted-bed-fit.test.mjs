@@ -54,3 +54,22 @@ test('opt-in asymmetric contour covers actual sidewall/root and keeps the .8 mm 
   assert.ok(min>=contour.lo-.25&&min<=contour.lo+.02)
   geo.dispose();mesh.material.dispose()
 })
+
+test('fitted thumbnail rounds a jagged asymmetric side without an internal tissue seam',()=>{
+  const contour={lo:1,hi:10,section(y){
+    const t=(y-1)/9,width=3.5*Math.sqrt(Math.max(0,1-(2*t-1)**4))
+    return [-width+.22*Math.sin(y*5),width+.3*Math.sin(y*4)]
+  }}
+  const surface=(x,y)=>y>11?-Infinity:-.075*x*x+.08*Math.sin(8*x+2*y)
+  const bed={surface,local:(x,y)=>[x,y],tip:11,radius:4,contour}
+  const c=controlsFor({fingerPlates:100,fingerPlateContourFit:100,fingerPlateEdge:.8},'left','fingerPlates')
+  const {geo}=fingerPlate({id:'thumb',sign:1},bed,c)
+  const mesh=new Mesh(geo,new MeshBasicMaterial({side:DoubleSide}));mesh.updateMatrixWorld(true)
+  const count=geo.groups[0].count
+  for(const y of [2,3,4,5,6,7,8])for(const x of [-2,-1,0,1,2]){
+    const hit=new Raycaster(new Vector3(.001*x,.001*y,.04),new Vector3(0,0,-1)).intersectObject(mesh,false)[0]
+    assert.ok(hit&&hit.faceIndex*3<count,'interior of thumbnail must remain enamel')
+  }
+  assert.ok(geo.attributes.normal.array.every(Number.isFinite))
+  geo.dispose();mesh.material.dispose()
+})
