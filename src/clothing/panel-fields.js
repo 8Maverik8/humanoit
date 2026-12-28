@@ -22,7 +22,14 @@ async function imageMap(file){
   if(file.size>24*1024*1024)throw Error('Choose a texture smaller than 24 MB.')
   const bitmap=await createImageBitmap(file,{colorSpaceConversion:'none'})
   try{
-    const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height))
+    const scale=Math.min(1,4096/Math.max(bitmap.width,bitmap.height))
+    if(scale===1&&Math.ceil(file.size/3)*4+64<=24e6){
+      return await new Promise((resolve,reject)=>{
+        const reader=new FileReader()
+        reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error)
+        reader.readAsDataURL(file)
+      })
+    }
     const canvas=document.createElement('canvas')
     canvas.width=Math.max(1,Math.round(bitmap.width*scale))
     canvas.height=Math.max(1,Math.round(bitmap.height*scale))
@@ -30,7 +37,7 @@ async function imageMap(file){
     context.imageSmoothingQuality='high'
     context.drawImage(bitmap,0,0,canvas.width,canvas.height)
     const src=canvas.toDataURL('image/png')
-    if(src.length>1500000)throw Error('This texture exceeds the map limit. Try a smaller image.')
+    if(src.length>24e6)throw Error('This texture exceeds the map limit. Try a smaller image.')
     return src
   }finally{bitmap.close()}
 }
@@ -39,7 +46,7 @@ function texture(ctx,label,value,write,builtIn){
   const image=h('img','garment-map')
   image.alt=''
   if(value)image.src=value
-  const tip=builtIn?'Use a custom normal map. Clear it to restore the built-in stocking pattern.':'PNG, JPEG or WebP · Fitted to 512 × 512 px'
+  const tip=builtIn?'Use a custom normal map. Clear it to restore the built-in stocking pattern.':'PNG, JPEG or WebP · Preserved up to 4096 × 4096 px'
   const load=button(value?'Replace':builtIn?'Built-in':'Load map',async()=>{
     const file=await readFile('image/png,image/webp,image/jpeg')
     if(!file||!load.isConnected)return

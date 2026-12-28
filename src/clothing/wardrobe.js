@@ -446,7 +446,7 @@ function textureTable(){
   function intern(uri){
     if(indices.has(uri))return indices.get(uri)
     size+=uri.length
-    if(uri.length>1.5e6||size>maxTextures)throw Error('Garment textures exceed the project budget.')
+    if(size>maxTextures)throw Error('Garment textures exceed the project budget.')
     const ref='@map:'+maps.length
     indices.set(uri,ref)
     maps.push(uri)

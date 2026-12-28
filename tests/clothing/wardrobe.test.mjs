@@ -221,3 +221,15 @@ test('an archived woven garment retains its saved sheen value',()=>{
   const reopened=normalizeWardrobe(packWardrobe(wardrobe))
   assert.equal(reopened.items[0].regions.whole.material.specularStrength,.3)
 })
+
+test('multi-megabyte encoded garment maps survive project round trips within the aggregate texture budget',()=>{
+  const w=createWardrobe(),item=addGarment(w,'stocking')
+  // This tests URI serialization and admission, not image decoding or rendering.
+  const uri='data:image/png;base64,'+'A'.repeat(2_000_000)
+  item.regions.leg.material.colorMap=uri
+  const packed=packWardrobe(w)
+  assert.equal(packed.maps.length,1)
+  assert.equal(normalizeWardrobe(packed).items[0].regions.leg.material.colorMap,uri)
+  const make=char=>'data:image/png;base64,'+char.repeat(12_000_000)
+  assert.throws(()=>normalizeWardrobe({...packed,maps:[make('A'),make('B')]}),/project budget/)
+})
