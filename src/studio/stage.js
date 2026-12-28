@@ -14,7 +14,7 @@ import {makeLight,moods,solidBackdrop} from './rig-light.js'
 import {keyDiskScale} from './key-disk.js'
 import {studioLook} from './fabric.js'
 import {createWire} from './wire.js'
-import {fitGate,readOptics} from './optics.js'
+import {fitGate,readOptics,precisionNear} from './optics.js'
 import {graphicsRecovery} from './graphics-recovery.js'
 import {qualityPipeline} from './quality-pipeline.js'
 
@@ -156,7 +156,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     quality.capture?.restore()
     restorePass()
   }
-  let baseDistance=5,cameraState,cropDepth=0,cropGate=0,lensFar=camera.far
+  let baseDistance=5,cameraState,cropDepth=0,cropGate=0,lensFar=camera.far,lensNear=camera.near
   const viewport=host.classList.contains('canvas-host')?host.parentElement:null
   const screenX=new T.Vector3()
   const onRender=new Set(),onUpdate=new Set()
@@ -206,7 +206,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     cameraState=state
     const previous=camera.fov,c=syncField()
     const factor=Math.tan(previous*Math.PI/360)/Math.tan(camera.fov*Math.PI/360)
-    camera.near=camera.isOrthographicCamera?-10:c.near*.01
+    lensNear=camera.near=camera.isOrthographicCamera?-10:c.near*.01
     // OrbitControls unprojects the far plane for cursor zoom. Keep it finite
     // in double precision while matching infinite depth at GPU float precision.
     lensFar=camera.isOrthographicCamera?1000:c.far?c.far*.01:camera.near*1e9
@@ -232,11 +232,32 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     syncCrop()
   }
   function syncCrop(){
-    const far=cropDepth?Math.max(camera.near+.0001,orbit.getDistance()+cropDepth):lensFar
+    const far=cropDepth?Math.max(lensNear+.0001,orbit.getDistance()+cropDepth):lensFar
     if(camera.far!==far){
       camera.far=far
       camera.updateProjectionMatrix()
     }
+  }
+  const depthBox=new T.Box3(),depthCenter=new T.Vector3(),depthExtent=new T.Vector3(),depthAxis=new T.Vector3()
+  function syncPrecisionNear(){
+    const enabled=camera.isPerspectiveCamera&&!cropDepth&&!preview
+    let closest=Infinity
+    if(enabled){
+      camera.getWorldDirection(depthAxis)
+      for(const actor of [figure,reference?.figure]){
+        if(!actor?.geometry.boundingBox)continue
+        actor.mesh.updateWorldMatrix(true,false)
+        // Include a conservative loose-hair/garment margin without traversing
+        // dynamic garment meshes or disturbing their authored fit.
+        depthBox.copy(actor.geometry.boundingBox).applyMatrix4(actor.mesh.matrixWorld).expandByScalar(.75)
+        depthBox.getCenter(depthCenter).sub(camera.position)
+        depthBox.getSize(depthExtent).multiplyScalar(.5)
+        const extent=Math.abs(depthAxis.x)*depthExtent.x+Math.abs(depthAxis.y)*depthExtent.y+Math.abs(depthAxis.z)*depthExtent.z
+        closest=Math.min(closest,depthCenter.dot(depthAxis)-extent)
+      }
+    }
+    const near=precisionNear(lensNear,camera.far,closest,enabled)
+    if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
   }
   let preview=null,orbitFrame=0,lastFloor=0
   // A lower resolution alone still compiles the shaders that may have
@@ -274,7 +295,6 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     if(!ready||graphics?.blocked)return
     if(orbitFrame){cancelAnimationFrame(orbitFrame);orbitFrame=0}
     syncProjection()
-    if(cropDepth)syncCrop()
     camera.updateMatrixWorld()
     if(reference){
       screenX.set(1,0,0).applyQuaternion(camera.quaternion).multiplyScalar(spacing())
@@ -283,6 +303,8 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       seat.group.position.x=figure.group.position.x
       renderer.shadowMap.needsUpdate=true
     }
+    syncPrecisionNear()
+    if(cropDepth)syncCrop()
     // Keep the live camera marked for all deferred temporal samples.
     // Stills, board views and library portraits use their full detail.
     const lens=camera
