@@ -148,7 +148,7 @@ export function garmentFields(ctx,item,key,active){
       {key:'color',type:'color',label:'Tint'},field('roughness','Roughness',0,1,.01,''),
       field('metalness','Metalness',0,1,.01,'')
     ]))]
-    const fit=[field('height',item.digit?'Along digit':'Ankle height',fingers.includes(item.digit)?-25:0,100,.1),
+    const fit=[field('height',item.digit?'Along digit':'Ankle height',fingers.includes(item.digit)?-50:0,100,.1),
       field('scale',item.digit?'Band width':'Cuff height',40,150),
       field('thickness','Metal thickness',.5,4,.05,'mm'),
       field('roundness','Roundness',0,100),

@@ -225,13 +225,13 @@ test('an archived woven garment retains its saved sheen value',()=>{
 test('finger bands can reach the anatomical base crease without extending toe or ankle limits',()=>{
   const w=createWardrobe(),item=addGarment(w,'accessory')
   assert.equal(item.digit,'ring')
-  editRegion(item,'whole','fit','height',-19.4)
+  editRegion(item,'whole','fit','height',-44.5)
   editRegion(item,'whole','fit','turn',-90)
-  assert.equal(item.regions.whole.fit.height,-19.4)
-  assert.equal(normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(w)))).items[0].regions.whole.fit.height,-19.4)
+  assert.equal(item.regions.whole.fit.height,-44.5)
+  assert.equal(normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(w)))).items[0].regions.whole.fit.height,-44.5)
   editRegion(item,'whole','fit','height',-100)
-  assert.equal(item.regions.whole.fit.height,-25)
+  assert.equal(item.regions.whole.fit.height,-50)
   item.digit='bigtoe'
-  editRegion(item,'whole','fit','height',-19.4)
+  editRegion(item,'whole','fit','height',-44.5)
   assert.equal(item.regions.whole.fit.height,0)
 })

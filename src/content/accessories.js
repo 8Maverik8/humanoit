@@ -30,7 +30,7 @@ const path=z.strictObject({
 const design=z.strictObject({
   id:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),name:label,
   side:z.enum(['left','right','both']),digit:z.enum([...fingers,...toes]).optional(),
-  fit:z.strictObject({height:number(-25,100),scale:number(40,150),thickness:number(.5,4),
+  fit:z.strictObject({height:number(-50,100),scale:number(40,150),thickness:number(.5,4),
     clearance:number(0,5),roundness:number(0,100),turn:number(-180,180).default(0),
     inclination:number(-15,15).optional(),bandShadow:number(0,100).optional()}),
   finish:z.strictObject({color:z.string().regex(/^#[\da-f]{6}$/i),metalness:number(0,1),roughness:number(0,1)}),

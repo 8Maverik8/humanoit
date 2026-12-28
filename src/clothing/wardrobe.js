@@ -63,7 +63,7 @@ function numeric(group,key,raw,fallback,type,region,digit){
   const [min,max]=ranges[group][key]
   const limit=group==='fit'&&key==='height'?maxBandHeight(type):
     group==='contact'&&key==='depth'?maxIndentation(type,region):max
-  const floor=group==='fit'&&key==='height'&&templates[type]?.surface==='jewelry'&&fingers.includes(digit)?-25:min
+  const floor=group==='fit'&&key==='height'&&templates[type]?.surface==='jewelry'&&fingers.includes(digit)?-50:min
   return Math.min(limit,Math.max(floor,raw))
 }
 function region(name,fabric,{color,opacity,fit={},contact={},damage={}}={}){
