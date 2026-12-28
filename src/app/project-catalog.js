@@ -4,23 +4,24 @@ import {communityCharacters} from './community.js'
 import {presetPreview} from '../epic/package-reader.js'
 import {bodyPreset,names,presetsFor,engines} from './studio-presets.js'
 import {listProjects} from './project-library.js'
+import {httpLibrary} from '../platform/web/library.js'
 
 const base='/api/humanoit/projects'
 const hairstyles=base+'/hairstyles'
 const url=(file,path=base)=>path+(file?'?file='+encodeURIComponent(file):'')
 const unavailable='Open Humanoit on its local server to use the Projects folder.'
 
-async function request({file,bytes,version,path=base,preview=false,mesh=false}={}){
+async function request({file,bytes,version,path=base,preview=false,mesh=false,binary=false}={}){
   const headers={'X-Humanoit':'projects'}
   if(bytes)headers['Content-Type']='application/octet-stream'
   if(version)headers['X-Project-Version']=version
   const target=url(file,path)+(preview?'&thumbnail=1':mesh?'&mesh=1':'')
   const res=await fetch(target,{method:bytes?'POST':'GET',cache:'no-store',mode:'same-origin',redirect:'error',headers,body:bytes})
   if(!res.ok){
-    const message=(await res.json().catch(()=>null))?.error
-    throw Object.assign(Error(message||unavailable),{status:res.status})
+    const failure=await res.json().catch(()=>null)
+    throw Object.assign(Error(failure?.error||unavailable),{status:res.status,missing:failure?.missing})
   }
-  const type=preview?'image/jpeg':file&&!bytes?'application/octet-stream':'application/json'
+  const type=preview?'image/jpeg':binary||file&&!bytes?'application/octet-stream':'application/json'
   if(!res.headers.get('content-type')?.includes(type))throw Error(unavailable)
   return res
 }
@@ -53,7 +54,11 @@ export let projectStore=web?null:{
     const response=await request({file,version,path:hairstyles,preview:thumbnail})
     return hairstyleBytes(new Uint8Array(await response.arrayBuffer()),thumbnail)
   },
-  async save(file,bytes,version){return (await request({file,bytes,version})).json()}
+  async save(file,bytes,version){return (await request({file,bytes,version})).json()},
+  // The petite server serves no Projects folder, so its library stays in the browser.
+  ...import.meta.env?.MODE!=='petite'&&{library:{state:'ready',...httpLibrary((query,bytes)=>
+    request({path:base+'/library'+query,bytes,binary:!bytes&&query.startsWith('?asset=')}),
+  'Restart the Humanoit server to use the library.')}}
 }
 export function mountProjects(store){
   if(projectStore)throw Error('A workspace is already open.')

@@ -9,6 +9,8 @@ import {unzipSync} from 'fflate'
 import {validateGlb,validAsset,valid,validate,thumbnail,limit,extensions,problem,conflict} from '../src/platform/project-file.js'
 import {hairstylesFolder,validHairstyle,hairstylePreview,hairstyleRows,hairstyleLimit,checkHairstyle,
   hairstyleBytes,hairstyleChanged} from '../src/platform/hairstyles.js'
+import {recordLimit,assetLimit} from '../src/platform/library-file.js'
+import {library} from './library.mjs'
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 // On Windows a path stat can report device 0 where the same open file
 // reports its volume serial. A trip to the shelf must not age the book.
@@ -163,6 +165,17 @@ async function save(dir,file,expected,bytes,revisions){
   }finally{await unlink(tmp).catch(()=>{})}
 }
 
+async function upload(req,max,message){
+  const chunks=[]
+  let size=0
+  for await(const chunk of req){
+    size+=chunk.length
+    if(size>max)throw problem(413,message)
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
 export function projectMiddleware(dir=humanoitPaths().projects){
   const revisions=projectRevisions(dir)
   return async(req,res)=>{
@@ -191,6 +204,16 @@ export function projectMiddleware(dir=humanoitPaths().projects){
         res.setHeader('Content-Type',preview?'image/jpeg':'application/octet-stream')
         return res.end(result)
       }
+      if(url.pathname==='/library'){
+        const post=req.method==='POST'
+        if(!post&&req.method!=='GET')throw problem(405,'Unsupported method.')
+        if(post&&req.headers['content-type']!=='application/octet-stream')throw problem(400,'Choose a valid library request.')
+        const body=post?await upload(req,url.searchParams.has('asset')?assetLimit:recordLimit,'This library file is too large.'):null
+        const result=await library(dir,url.searchParams,body)
+        if(!Buffer.isBuffer(result))return json(result)
+        res.setHeader('Content-Type','application/octet-stream')
+        return res.end(result)
+      }
       if(url.pathname!=='/')throw problem(404,'Unknown project request.')
       const listing=req.method==='GET'&&file===null&&!preview
       const exporting=req.method==='POST'&&file?.endsWith('.glb')&&validAsset(file)
@@ -216,17 +239,11 @@ export function projectMiddleware(dir=humanoitPaths().projects){
       }
       if(req.method!=='POST'||!exporting&&!file.endsWith('.humanoit')||req.headers['content-type']!=='application/octet-stream')
         throw problem(400,'Save as a .humanoit project.')
-      const chunks=[]
-      let size=0
-      for await(const chunk of req){
-        size+=chunk.length
-        if(size>limit)throw problem(413,'Project exceeds the 256 MB limit.')
-        chunks.push(chunk)
-      }
-      json(await save(dir,file,req.headers['x-project-version'],Buffer.concat(chunks),revisions))
+      const bytes=await upload(req,limit,'Project exceeds the 256 MB limit.')
+      json(await save(dir,file,req.headers['x-project-version'],bytes,revisions))
     }catch(e){
       if(res.destroyed)return
-      if(e.status)return json({error:e.message},e.status)
+      if(e.status)return json({error:e.message,missing:e.missing},e.status)
       if(['ENOENT','ELOOP'].includes(e.code))return json({error:'Project not found.'},404)
       if(e.code==='ENOSPC')return json({error:'Not enough disk space to save this project.'},507)
       json({error:'Could not access the Humanoit Projects folder.'},500)

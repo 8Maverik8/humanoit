@@ -5,6 +5,13 @@ import {browserProjects} from './projects.js'
 import {listHairstyles,readHairstyle} from './hairstyles.js'
 import {companionFolder,companionProjects} from './companion-projects.js'
 import {companion} from './companion.js'
+import {browserLibrary} from './library.js'
+
+// Set once Companion has served a library, so that its absence is not taken
+// for a computer which never had one.
+const companionLibrary='humanoit.companion-library'
+const usedCompanion=()=>{try{return localStorage.getItem(companionLibrary)==='1'}catch{return false}}
+const useCompanion=()=>{try{localStorage.setItem(companionLibrary,'1')}catch{}}
 
 const permission={mode:'readwrite'}
 const changed=()=>problem(409,'The Projects folder changed. Choose a folder and save a new copy.')
@@ -27,7 +34,8 @@ export async function createProjectStore({
   let current,connected=false
   function select({projects,id},sessionOnly=false){
     current={projects,id,sessionOnly,files:{...browserProjects(projects,id),
-      listHairstyles:()=>listHairstyles(current),readHairstyle:(row,thumbnail)=>readHairstyle(current,row,thumbnail)}}
+      listHairstyles:()=>listHairstyles(current),readHairstyle:(row,thumbnail)=>readHairstyle(current,row,thumbnail),
+      library:browserLibrary(projects)}}
   }
   // A folder chosen in this browser always wins. Companion's own folder is
   // the fallback while none is connected, as in a headless browser.
@@ -116,7 +124,31 @@ export async function createProjectStore({
     if(entry===current&&!entry.sessionOnly&&(await load())?.id!==entry.id)throw changed()
   }
   const source=()=>connected?'browser':remote()?'companion':null
+  const write=(folderId,action)=>lock(()=>access(folderId,async entry=>{
+    await unchanged(entry)
+    return action(entry.files.library)
+  }))
+  // The user's library in the same folder. 'locked' means that it is on a disk
+  // which cannot be reached now, 'none' that there never was one.
+  const library={
+    get state(){return source()?'ready':current||usedCompanion()?'locked':'none'},
+    async list(kind){
+      const folderId=active()?.id
+      return access(folderId,async entry=>{
+        const found=await entry.files.library.list(kind)
+        if(entry!==current)useCompanion()
+        return {...found,folderId}
+      })
+    },
+    read:(kind,id,folderId)=>access(folderId,entry=>entry.files.library.read(kind,id)),
+    create:(kind,record,folderId)=>write(folderId,files=>files.create(kind,record)),
+    remove:(kind,id,folderId)=>write(folderId,files=>files.remove(kind,id)),
+    update:(kind,id,patch,folderId)=>write(folderId,files=>files.update(kind,id,patch)),
+    readAsset:(id,folderId)=>access(folderId,entry=>entry.files.library.readAsset(id)),
+    saveAsset:(id,bytes,folderId)=>write(folderId,files=>files.saveAsset(id,bytes))
+  }
   return {
+    library,
     get id(){return active()?.id},
     get folder(){return active()?.files.folder??''},
     get projectsName(){return active()?.projects.name??null},

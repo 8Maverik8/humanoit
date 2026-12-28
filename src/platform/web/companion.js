@@ -8,6 +8,7 @@ import {accessNotice} from '../../app/companion-access.js'
 import {newGrant,validGrant,loadGrant,saveGrant,forgetGrant,rememberPreference} from './companion-grant.js'
 
 const base='http://127.0.0.1:5868'
+const libraryRoute='/api/humanoit/projects/library'
 const features={
   packages:[null,companionPurpose],
   connection:[null,companionPurpose],
@@ -24,7 +25,7 @@ const features={
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],
   wizard:['/api/humanoit/wizard/generate','/api/humanoit/wizard/scan','/api/humanoit/wizard/poll'],
-  projects:['/api/humanoit/projects','/api/humanoit/projects/hairstyles'],
+  projects:['/api/humanoit/projects','/api/humanoit/projects/hairstyles',libraryRoute],
   motion:['/motion-prompt/status','/motion-prompt/motions'],
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
@@ -357,9 +358,27 @@ export function createConnection(){
       if(current===grant){clear();await forgetGrant(current.id)}
     }catch(e){
       if(signal.aborted)throw e
+      if(current===grant&&path.startsWith(libraryRoute)){
+        const library=await probeLibrary(current,signal)
+        if(signal.aborted)throw e
+        if(library==='missing')throw Object.assign(Error('Update Humanoit Companion to use the library.'),{status:404})
+        // Only the answer was lost. Without a status the caller may repeat.
+        if(library==='present')throw Error('Companion did not answer. Try again.')
+      }
       if(current===grant)clear(true)
     }
     throw Error('Companion disconnected. Check the job before trying again.')
+  }
+  // An older Companion answers an unknown route without CORS headers, which
+  // reads as a network error. A slow or cancelled check does not tell that.
+  async function probeLibrary(current,signal){
+    const check=AbortSignal.any([signal,AbortSignal.timeout(5000)])
+    if((await status('connection',check,{probe:true})).connected!==true)return 'unreachable'
+    try{await send(libraryRoute+'?kind=hair',current.token,{headers:{'X-Humanoit':'projects'},signal:check})}
+    catch(e){
+      if(e.name==='TypeError'&&!check.aborted)return 'missing'
+    }
+    return 'present'
   }
   async function checkNative(signal,keys=['cloth','garment','voice']){
     if(!enabled('connection'))return

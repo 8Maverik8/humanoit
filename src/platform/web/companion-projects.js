@@ -1,6 +1,7 @@
 import {limit,problem} from '../project-file.js'
 import {hairstyleBytes,validHairstyle} from '../hairstyles.js'
 import {companion} from './companion.js'
+import {httpLibrary} from './library.js'
 
 export const projectsRoute='/api/humanoit/projects'
 export const companionFolder='Companion Projects'
@@ -14,13 +15,16 @@ export function companionProjects(id,request=(path,options)=>companion.request('
     if(version)headers['X-Project-Version']=version
     const response=await request(path+query,{method:bytes?'POST':'GET',headers,body:bytes,signal})
     if(response.ok)return response
-    const message=(await response.json().catch(()=>null))?.error
-    throw problem(response.status,message||'Companion could not access its Projects folder.')
+    const failure=await response.json().catch(()=>null)
+    throw Object.assign(problem(response.status,failure?.error||'Companion could not access its Projects folder.'),
+      {missing:failure?.missing})
   }
   const named=file=>'?file='+encodeURIComponent(file)
   return {
     id,folder:companionFolder+'/',
     async authorize(){},
+    library:httpLibrary((query,bytes)=>send(query,{bytes,path:projectsRoute+'/library'}),
+      'Update Humanoit Companion to use the library.'),
     async list(){return (await (await send()).json()).projects},
     async read(file){
       const response=await send(named(file))

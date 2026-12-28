@@ -173,6 +173,17 @@ test('blocked storage allows explicit folder access in this tab and never replac
   assert.equal((await env.open()).projectsName,null)
 })
 
+test('a preset is read only from the folder which listed it',async()=>{
+  const dir=directory()
+  dir.getDirectoryHandle=async()=>{throw new DOMException('missing','NotFoundError')}
+  const store=await fixture(dir).open()
+  // The folder is checked before the library is asked for the record.
+  await assert.rejects(store.library.read('presets','00000000-0000-0000-0000-000000000001','previous'),{status:409})
+  await assert.rejects(store.library.read('presets','00000000-0000-0000-0000-000000000001',store.id),{status:404})
+  await store.forget()
+  await assert.rejects(store.library.read('presets','00000000-0000-0000-0000-000000000001',store.id),{status:409})
+})
+
 test('mesh preview reads only single OBJ and GLB names in the authorized folder',async()=>{
   const dir=directory(),store=await fixture(dir).open()
   dir.files.set('Test mesh.obj',strToU8('v 1 2 3'))
