@@ -154,7 +154,7 @@ export function garmentFields(ctx,item,key,active){
       field('roundness','Roundness',0,100),
       field('clearance','Clearance',0,5,.01,'mm')]
     if(isBandStack(item.accessory.design))fit.push(field('bandShadow','Band shadow',0,100))
-    if(toes.includes(item.digit))fit.push(field('inclination','Band tilt',-15,15,.5,'°'))
+    if(item.digit)fit.push(field('inclination','Band tilt',-15,15,.5,'°'))
     if(!item.digit||item.accessory.design.paths.length)fit.push(field('turn','Rotation',-180,180,1,'°'))
     return [group('Placement',fields('fit',fit))]
   }
