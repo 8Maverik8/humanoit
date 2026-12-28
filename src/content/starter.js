@@ -30,6 +30,8 @@ export const starter={
     {id:'garter',type:'ribbon',name:'Satin garter'},
     // Drafted from the wearer. It takes the place of a fitted top.
     {id:'dressShirt',type:'custom',name:'Dress shirt',slot:'top',sewn:'laceTie'},
+    // Cut with room for the shirt, and worn open to show it.
+    {id:'suitJacket',type:'custom',name:'Two-button suit jacket',slot:'coat',sewn:'motoJacket'},
     ...nightPresets
   ]
 }

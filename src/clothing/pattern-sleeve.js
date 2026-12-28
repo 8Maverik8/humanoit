@@ -19,12 +19,17 @@ export function sleeveJoints(body,frame){
 function sideSeam(pattern,panel,center){
   const rows=[]
   for(const {a,b,strength} of pattern.seams){
-    if(a.panel!==panel.id||b.panel!==panel.id||strength===0)continue
-    const point=(span,t)=>sampleEdge(panel,span.edge,(span.start??0)*(1-t)+(span.end??1)*t)
+    if(strength===0||![a.panel,b.panel].includes(panel.id))continue
+    // A sleeve in two pieces shares its middle. The seam where the draft
+    // starts and ends again gives the way around the arm.
+    const other=pattern.panels.find(p=>p.id===(a.panel===panel.id?b:a).panel)
+    if(other!==panel&&(other?.placement!==panel.placement||other.layout?.x!==center))continue
+    const whole=other===panel
+    const point=(span,t)=>sampleEdge(span.panel===panel.id?panel:other,span.edge,(span.start??0)*(1-t)+(span.end??1)*t)
     for(let i=0;i<=16;i++){
       const p=point(a,i/16),q=point(b,i/16)
       if(Math.abs(p.y-q.y)>.1||(p.x-center)*(q.x-center)>=0)continue
-      rows.push({y:p.y,mid:(p.x+q.x)/2,width:Math.max(1,Math.abs(p.x-q.x))})
+      rows.push({y:p.y,mid:whole?(p.x+q.x)/2:center,width:Math.max(1,Math.abs(p.x-q.x))})
     }
   }
   rows.sort((a,b)=>a.y-b.y)

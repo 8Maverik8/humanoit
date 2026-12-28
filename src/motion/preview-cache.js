@@ -2,6 +2,7 @@ import {Box3,Sphere} from 'three'
 import {normals} from '../math/mesh.js'
 import {previewSurfaceMesh} from '../clothing/preview-geometry.js'
 import {BufferAttribute,BufferGeometry,Group,Mesh,DynamicDrawUsage} from 'three'
+import {stitchedPanel} from '../clothing/topstitch.js'
 import {createGarmentMaterial,updateGarmentMaterial} from '../clothing/shader.js'
 import {nightDesigns} from '../clothing/night.js'
 import {bindTears} from '../clothing/tear-render.js'
@@ -23,7 +24,7 @@ function garmentGroup(items,descriptions){
     if(desc.waleIndices)for(const key of ['waleStrain','knitMagnitude'])
       g.setAttribute(key,new BufferAttribute(new Float32Array(desc.count),1).setUsage(DynamicDrawUsage))
     const materials=desc.regions.map(region=>createGarmentMaterial((item.regions[region]??item.regions.whole).material,
-      {region,type:item.type,topstitch:!!item.pattern?.shirt&&['placket','cuffLeft','cuffRight'].includes(region),pleated:!!desc.attributes.pleatGrain,legOpacity:item.regions.leg?.material.opacity}))
+      {region,type:item.type,topstitch:stitchedPanel(item.pattern,region),pleated:!!desc.attributes.pleatGrain,legOpacity:item.regions.leg?.material.opacity}))
     const mesh=new Mesh(g,materials)
     if(desc.tearIds&&item.damageBake){
       const active=new Set(desc.tearIds)

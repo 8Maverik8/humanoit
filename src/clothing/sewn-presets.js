@@ -1,5 +1,6 @@
 import {createGarment} from './wardrobe.js'
 import {draftShirt} from './dress-shirt.js'
+import {draftJacket} from './suit-jacket.js'
 
 // Library garments cut to the measurements of their wearer. The result is
 // a normal sewn layer, open to pattern, fabric and region edits.
@@ -7,11 +8,18 @@ const poplin={shader:'woven',color:'#dde1e7',roughness:.85,weaveContrast:.035,we
 const cloth={weight:125,bend:34,warp:92,weft:88,shear:60,damping:43}
 // A fused interlining keeps these parts crisp.
 const crisp={physical:{weight:170,bend:100,warp:100,weft:100,shear:100}}
+const worsted={shader:'woven',color:'#2a3144',roughness:.95}
+const canvas={physical:{weight:290,bend:96,warp:100,weft:100,shear:100}}
 const presets={
   dressShirt:{
     baseCoverage:'top',draft:draftShirt,
     regions:{whole:{material:poplin,physical:cloth},
       ...Object.fromEntries(['collar','collarStand','cuffLeft','cuffRight','placket'].map(id=>[id,crisp]))}
+  },
+  suitJacket:{
+    draft:draftJacket,
+    regions:{whole:{material:worsted,physical:{weight:270,bend:72,warp:96,weft:94,shear:78,damping:48}},
+      collar:canvas,buttons:{material:{color:'#1b1a1c',roughness:.34}}}
   }
 }
 

@@ -2,6 +2,7 @@ import {buttonFaces,buttonRegion} from './pattern-buttons.js'
 import {armPanel,sleeveJoints} from './pattern-sleeve.js'
 import {clearLap} from './seated-pleats.js'
 import {armClearance} from './dress-shirt.js'
+import {jacketClearance} from './suit-jacket.js'
 import {shoeClearance} from './trousers.js'
 import {restFit,samePose} from './rest-fit.js'
 import {BufferAttribute,BufferGeometry,DynamicDrawUsage,Group,LineBasicMaterial,LineSegments,Mesh,Vector3} from 'three'
@@ -104,7 +105,7 @@ function surface(pattern,cloth,item,refresh){
   const geo=new BufferGeometry()
   const display=displayMesh(cloth,pattern)
   const {indices,uv,attrs:attributes}=display
-  geo.setIndex(new BufferAttribute(indices,1))
+  geo.setIndex(new BufferAttribute(display.showing?indices.slice():indices,1))
   geo.setAttribute('uv',new BufferAttribute(uv,2))
   if(display.grain)geo.setAttribute('pleatGrain',new BufferAttribute(display.grain,3))
   for(const [key,values] of Object.entries(attributes)){
@@ -137,10 +138,23 @@ function surface(pattern,cloth,item,refresh){
   function sync(tree,layers,trunk){
     display.sync(tree,layers,trunk)
     normals(attributes.position,indices,attributes.normal)
+    show()
     trim?.sync()
     for(const key of Object.keys(attributes))geo.attributes[key].needsUpdate=true
     geo.computeBoundingBox()
     geo.computeBoundingSphere()
+  }
+  function show(){
+    if(!display.showing)return
+    display.showing(geo.index.array)
+    geo.index.needsUpdate=true
+  }
+  // A jacket moves the shirt below it.
+  display.onSettle=()=>{
+    show()
+    normals(attributes.position,indices,attributes.normal)
+    trim?.sync()
+    geo.attributes.position.needsUpdate=geo.attributes.normal.needsUpdate=true
   }
   function dispose(){
     trim?.dispose()
@@ -151,15 +165,17 @@ function surface(pattern,cloth,item,refresh){
   return {mesh,sync,dress,dispose}
 }
 
+const loose=()=>true
 export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
   const group=new Group()
   const waist=createWaistContact(body)
+  const covers=()=>group.visible&&!!group.parent
   const pins=new Map()
   let pattern,cloth,draw,anchors,rest,cut,physical,pose,version,disposed=false
   let cutId,design,bands,applied,delta,awake=0,held=null,dirty=false,lastLayers=[],under=[],overlay='',highlight=null
   const posedCut=()=>item.pattern.trousers||item.pattern.panels.some(armPanel)
   const shapeKey=()=>JSON.stringify([item.pattern,item.regions.whole.fit,layer,!!frame.seated,
-    body.dynamicPreview?null:item.pattern.trousers||item.pattern.shirt?Array.from(frame.joints):
+    body.dynamicPreview?null:item.pattern.trousers||item.pattern.shirt||item.pattern.jacket?Array.from(frame.joints):
       item.pattern.panels.some(armPanel)?sleeveJoints(body,frame):null])
   function wake(){
     awake=.9
@@ -198,6 +214,9 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
     layer=layers.length
     // Another piece can take the place of one underneath.
     if(layers.some((cloth,i)=>cloth!==under[i])){under=layers.slice();dirty=true}
+    // A shirt lies under its jacket until one of them moves or comes off.
+    if(item.pattern.jacket&&layers.some(l=>l.settled&&l.settled!==covers))dirty=true
+    if(cloth.settled&&!cloth.settled()){cloth.settled=null;dirty=true}
     const key=shapeKey()
     const nextPose=collisionPose(body,frame)
     const posed=pose!==nextPose||version!==nextPose.version
@@ -242,8 +261,10 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
         const tree=bodyColliders(body,{refinement:pose})[0]?.tree
         if(pattern.lap&&tree)clearLap(cloth.positions,tree,cloth.pinned)
         measurePattern(cloth,pattern.lap?.neutral??pattern.positions,tree)
-        draw.sync(tree,layers,pattern.shirt?bodyParts(body,pose):null)
+        draw.sync(tree,layers,pattern.armRoom?bodyParts(body,pose):null)
       }
+      if(pattern.shirt)cloth.settled=loose
+      if(pattern.jacket)for(const l of layers)if(l.settled)l.settled=covers
       dirty=false
       awake=Math.max(0,awake-dt)
     }
@@ -257,7 +278,8 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
     for(const [i,target] of pins)positions.set(target,3*i)
     const shoe=item.pattern.trousers?.shoe
     const collision=shoe?shoeClearance(body,frame,shoe):
-      item.pattern.shirt?armClearance(body,frame):frame.positions
+      item.pattern.shirt?armClearance(body,frame):
+        item.pattern.jacket?jacketClearance(body,frame):frame.positions
     return {key,base,rotations,
       valid:()=>!disposed&&key===drapeKey(cutId,item,design,bands)&&record===item.drape&&!held&&
         extra.length===pins.size&&extra.every(i=>pins.has(i))&&

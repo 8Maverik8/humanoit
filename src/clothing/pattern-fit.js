@@ -1,6 +1,7 @@
 import {armPanel,sleeveLayout} from './pattern-sleeve.js'
 import {trouserLayout} from './trousers.js'
 import {shirtLayout} from './dress-shirt.js'
+import {jacketLayout} from './suit-jacket.js'
 import {followLap,constrainLap} from './seated-pleats.js'
 import {Matrix4,Vector3} from 'three'
 import {bodyColliders} from './cloth-contact.js'
@@ -129,7 +130,8 @@ export function arrangement(pattern,{body,frame,item,layer=0}={}){
     return dy<=555?curve(184,235,254,363,430,555):lerp(254,342,555,905)
   }
   const trousers=custom&&pattern.trousers&&frame?.joints&&body?trouserLayout(pattern,body,frame,fit):null
-  const shirt=custom&&pattern.shirt&&frame?.joints&&body?shirtLayout(pattern,body,frame,fit,sections):null
+  const shirt=custom&&pattern.shirt&&frame?.joints&&body?shirtLayout(pattern,body,frame,fit,sections):
+    custom&&pattern.jacket&&frame?.joints&&body?jacketLayout(pattern,body,frame,fit,sections):null
   function panelLayout(panel){
     const wrap=trousers?.(panel)??shirt?.(panel)
     const points=panel.points
@@ -210,7 +212,9 @@ function axes(p,a,b,c){
 // Use a separate cache key because the animation collider can include local
 // refinement vertices that aren't stable across frames. Bind to base skin.
 const surfaces=new WeakMap()
-export function attachAnchors(mesh,body,frame){
+// Skin with extra room for the cut can stand in for the frame. The offsets
+// still belong to the skin that moves them.
+export function attachAnchors(mesh,body,frame,skin=frame){
   if(!frame?.positions||!body?.triangles?.length)return []
   let surface=surfaces.get(body)
   if(!surface||surface.triangles!==body.triangles){
@@ -225,11 +229,13 @@ export function attachAnchors(mesh,body,frame){
   // Resolve those before pinning so a contact projection cannot stretch the
   // entire panel against an anchor buried underneath the surface.
   for(let k=0;k<x.length;k+=3){
+    // Lapels and the leaf of a collar need another layer of cloth below them.
+    const room=.004+.0027*(mesh.turned?.[k/3]||0)
     for(let pass=0;pass<6;pass++){
       if(!tree.closest(x[k],x[k+1],x[k+2],.075,null))break
       const gap=tree.dx*tree.nx+tree.dy*tree.ny+tree.dz*tree.nz
-      if(gap>=.00395)break
-      const d=.004-gap
+      if(gap>=room-.00005)break
+      const d=room-gap
       x[k]+=d*tree.nx;x[k+1]+=d*tree.ny;x[k+2]+=d*tree.nz
     }
   }
@@ -239,8 +245,9 @@ export function attachAnchors(mesh,body,frame){
     if(!tree.closest(x[k],x[k+1],x[k+2],Infinity,null))continue
     const j=tree.face,a=t[j],b=t[j+1],c=t[j+2]
     const w=[1-tree.u-tree.v,tree.u,tree.v]
-    const delta=new Vector3(tree.dx,tree.dy,tree.dz)
-    anchors.push({id,a,b,c,w,d:axes(p,a,b,c).map(axis=>axis.dot(delta))})
+    const q=skin.positions,delta=new Vector3().fromArray(x,k)
+    ;[a,b,c].forEach((v,i)=>delta.addScaledVector(new Vector3().fromArray(q,3*v),-w[i]))
+    anchors.push({id,a,b,c,w,d:axes(q,a,b,c).map(axis=>axis.dot(delta))})
   }
   return anchors
 }

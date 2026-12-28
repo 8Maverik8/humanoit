@@ -9,6 +9,7 @@ import {starter} from '../../src/content/starter.js'
 import {garmentInput} from '../../src/clothing/nedo.js'
 import {displayMesh} from '../../src/clothing/loose-surface.js'
 import {meshPattern} from '../../src/clothing/pattern-mesh.js'
+import {jacketClearance} from '../../src/clothing/suit-jacket.js'
 import {softboxRadius} from '../../src/studio/softbox.js'
 const {body,frame}=dressForm()
 const {sin,cos,abs,max,min,PI}=Math
@@ -94,7 +95,8 @@ const sewnLayer=id=>{
 window.sewn=starter.garments.filter(p=>p.sewn).map(p=>p.id)
 window.drapeInput=id=>{
   const {item,pattern}=sewnLayer(id)
-  return garmentInput(stand,[hanging.positions],[{pattern,item,poses:[pattern.positions]}]).input
+  const skin=pattern.jacket?jacketClearance(stand,hanging):hanging.positions
+  return garmentInput(stand,[skin],[{pattern,item,poses:[pattern.positions]}]).input
 }
 window.setDrape=(id,positions)=>drapes.set(id,positions)
 function sew(id){
@@ -163,6 +165,7 @@ function lights(scene,r,id){
   scene.add(key,rim,fill,new T.HemisphereLight(0xfffeff,0xf0e7e0,.44))
   scene.environment=jewelry?silver:studio
   scene.environmentIntensity=jewelry?.28:.78
+  if(id==='suitJacket'){key.shadow.normalBias=.004*r;key.shadow.bias=-.00026*r}
   if(id==='dressShirt'){
     key.position.set(-3.1,3.5,2.9)
     key.shadow.normalBias=.004*r
@@ -214,7 +217,7 @@ function footprint(c,mesh,w,h,r){
 // Azimuth and elevation in degrees. Preserve toe lift and the visible
 // turn of each sole. Show the openings and the inside of hems from above.
 const photo={
-  motoJacket:[-24,7],dressShirt:[-24,6],
+  motoJacket:[-24,7],dressShirt:[-24,6],suitJacket:[-24,6],
   glasses:[-40,16],beanie:[-42,7],boots:[-54,10],buckles:[-54,10],strider:[-54,10],highTops:[-54,10],
   crossChain:[-8,8],pendant:[-7,8],lockChain:[-9,8],hipChain:[-22,16],eyeletBelt:[-28,11],
   choker:[-25,24],velvetBand:[-27,25],checkShirt:[-27,6],plaidMini:[-35,12],plaidInk:[-35,12],

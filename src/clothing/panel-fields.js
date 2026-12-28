@@ -4,6 +4,8 @@ import {presetRegions} from './atelier.js'
 import {setPleats} from './pleated-skirt.js'
 import {draftShirt} from './dress-shirt.js'
 import {shirtFits,shirtRanges} from './shirt-settings.js'
+import {draftJacket} from './suit-jacket.js'
+import {jacketFits,jacketRanges} from './jacket-settings.js'
 import {draftTrousers,trouserFits,trouserRanges} from './trousers.js'
 import {normalizePattern,validateGathers} from './pattern.js'
 // Bind against the active document at each read. A save replaces the checkpoint
@@ -301,7 +303,7 @@ export function garmentFields(ctx,item,key,active){
       position(panel,field('offsetZ','Forward',-1000,1000,1,'mm')),
       position(panel,field('rotation','Rotation',-180,180,1,'°'))
     ]))
-    // Both blocks redraft from the wearer and keep each panel's placement.
+    // Every block redrafts from the wearer and keeps each panel's placement.
     const cut=item.pattern.trousers?{kind:'trousers',title:'Trouser cut',draft:draftTrousers,fits:trouserFits,ranges:trouserRanges,
       labels:{waistHeight:'Waist height',thighEase:'Thigh ease',kneeEase:'Knee ease',hem:'Hem circumference',
         length:'Length adjustment',break:'Front break',press:'Pressed crease',pleat:'Front pleat',shoe:'Shoe clearance'},
@@ -310,6 +312,10 @@ export function garmentFields(ctx,item,key,active){
       labels:{chestEase:'Chest ease',waistEase:'Waist ease',sleeveEase:'Sleeve ease',length:'Length adjustment',
         sleeveLength:'Sleeve length',collarEase:'Collar ease',collarPoint:'Collar point',cuffEase:'Cuff ease'},
       note:'Ease adds room around the whole chest, waist, upper arm, neck or wrist. Rebake to save the new drape.'
+    }:item.pattern.jacket?{kind:'jacket',title:'Jacket cut',draft:draftJacket,fits:jacketFits,ranges:jacketRanges,
+      labels:{chestEase:'Chest ease',waistEase:'Waist ease',sleeveEase:'Sleeve ease',length:'Length adjustment',
+        sleeveLength:'Sleeve length',lapel:'Lapel width',cuffEase:'Cuff ease'},
+      note:'Ease adds room around the whole chest, waist, upper arm or wrist, over the clothes below. Rebake to save the new drape.'
     }:null
     if(key==='whole'&&cut){
       const recut=(patch,phase='commit')=>edit(target=>{
