@@ -362,7 +362,15 @@ export function updateGarmentMaterial(material,input,options={}){
     material.needsUpdate=true
   }
   const sheer=!!hosiery||settings.shader==='lace'
-  const translucent=!mode&&(sheer||settings.opacity<1||!!settings.opacityMap)
+  // A rigid opaque leather shoe uses its opacity map as a cutout, not as
+  // blended transparent leather; otherwise a sheer stocking can draw over it.
+  const cutout=!mode&&state.rigidShoe&&settings.shader==='leather'&&settings.opacity===1&&!!settings.opacityMap
+  if(!!material.defines.CLOTH_RIGID_SHOE_CUTOUT!==cutout){
+    if(cutout)material.defines.CLOTH_RIGID_SHOE_CUTOUT=1
+    else delete material.defines.CLOTH_RIGID_SHOE_CUTOUT
+    material.needsUpdate=true
+  }
+  const translucent=!mode&&(sheer||settings.opacity<1||!!settings.opacityMap&&!cutout)
   const side=settings.twoSided===false?T.FrontSide:T.DoubleSide
   if(material.transparent!==translucent||material.side!==side){
     material.transparent=translucent
@@ -388,7 +396,7 @@ export function createGarmentMaterial(input,options={}){
   material.defaultAttributeValues={tearSupport:[0,0,0],occlusion:[0],ankleRest:[0,0,0],waleStrain:[0],knitMagnitude:[0],strain:[0],contact:[0],lift:[0],damage:[0],foot:[0],footBlend:[-1],edgeDistance:[1],toeClearance:[0],uv:[0,0]}
   const couture=['suntunic','sunveil','sandTop','sandShorts'].includes(options.type)&&!['gold','jewel','snaps'].includes(options.region)
   const interlock=couture&&['sandTop','sandShorts'].includes(options.type)
-  const state={couture,interlock,pleated:!!options.pleated,precompile:options.precompile,uniforms:newUniforms(),images:new Map()}
+  const state={couture,interlock,rigidShoe:options.type==='projectProp'&&options.region==='shoe',pleated:!!options.pleated,precompile:options.precompile,uniforms:newUniforms(),images:new Map()}
   const profile=surfaceProfile(options.type,options.region,design)
   if(profile&&textileURL(profile.name)){
     state.swatch=profile
