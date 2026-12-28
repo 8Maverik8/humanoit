@@ -26,7 +26,7 @@ Limits are asset-specific, not asserted anatomical norms. A synthetic
 and 0.1 mm maximum rigid post endpoint error. It uses both sides and 15
 oblique rotations per side, and includes incompatible span, invalid anchor,
 detached link, and intersecting wire cases. Test with
-`node --test tests/clothing/piercing-fit.test.mjs`. No private rig or texture
+`node --test tests/clothing/piercing-fit-qa.test.mjs`. No private rig or texture
 is required.
 
 These are reusable fitting and QA primitives for imported accessory workflows;
@@ -56,3 +56,4 @@ infer or require any predefined piercing arrangement. A two-slot synthetic
 fixture measures 0.6 mm clearance, rejects overlapping hardware, and tests
 duplicate slot IDs. Other hardware, especially dangling parts, still needs
 its own pose/sweep and collision checks.
+
