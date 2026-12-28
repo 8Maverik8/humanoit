@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Vector3} from 'three'
-import {registerPaintedNailAxis} from '../../src/extremities/finger-nail-fit.js'
+import {Vector3,Mesh,MeshBasicMaterial,DoubleSide,Raycaster} from 'three'
+import {registerPaintedNailAxis,paintedNailOutline} from '../../src/extremities/finger-nail-fit.js'
+import {fingerPlate} from '../../src/extremities/finger-nail-plate.js'
+import {controlsFor} from '../../src/extremities/controls.js'
 
 function fixture(shift,slope=0){
   const points=[],mask=[],faces=[]
@@ -30,4 +32,25 @@ test('centered or insufficient masks keep existing fitting, outliers stay region
   assert.equal(registerPaintedNailAxis([],f.points,f.mask,f.frame,axis,4),axis)
   const bounded=register(4,0,2.5).fit
   assert.ok(Math.abs(bounded.offset)<=.65*2.5)
+})
+
+test('opt-in asymmetric contour covers actual sidewall/root and keeps the .8 mm free edge',()=>{
+  const f=fixture(1.2,.05),axis={offset:1.2,angle:Math.atan(.05)}
+  const contour=paintedNailOutline(f.faces,f.points,f.mask,f.frame,axis.angle,axis.offset,4)
+  assert.ok(contour)
+  const tip=contour.hi+.5,radius=4,surface=(x,y)=>y>tip?-Infinity:-.05*x*x
+  const bed={surface,local:(x,y)=>[x,y],tip,radius,contour}
+  const controls=controlsFor({fingerPlates:100,fingerPlateContourFit:100,fingerPlateEdge:.8},'left','fingerPlates')
+  const {geo}=fingerPlate({id:'thumb',sign:1},bed,controls)
+  const mesh=new Mesh(geo,new MeshBasicMaterial({side:DoubleSide}));mesh.updateMatrixWorld(true)
+  const sample=(x,y)=>new Raycaster(new Vector3(.001*x,.001*y,.04),new Vector3(0,0,-1)).intersectObject(mesh,false)
+  for(const t of [.08,.2,.35,.5,.65,.8,.9]){
+    const y=contour.lo+(contour.hi-contour.lo)*t,[left,right]=contour.section(y)
+    for(const x of [left+.1,(left+right)*.5,right-.1])assert.ok(sample(x,y).length>0,`uncovered contour at ${x}, ${y}`)
+  }
+  const p=geo.attributes.position;let max=-Infinity,min=Infinity
+  for(let i=0;i<p.count;i++){max=Math.max(max,p.getY(i)*1000);min=Math.min(min,p.getY(i)*1000)}
+  assert.ok(Math.abs(max-tip-.8)<.02)
+  assert.ok(min>=contour.lo-.25&&min<=contour.lo+.02)
+  geo.dispose();mesh.material.dispose()
 })

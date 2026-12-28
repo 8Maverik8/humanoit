@@ -204,6 +204,53 @@ export function registerPaintedNailAxis(faces,positions,mask,frame,axis,radius){
   return {...axis,offset:axis.offset+offset,paintedOffset:offset}
 }
 
+// Recover the full mask outline in the fitted plate growth frame. Retain
+// each asymmetric side rather than reconstructing a symmetric bounding box.
+// A missing/unreliable chart falls back to the existing freely authored shape.
+export function paintedNailOutline(faces,positions,mask,frame,angle,offset,radius){
+  if(!mask||!(radius>0))return null
+  const {origin,x,y}=frame,c=Math.cos(angle),s=Math.sin(angle),points=new Map(),edges=[],v=new Vector3()
+  let lo=Infinity,hi=-Infinity
+  function point(i){
+    if(!points.has(i)){
+      v.fromArray(positions,3*i).sub(origin).multiplyScalar(1000)
+      const a=v.dot(x)-offset,b=v.dot(y)
+      points.set(i,[c*a-s*b,s*a+c*b])
+    }
+    return points.get(i)
+  }
+  for(let i=0;i<faces.length;i+=3){
+    const cross=[]
+    for(let j=0;j<3;j++){
+      const a=faces[i+j],b=faces[i+(j+1)%3],wa=mask[a],wb=mask[b]
+      if((wa>=.5)===(wb>=.5))continue
+      const p=point(a),q=point(b),t=(.5-wa)/(wb-wa)
+      cross.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])
+    }
+    if(cross.length===2){
+      edges.push(cross)
+      for(const p of cross){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}
+    }
+  }
+  if(!(hi-lo>radius*.7)||hi-lo>radius*5||edges.length<8)return null
+  function section(at){
+    let left=Infinity,right=-Infinity
+    for(const [a,b] of edges){
+      if(Math.abs(b[1]-a[1])<1e-8)continue
+      const t=(at-a[1])/(b[1]-a[1])
+      if(t<0||t>1)continue
+      const z=a[0]+t*(b[0]-a[0])
+      left=Math.min(left,z);right=Math.max(right,z)
+    }
+    return right>=left?[left,right]:null
+  }
+  for(const f of [.15,.3,.5,.7,.85]){
+    const cut=section(lo+(hi-lo)*f)
+    if(!cut||cut[1]-cut[0]<radius*.4||cut[1]-cut[0]>radius*3)return null
+  }
+  return {lo,hi,section}
+}
+
 export function fingerBedSurface(map,rest,rotations=map.jointRotation){
   const frame=newFrame()
   const {origin,x,y,z,radius}=fingerFrame(map,rest,frame)
@@ -238,5 +285,6 @@ export function fingerBedSurface(map,rest,rotations=map.jointRotation){
     v.fromArray(rest,3*i).sub(origin)
     tip=Math.max(tip,1000*(s*v.dot(x)+c*v.dot(y))-offset*s)
   }
-  return {frame,surface,local,radius:w,tip}
+  const contour=paintedNailOutline(map.faces,rest,map.maskValues,frame,angle,offset,w)
+  return {frame,surface,local,radius:w,tip,contour}
 }

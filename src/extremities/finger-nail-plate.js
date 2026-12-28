@@ -8,7 +8,7 @@ const lift=x=>x<-.08?0:x>.08?x:(x+.08)**2/.32
 // Build a single closed shell. The cuticle is a bank on this same surface,
 // with its outside edge below the skin, not an open flap around the plate.
 // Work in millimetres until the final conversion to object coordinates.
-export function fingerPlate({id,sign},{surface,local,tip,radius},c){
+export function fingerPlate({id,sign},{surface,local,tip,radius,contour},c){
   // Only a negative shared length trims short of the fingertip. Projects
   // saved with a negative adjustment on one finger alone keep their shape.
   // Ease negative offsets in over the first 2 mm of trim. Otherwise an
@@ -26,7 +26,9 @@ export function fingerPlate({id,sign},{surface,local,tip,radius},c){
   // Move the cuticle along the actual skin without moving the distal tip.
   // Shift the widest section slightly with it to retain rounded shoulders.
   const reach=c[id+'NailRoot']??0
-  const pivot=tip*.45,center=pivot-.23*reach,base=tip*.044-reach
+  const fitContour=c.fingerPlateContourFit>0&&contour
+  const pivot=fitContour?contour.lo+(contour.hi-contour.lo)*.45:tip*.45
+  const center=pivot-.23*reach,base=(fitContour?contour.lo-.18:tip*.044)-reach
   // A trimmed edge still leaves a distal half beyond the widest section.
   const edge=trim?Math.max(length,Math.max(.55*tip,center+.2*tip)-tip):Math.max(0,length)
   const end=tip+edge
@@ -36,7 +38,7 @@ export function fingerPlate({id,sign},{surface,local,tip,radius},c){
   const distal=edge<0?t=>t*(1+(tip/end-1)*smooth(.2,.55,t)):t=>t
   // Trimmed nails are cut straighter than the rounded extension.
   const squared=edge<0?Math.min(2,-.6*edge):0
-  const N=64
+  const N=fitContour?128:64
   const gapField=[],foldField=[],blend=[]
   const coords=[],vertices=[],uv=[],color=[],channels=[],enamel=[],skin=[]
   // Measure a gentle C-section on this bed. Projecting the whole nail
@@ -93,7 +95,24 @@ export function fingerPlate({id,sign},{surface,local,tip,radius},c){
     const power=t<0?2.04:4.1-2.4*taper+squared
     const width=Math.sqrt(Math.max(0,1-Math.abs(t)**power))
     const narrow=t>0?1-.67*taper*t*t:1
-    const dx=radius*widthScale*Math.sign(q)*width*narrow
+    let dx=radius*widthScale*Math.sign(q)*width*narrow
+    if(fitContour){
+      // Sample the measured supported sidewall. Near the distal end preserve
+      // the artist's original tip taper and physical free-edge length, and
+      // blend away the measured mask rather than pinching at its last point.
+      const transition=contour.lo+(contour.hi-contour.lo)*.82
+      const at=Math.max(contour.lo+.015,Math.min(transition,b+reach+.10*(1-smooth(contour.lo,contour.lo+.7,b+reach))))
+      const cut=contour.section(at)
+      if(cut){
+        const mid=.5*(cut[0]+cut[1]),half=.5*(cut[1]-cut[0])
+        const proximal=smooth(0,.45,at-contour.lo)
+        const start=smooth(transition,Math.max(transition+.01,end),b)
+        const measured=mid+Math.sign(q)*(half*widthScale+.16*proximal)
+        dx=measured+(dx-measured)*start
+        // The cuticle converges to a single point at the proximal root.
+        if(b<=base+.0001)dx=mid
+      }
+    }
     // Carry the same attachment through the entire edge bevel. Otherwise
     // a side where support ends within the bevel can crease back on itself.
     const {h,roof}=sample(dx,b)
