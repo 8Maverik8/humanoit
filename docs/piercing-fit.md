@@ -56,4 +56,3 @@ infer or require any predefined piercing arrangement. A two-slot synthetic
 fixture measures 0.6 mm clearance, rejects overlapping hardware, and tests
 duplicate slot IDs. Other hardware, especially dangling parts, still needs
 its own pose/sweep and collision checks.
-
