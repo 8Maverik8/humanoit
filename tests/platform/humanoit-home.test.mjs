@@ -19,7 +19,8 @@ const macHome='/Users/Humanoit home'
 const mac=(dir=macHome,env={},exists=()=>false)=>humanoitPaths({home:dir,env,platform:'darwin',arch:'arm64',exists})
 // Saved projects and provider keys belong to the user, not the installation.
 const personal=['projects','settings']
-const installed=paths=>Object.entries(paths).filter(([key])=>!personal.includes(key))
+// metahumanSet is a flag, not a location.
+const installed=paths=>Object.entries(paths).filter(([key])=>!personal.includes(key)&&key!=='metahumanSet')
 const file=path=>fileURLToPath(new URL(path,import.meta.url))
 
 test('everything Companion installs defaults to ~/Humanoit',async t=>{
@@ -66,6 +67,18 @@ test('projects and provider keys stay put whatever HUMANOIT_HOME says',()=>{
     }
     assert.equal(at({HUMANOIT_PROJECTS:target}).projects,target,platform)
     assert.throws(()=>at({HUMANOIT_PROJECTS:'Projects'}),/HUMANOIT_PROJECTS requires an absolute path/)
+    // The user's Oodle library has its own folder and override.
+    assert.equal(at({}).oodle,path.join(base,'Humanoit','PrivateAssets','Oodle'),platform)
+    assert.equal(at({HUMANOIT_OODLE:target}).oodle,target,platform)
+    assert.throws(()=>at({HUMANOIT_OODLE:'Oodle'}),/HUMANOIT_OODLE requires an absolute path/)
+    // So has their copy of the shared MetaHuman content.
+    assert.equal(at({}).metahuman,path.join(base,'Humanoit','PrivateAssets','MetaHuman'),platform)
+    assert.equal(at({HUMANOIT_HOME:target}).metahuman,path.join(target,'PrivateAssets','MetaHuman'),platform)
+    assert.equal(at({HUMANOIT_METAHUMAN:target}).metahuman,target,platform)
+    // A folder which the user named is marked, the default one is not.
+    assert.equal(at({HUMANOIT_METAHUMAN:target}).metahumanSet,true,platform)
+    assert.equal(at({HUMANOIT_HOME:target}).metahumanSet,false,platform)
+    assert.throws(()=>at({HUMANOIT_METAHUMAN:'Content'}),/HUMANOIT_METAHUMAN requires an absolute path/)
   }
 })
 

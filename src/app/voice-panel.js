@@ -5,6 +5,8 @@ import {readVoice,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,wav
 import {performanceFps,performanceSlot,readPerformance} from '../motion/performance-take.js'
 import {faceCapture} from './face-capture.js'
 import {characterNotice} from '../character/export-source.js'
+import {groomExportBlock} from '../hair-studio/groom/project.js'
+import {epicExportBlock} from '../metahuman/epic.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -63,9 +65,11 @@ export function voiceLibrary(ctx){
     })
   }
   async function exportTake(){
+    const blocked=groomExportBlock(ctx.s,'voice')??epicExportBlock(ctx.s,'voice')
+    if(blocked)return ctx.error(Error(blocked))
     const studio=ctx.stage.figure.studio
     const {confirmHairExport,exportGroom,includeHairNotice}=await import('../hair-studio/export-terms.js')
-    const groom=exportGroom(ctx.s.look,studio,'voice')
+    const groom=exportGroom(ctx.s.look,studio,'voice',!!ctx.s.attachments?.groomHair)
     if(!await confirmHairExport(groom,studio?.asset,studio?.assetId).catch(e=>{ctx.error(e);return false}))return
     const item=current()
     ctx.motion.stop()

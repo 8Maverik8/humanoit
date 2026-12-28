@@ -2,6 +2,8 @@ import {CommandError} from './errors.js'
 import {projectStore} from '../app/project-catalog.js'
 import {isRigged} from '../rig/modes.js'
 import {validAsset} from '../platform/project-file.js'
+import {groomExportBlock} from '../hair-studio/groom/project.js'
+import {epicExportBlock} from '../metahuman/epic.js'
 
 export async function run(ctx,name,args,{signal,progress,guard}){
   signal.throwIfAborted()
@@ -68,6 +70,9 @@ async function exportGlb(ctx,{preset,name,textureSize=ctx.resolution,textures,bo
     throw new CommandError('This character supports the rigged preset only.')
   if(preset==='animation'&&!isRigged(ctx.s))
     throw new CommandError('Build the animation rig in Pose → Rigging first.')
+  const kind=preset==='rigged'?'glb':preset
+  const blocked=groomExportBlock(ctx.s,kind)??epicExportBlock(ctx.s,kind)
+  if(blocked)throw new CommandError(blocked)
   const {pendingExportTerms}=await import('../app/download.js')
   signal.throwIfAborted()
   const terms=pendingExportTerms(ctx,preset==='rigged'?'glb':preset)

@@ -8,12 +8,13 @@ import {unzipSync} from 'fflate'
 import {entries,fileVersions,managed} from '../services/package-catalog.mjs'
 import {libraryItems} from '../services/content-catalog.mjs'
 import {hairAssets} from '../services/safe-hair-assets.mjs'
+import oodle from '../services/metahuman-decoder/pins.json' with {type:'json'}
 import {companionDownloads} from '../services/web-downloads.mjs'
 
 const sha=(bytes,algorithm='sha256')=>createHash(algorithm).update(bytes).digest('hex')
 const unsafe=new Set(),sourceHashes=new Map()
 const targets=[...entries.flatMap(([,f])=>fileVersions(f)),...Object.values(managed),...hairAssets,
-  ...libraryItems.flatMap(item=>item.preview?[item.preview]:[])]
+  ...libraryItems.flatMap(item=>item.preview?[item.preview]:[]),...Object.values(oodle.inputs)]
 // Include publisher inputs, compiled derivatives, old encodings and private
 // generated C++ inputs. Very short stubs such as a lone newline carry no
 // useful identity. GitDependencies stores SHA-1 of the raw payload, whereas
@@ -26,6 +27,9 @@ for(const file of ['services/character-pins.json','services/character/provenance
     targets.push(item)
   }
 }
+// Shared MetaHuman files come from the user's own Unreal Engine.
+const sharedLook='services/metahuman-look.json'
+if(existsSync(sharedLook))targets.push(...JSON.parse(regular(sharedLook)).files.filter(item=>item.sha256))
 const hashes=new Set(targets.filter(t=>t.sha256&&(t.bytes===undefined||t.bytes>=64)).map(t=>t.sha256))
 // Reject renamed historical binaries, private inputs and adapter sources too.
 const retired='services/character/retired-hashes.json'
@@ -52,7 +56,9 @@ const privatePaths=[
   /(^|\/)(?:\.git|\.auth|PrivateAssets|Addons|Runtime\/(?:dna|head|epic|motion|posing|studio)|Tables)(\/|$)/i,
   /^(?:projects|backups?|private|references|research|studies|exports|renders)\//i,
   /(^|\/)(?:\.env(?:\..*)?|\.envrc|\.npmrc|\.netrc|api-keys\.json|credentials\.json|service-account[^/]*\.json|storageState\.json|Commit\.gitdeps\.xml)$/i,
-  /\.(?:pem|key|p12|pfx|task|safetensors|ckpt|pt|pth|onnx|uasset|uexp|ubulk|npz|npy|obj|fmr|fmo|r8|dna|body|humanoit|forma|ultrahuman|skin|ao|hair|data|pca|mesh|binary|glb|gltf|fbx|blend|rar|tar|gz|tgz|7z|zip)$/i,
+  /\.(?:pem|key|p12|pfx|task|safetensors|ckpt|pt|pth|onnx|uasset|uexp|ubulk|mhpkg|npz|npy|obj|fmr|fmo|r8|dna|body|humanoit|forma|ultrahuman|skin|ao|hair|data|pca|mesh|binary|glb|gltf|fbx|blend|rar|tar|gz|tgz|7z|zip)$/i,
+  // Oodle libraries come from the user's own Unreal Engine.
+  /(^|\/)[^/]*oo2(?:core|ext|net)[^/]*\.(?:dll|dylib|so|a|lib)(?:\.\d+)*$/i,
   /stocking-(?:tears(?:-low)?|weave|folds)(?:-[\w-]+)?\.(?:bin|png|js)$|head\/tissue\/atlas\/mesh\.js$/i
 ]
 const forbidden=name=>privatePaths.some(pattern=>pattern.test(name))||stale.has(name)

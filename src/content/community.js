@@ -24,7 +24,8 @@ function text(value,label,max,optional=false){
 }
 
 // These fields belong to one person's workspace, not to the character.
-const personal=['viewpoint','camera','hairHistoryId','customId','rig','references','startClip']
+const personal=['viewpoint','camera','hairHistoryId','customId','rig','references','startClip',
+  'metahumanReport','metahumanSource']
 const bodies=new Set(['asian','anime','evan','neutral'])
 const donors=new Set([...bodies,'petite'])
 

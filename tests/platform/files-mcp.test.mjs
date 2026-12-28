@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {build} from 'esbuild'
 import {commands} from '../../src/automation/files-protocol.js'
 import {run} from '../../src/automation/files.js'
 import {CommandError} from '../../src/automation/errors.js'
@@ -126,6 +127,44 @@ test('MCP export reports pending portrait hair terms at once and shows the dialo
     error=>error instanceof CommandError&&error.message==='Accept the Portrait hair terms in the editor, then retry.')
   assert.equal(prompts.length,1)
   assert.match(prompts[0].innerHTML,/Portrait hair terms/)
+})
+
+// The editor's own export with its browser and character modules left out.
+async function editorExport(){
+  const kept=/app\/export\.js$|metahuman\/epic\.js$|preferences\.js$|platform\/host\.js$|groom\/project\.js$|bone-names\.js$/
+  const out=await build({entryPoints:['src/app/export.js'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent',
+    plugins:[{name:'fixtures',setup(b){
+      b.onResolve({filter:/.*/},async({path,kind,resolveDir,pluginData})=>{
+        if(kind==='entry-point'||pluginData==='real')return
+        const found=await b.resolve(path,{kind,resolveDir,pluginData:'real'})
+        if(kind!=='dynamic-import'&&kept.test(found.path))return found
+        return {path:found.path||path,namespace:'fixture'}
+      })
+      // Every name the export module takes from a left out one does nothing.
+      b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`editableFace isCharacterFile writeCharacterFile
+        writeRecords epicExportNotice confirmExport characterNotice usesCharacterPackage confirmHairExport
+        exportGroom includeHairNotice isRigged download slug assemblyProjectFiles zipSync strToU8 capture
+        hasConversion measurementRows faceCapabilities underLayer`.split(/\s+/).map(name=>'export const '+name+'=()=>undefined').join('\n')}))
+    }}]})
+  return import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'))
+}
+
+test('the editor and MCP both refuse Epic content of imported characters',async t=>{
+  termsBrowser(t)
+  const {exportAsset}=await editorExport()
+  const options={signal:new AbortController().signal,progress:()=>{}}
+  const s={engine:'epic',attachments:{groomHair:{id:'a',epic:true}},look:{},rig:{}}
+  // The first step after the block. Reaching it means the export was allowed.
+  const ctx={origin:{folderId:'f'},s,runtime:{root:{fittedControls:true}},async task(){return 'started'}}
+  const scene={s,get stage(){throw Error('allowed')}}
+  const mcp=preset=>run(ctx,'humanoit_export',{preset},options)
+  const editor=kind=>exportAsset(scene,kind)
+  for(const preset of ['rigged','game']){
+    await assert.rejects(mcp(preset),/uses hairstyles of your Unreal Engine/)
+    await assert.rejects(editor(preset==='rigged'?'glb':preset),/uses hairstyles of your Unreal Engine/)
+  }
+  for(const kind of ['animation','obj','assembly','faceCurves'])
+    await assert.rejects(editor(kind),/uses hairstyles of your Unreal Engine|Imported brows|groom/i,kind)
 })
 
 test('accepted export terms skip the prompt and continue the MCP export',async t=>{

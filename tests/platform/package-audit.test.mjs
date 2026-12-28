@@ -119,6 +119,33 @@ test('private source pins reject library bytes even under a different name',t=>{
   assert.match(result.stderr,/Private package content · src\/accidental-copy.txt/)
 })
 
+test('MetaHuman shared look files fail by their bytes and by name',t=>{
+  const {put,run}=fixture(t)
+  const bytes='synthetic shared asset '.repeat(10)
+  put('services/metahuman-look.json',JSON.stringify({files:[
+    {id:'map',name:'Folder/Map.uasset',bytes:bytes.length,sha256:hash(bytes)},{id:'other',name:'Folder/Other.uasset'}]}))
+  assert.equal(run().status,0)
+  put('src/table.txt',bytes)
+  put('docs/Map.uasset','synthetic')
+  const result=run()
+  assert.notEqual(result.status,0)
+  assert.match(result.stderr,/Private package content · src\/table.txt/)
+  assert.ok(result.stderr.includes('docs/Map.uasset'),result.stderr)
+})
+
+test('Oodle libraries fail by name in the source, builds and Companion ZIPs',t=>{
+  const {put,run,archive}=fixture(t)
+  const names=['vendor/oo2core.dll','tools/liboo2core.dylib','lib/liboo2core.so.9','lib/oo2ext_9_win64.lib',
+    'dist/oo2net_9_win64.a']
+  put('docs/oo2core.md','Where to copy the library')
+  assert.equal(run().status,0)
+  for(const name of names)put(name,'synthetic text, not a library')
+  archive('output/companion',{'Humanoit Companion/services/oo2core_9_win64.dll':strToU8('synthetic')})
+  const result=run()
+  assert.notEqual(result.status,0)
+  for(const name of [...names,'services/oo2core_9_win64.dll'])assert.ok(result.stderr.includes(name),name+'\n'+result.stderr)
+})
+
 test('retired file fingerprints block renamed binaries and private sources',t=>{
   const {put,run,archive}=fixture(t)
   const engine='synthetic engine implementation',adapter='synthetic private adapter'

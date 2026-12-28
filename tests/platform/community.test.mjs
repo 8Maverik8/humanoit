@@ -71,6 +71,13 @@ test('a character export drops workspace details and keeps the recipe',()=>{
   assert.equal(communityState(state,'Mei').viewpoint,undefined)
 })
 
+test('a character export drops the private notes about an imported file',()=>{
+  const state={...character(),metahumanReport:{version:1,rows:[],pictures:{top:'data:image/jpeg;base64,AA=='}},
+    metahumanSource:{version:1}}
+  const file=communityFile('characters',{name:'Mei',author:'Ana',data:state})
+  assert.deepEqual(parseCommunity('characters',file.text,'mei').state,{...character(),name:'Mei'})
+})
+
 test('a character cannot carry imported files or a publisher preset',()=>{
   const reject=(change,message)=>{
     const state=character()

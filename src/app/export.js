@@ -4,6 +4,8 @@ import {confirmExport} from './download.js'
 import {characterNotice,usesCharacterPackage} from '../character/export-source.js'
 import {confirmHairExport,exportGroom,includeHairNotice} from '../hair-studio/export-terms.js'
 import {isRigged} from '../rig/schema.js'
+import {groomExportBlock,groomSlots} from '../hair-studio/groom/project.js'
+import {epicExportBlock} from '../metahuman/epic.js'
 import {boneNames} from '../rig/bone-names.js'
 import {preference} from './preferences.js'
 import {download,slug} from './ui.js'
@@ -47,10 +49,12 @@ export function placeAssemblyProject(files,project){
 export async function exportAsset(ctx,kind,save=download,{names=preference('boneNames'),textures=true,hair,cards}={}){
   if(!isCharacterFile(kind)&&!['glb','obj','assembly','animation','game','csv','maps','faceMaps','faceCurves'].includes(kind))
     throw Error('Unsupported export format.')
+  const blocked=groomExportBlock(ctx.s,kind)??epicExportBlock(ctx.s,kind)
+  if(blocked)throw Error(blocked)
   const notice=characterNotice(ctx.runtime?.root,ctx.s,kind)
   if(notice&&!await confirmExport(notice))return false
   const studio=ctx.stage?.figure?.studio
-  if(!await confirmHairExport(exportGroom(ctx.s.look,studio,kind),studio?.asset,studio?.assetId))return false
+  if(!await confirmHairExport(exportGroom(ctx.s.look,studio,kind,!!ctx.s.attachments?.groomHair),studio?.asset,studio?.assetId))return false
   // Pass the decision through to the downloader. A .zip or .glb suffix
   // alone cannot identify which character resources the exporter used.
   const deliver=(bytes,name,type)=>save(bytes,name,type,{covered:!!notice,kind:notice})
@@ -177,6 +181,10 @@ export async function packAssembly(ctx,options=exportOptions(ctx)){
   else files['state/'+name+'.face']=records.face
   if(curves)placeAssemblyProject(files,project)
   else Object.assign(files,project)
+  // The curves are written from the native brows and lashes, which imported
+  // ones replace everywhere but on the illustrated face.
+  const unwritten=curves&&!(s.look.renderStyle==='anime'&&s.look.animeFace===true)&&
+    [groomSlots.brows,groomSlots.lashes].some(slot=>s.attachments?.[slot])
   files['README.txt']=strToU8([
     s.name,'',
     files['character.humanoit']?'Extract character.humanoit and open it to edit the shape. Rebuild the animation rig in Pose if needed.':
@@ -186,6 +194,7 @@ export async function packAssembly(ctx,options=exportOptions(ctx)){
     'It has four influences per vertex and a texture atlas. Pose corrections are baked at the current pose.',
     ...(curves?['FaceHair/ contains editable facial curves and root bindings for each matching GLB.',
       'When rendering the complete curves, hide the corresponding GLB meshes. For Hybrid, replace the composite with clean skin from Face textures.']:[]),
+    ...(unwritten?['FaceHair/ does not contain the imported brows and lashes. They are in the GLB files only.']:[]),
     ...(clothing?['character.glb wardrobe · '+wardrobeNote(posed),
       'Posed garments use the committed drape, approximate skin weights and standard materials.',
       'Stocking maps carry committed damage. Live tears, fabric highlights, cloth motion and skin response stay in Humanoit.']:[]),

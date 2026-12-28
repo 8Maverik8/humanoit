@@ -1,0 +1,115 @@
+// The decompress function of the MetaHuman import. Companion, or the dev
+// server, unpacks Oodle blocks with the user's own Unreal library. The page
+// sends blocks and gets bytes: no paths, file names or digests.
+import {decoderRequest,decoderRoute,decompressRoute} from '../../services/decoder-catalog.mjs'
+import {supportsPackageRoute} from '../../services/package-catalog.mjs'
+import {currentCompanion,ensureCompanion,localFetch} from './companion.js'
+import {web} from './host.js'
+
+export const decoderHelp='https://github.com/azakhary/humanoit/blob/main/docs/packages.md#oodle-library'
+export const decoderMessages={
+  companion:'Opening this package needs Humanoit Companion on this computer.',
+  update:'Update Companion to open this package.',
+  library:'This package uses Oodle compression. Copy the Oodle library from your own Unreal Engine installation to Humanoit/PrivateAssets/Oodle, then import again.',
+  unknown:'This Oodle library is not a version Humanoit has checked.',
+  python:'Companion needs its Python tools. Run Companion setup, then import again.',
+  failed:'The Oodle library could not unpack this data.',
+  platform:'Oodle packages cannot be opened on this computer.',
+  busy:'Another package is being unpacked. Try again shortly.'
+}
+const reasons={library:'library','unknown-library':'unknown',platform:'platform',python:'python','self-test':'failed'}
+const oodle=3
+
+// With the code, no other buffer of this package can be unpacked either.
+function unavailable(name){
+  const error=Object.assign(Error(decoderMessages[name]),{code:'decompressor'})
+  if(name==='library')error.help=decoderHelp
+  return error
+}
+
+// An abort ends the wait at once.
+function pause(ms,signal){
+  signal?.throwIfAborted()
+  return new Promise((resolve,reject)=>{
+    const abort=()=>{
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer=setTimeout(()=>{
+      signal?.removeEventListener('abort',abort)
+      resolve()
+    },ms)
+    signal?.addEventListener('abort',abort,{once:true})
+  })
+}
+
+// The service refuses a second job. One which was just cancelled ends soon, and
+// none may take longer than the 30 seconds of its process.
+const busyDelay=1000,busyLimit=35000
+
+const runtime={web,currentCompanion,ensureCompanion,localFetch}
+
+// Returns a decompress function for one import, see metahuman/compressed.js.
+// Nothing is asked before the first compressed buffer.
+export function companionDecompressor({signal,deps}={}){
+  const tools={...runtime,...deps}
+  let available,queue=Promise.resolve()
+
+  async function request(url,options){
+    let response
+    try{response=await tools.localFetch('packages',url,{...options,signal,cache:'no-store'},{interactive:false})}
+    catch{
+      signal?.throwIfAborted()
+      throw unavailable('companion')
+    }
+    // Companion's limit of requests in a minute. Asking again would add to it.
+    if(response.status===429)throw unavailable('busy')
+    return response
+  }
+
+  async function check(){
+    if(tools.web){
+      const ready=await tools.ensureCompanion('packages',{signal}).catch(()=>false)
+      signal?.throwIfAborted()
+      if(!ready)throw unavailable('companion')
+      if(!supportsPackageRoute(decoderRoute,tools.currentCompanion().services.packages))throw unavailable('update')
+    }
+    const response=await request(decoderRoute)
+    const state=response.ok?await response.json().catch(()=>null):null
+    signal?.throwIfAborted()
+    if(typeof state?.available!=='boolean')throw unavailable('companion')
+    if(!state.available)throw unavailable(reasons[state.reason]??'failed')
+  }
+
+  async function unpack({method,blocks,rawSize}){
+    signal?.throwIfAborted()
+    if(method!==oodle)throw Error(decoderMessages.failed)
+    await (available??=check())
+    const options={method:'POST',headers:{'Content-Type':'application/octet-stream'},
+      body:new Blob(decoderRequest(blocks))}
+    const until=Date.now()+busyLimit
+    let response
+    while((response=await request(decompressRoute,options)).status===409){
+      if(Date.now()>=until)throw unavailable('busy')
+      await pause(busyDelay,signal)
+    }
+    if(response.status===503){
+      const {reason}=await response.json().catch(()=>({}))
+      throw unavailable(reasons[reason]??'companion')
+    }
+    // These concern this buffer alone.
+    if([400,413,422].includes(response.status))throw Error(decoderMessages.failed)
+    if(!response.ok)throw unavailable('failed')
+    const data=new Uint8Array(await response.arrayBuffer())
+    signal?.throwIfAborted()
+    if(data.length!==rawSize)throw Error(decoderMessages.failed)
+    return data
+  }
+
+  // The service takes one job at a time.
+  return buffer=>{
+    const job=queue.then(()=>unpack(buffer))
+    queue=job.catch(()=>{})
+    return job
+  }
+}

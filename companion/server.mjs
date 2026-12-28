@@ -1,10 +1,14 @@
 import {packageRoutes} from '../services/package-catalog.mjs'
+import {decoderRoutes} from '../services/decoder-catalog.mjs'
+import {lookRoutes} from '../services/metahuman-look-catalog.mjs'
 import {createServer} from 'node:http'
 import {connectPage,pairing,readyPage} from './pairing.mjs'
 
 // Exact paths only. Never expose a new local middleware or file API by accident.
 const routes=new Map([
   ...packageRoutes,
+  ...decoderRoutes,
+  ...lookRoutes,
   ['/v1/status',['GET']],
   ['/v1/update',['POST']],
   ['/v1/disconnect',['POST']],
@@ -32,7 +36,8 @@ const routes=new Map([
 // Offered only when this computer's owner configured a Projects folder.
 export const projectRoutes=new Map([
   ['/api/humanoit/projects',['GET','POST']],
-  ['/api/humanoit/projects/hairstyles',['GET']]
+  ['/api/humanoit/projects/hairstyles',['GET']],
+  ['/api/humanoit/projects/library',['GET','POST']]
 ])
 const forwarded=['accept','content-type','cache-control','x-forma','x-humanoit','x-project-version']
 const allowedHeaders=[...forwarded,'authorization','pragma']
