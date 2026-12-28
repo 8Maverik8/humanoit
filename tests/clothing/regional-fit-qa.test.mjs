@@ -51,3 +51,13 @@ test('recipe registry covers existing accessory families and invalid or missing 
   assert.equal(evaluateRegionalFit({checks:[check('x','unknown',{})]},{}),null)
   assert.equal(evaluateRegionalFit({checks:[check('x','contact',{minGap:0,maxGap:.001,maxTangent:.001})]},{rest:{x:[]},oblique:{x:[]}}).pass,false)
 })
+test('finger ring axial seat rejects knuckle placement even if the bore clears skin',()=>{
+  const recipe={checks:[check('seat','axialSeat',{minFraction:.22,maxFraction:.55})]}
+  const ring=y=>Array.from({length:24},(_,i)=>{const a=i*Math.PI/12;return [.008*Math.cos(a),y+(i%2===0?-.001:.001),.008*Math.sin(a)]})
+  const rest={seat:{origin:[0,0,0],end:[0,.04,0],points:ring(.016)}}
+  const oblique={seat:{origin:transform([0,0,0]),end:transform([0,.04,0]),points:ring(.016).map(p=>transform(p))}}
+  assert.equal(evaluateRegionalFit(recipe,{rest,oblique}).pass,true)
+  assert.equal(evaluateRegionalFit(recipe,{rest:{seat:{...rest.seat,points:ring(.026)}},oblique}).pass,false)
+  assert.equal(evaluateRegionalFit(recipe,{rest:{seat:{...rest.seat,end:[0,0,0]}},oblique}).pass,false)
+  assert.ok(regionalFitRecipes['finger-ring'].includes('axialSeat'))
+})

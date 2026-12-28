@@ -89,7 +89,27 @@ function floor(samples,limits){
   return {sampleCount:samples.length,minGap,pass:minGap>=limits.minGap&&minGap<=limits.maxSupportGap}
 }
 
-const measures={contact,seam,band,rigidScale,floor}
+// Seat rigid bands against an authored axial interval on the actual digit
+// segment. A collision-free band can still ride on the wrong knuckle.
+function axialSeat(data,limits){
+  const o=vec(data?.origin),end=vec(data?.end),points=data?.points
+  if(!o||!end||!Array.isArray(points)||points.length<3||
+    !range(limits.minFraction,limits.maxFraction)||limits.minFraction<0||limits.maxFraction>1)return null
+  const axis=end.sub(o),length=axis.length()
+  if(!(length>0))return null
+  axis.divideScalar(length)
+  let minFraction=Infinity,maxFraction=-Infinity
+  for(const point of points){
+    const p=vec(point)
+    if(!p)return null
+    const v=p.sub(o).dot(axis)/length
+    minFraction=Math.min(minFraction,v);maxFraction=Math.max(maxFraction,v)
+  }
+  const centerFraction=(minFraction+maxFraction)*.5
+  return {sampleCount:points.length,minFraction,maxFraction,centerFraction,
+    pass:minFraction>=limits.minFraction&&maxFraction<=limits.maxFraction}
+}
+const measures={contact,seam,band,axialSeat,rigidScale,floor}
 
 // Recipe templates name the types needed for a regional check. All numerical
 // limits, samples, and required poses must be explicitly supplied by caller.
@@ -101,7 +121,8 @@ export const regionalFitRecipes=Object.freeze({
   'bow-or-fastener':Object.freeze(['contact','seam']),
   'layered-hem':Object.freeze(['contact','seam']),
   'rigid-shoe':Object.freeze(['rigidScale','contact','floor']),
-  'rigid-accessory':Object.freeze(['rigidScale','contact'])
+  'rigid-accessory':Object.freeze(['rigidScale','contact']),
+  'finger-ring':Object.freeze(['contact','axialSeat','rigidScale'])
 })
 
 // Each check refers to an explicit local input key and declares the poses
