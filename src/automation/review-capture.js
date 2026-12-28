@@ -12,6 +12,8 @@ import {makeLight} from '../studio/rig-light.js'
 import {CommandError} from './errors.js'
 import {checkOutfit,reviewOutfit} from './review-outfit.js'
 import {bodyInputs} from '../wizard/body.js'
+import {groomSlots,groomSkin} from '../hair-studio/groom/project.js'
+import {decodeSkin} from '../hair-studio/groom/skin.js'
 import {reviewFrames} from './review-render.js'
 
 export function reviewLook(source,nodeId){
@@ -94,6 +96,16 @@ async function isolated(ctx,nodeId,check){
     }
     await figure.surface.overrides.restore(files,getAsset,stage.renderer.capabilities.maxTextureSize)
     if(groom&&files.groom)figure.studio.attach(files.groom.id,await getAsset(files.groom.id))
+    // Imported brows and lashes belong to every view of the face. Imported
+    // hair appears where the native hair would.
+    for(const [slot,name] of Object.entries(groomSlots)){
+      const file=files[name]
+      if(!file||slot==='hair'&&nodeId!=='hair'&&nodeId!=='clothing')continue
+      figure.grooms.attach(slot,file.id,await getAsset(file.id))
+    }
+    const skin=files[groomSkin]
+    if(skin&&Object.values(groomSlots).some(name=>files[name]))
+      figure.grooms.setSkin(skin.id,decodeSkin(await getAsset(skin.id)))
     check()
     const frame=reviewFrame(ctx,nodeId)
     scene.add(figure.group)

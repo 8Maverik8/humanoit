@@ -2,6 +2,7 @@ import {BufferAttribute,BufferGeometry,Color,DoubleSide,Matrix4,MeshStandardMate
 import {N,stride} from '../hair-studio/curves.js'
 import {guideWidth} from '../hair-studio/guide-width.js'
 import {classicShell,groomShell} from '../hair-studio/locks/game-shell.js'
+import {groomSlots} from '../hair-studio/groom/project.js'
 import {fiberState} from '../portrait/fiber-light.js'
 import {lids} from '../portrait/cornea.js'
 
@@ -171,6 +172,17 @@ export function gameHair({hair,cards},figure,look,skin,skeleton,local,add){
   const skip=new WeakSet(),face=new WeakSet(),head=skeleton.bones.findIndex(b=>b.name==='head')
   if(head<0)throw Error('The game skeleton has no head joint.')
   return obj=>{
+    // Imported grooms are strands already. Leave them to the ordinary export,
+    // omit them, or say that no other form of them can be made.
+    const groom=Object.keys(groomSlots).find(slot=>figure.grooms?.view(slot)?.mesh===obj)
+    if(groom){
+      const choice=groom==='hair'?hair:cards
+      if(choice==='none'||choice==='omit')return true
+      if(!choice||choice==='strands')return false
+      // Facial hair output 'none' leaves brows and lashes out of the file anyway.
+      if(groom!=='hair'&&look.faceFidelity===true&&look.fiberOutput==='none')return false
+      throw Error(`Imported ${groom==='hair'?'hair':'brows and lashes'} can only be exported as strands.`)
+    }
     if(skip.has(obj.parent)){skip.add(obj);return true}
     const studio=obj===figure.studio?.root,classic=obj===figure.portrait?.creatorHair
     if(hair&&(studio||classic)&&!(classic&&hair==='strands')){

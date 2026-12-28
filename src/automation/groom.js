@@ -11,6 +11,7 @@ import {digest} from '../platform/web/projects.js'
 import {CommandError} from './errors.js'
 import {commitCurl,curlStroke} from '../hair-studio/lock-curl.js'
 import {settingNames} from './groom-protocol.js'
+import {removeGroom} from '../hair-studio/groom/project.js'
 
 const zones=['all','fringe','sides','back']
 const revisions=new WeakMap()
@@ -107,6 +108,7 @@ async function apply(ctx,choice,expected,{signal,guard,progress}){
     Object.assign(next.look,{hair:'none',showHair:true})
     delete next.look.groom
     delete next.attachments.groom
+    removeGroom(next,'hair')
   }else{
     setHairStyle(next,style)
     // The library UI normally removes headwear. A hair edit should not

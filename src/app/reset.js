@@ -10,6 +10,7 @@ import {materialFiles} from '../studio/material-slots.js'
 import {textureSlots} from '../studio/overrides.js'
 import {responseDefaults} from '../extremities/foot-response.js'
 import {digitControls} from '../extremities/index.js'
+import {groomSlots} from '../hair-studio/groom/project.js'
 
 // Undo entries share this object within a project. Saving advances the reset
 // point even for entries made before Save. Opening another project starts a new one.
@@ -41,13 +42,23 @@ export function restoreNailPolish(s,base,nail='Toenail'){
 }
 
 const hair=['hair','showHair','hairColor','groom']
-const brows=['browColor','browDensity','browFill','browLength','browSoftness']
+export const browKeys=['browColor','browDensity','browFill','browLength','browSoftness']
 const lashes=['creatorLashes']
-const facialHair=[...brows,...lashes,...beardKeys,...fidelityKeys.filter(k=>!k.startsWith('skinMotion'))]
+const facialHair=[...browKeys,...lashes,...beardKeys,...fidelityKeys.filter(k=>!k.startsWith('skinMotion'))]
 const lips=['lipMap',...[...appearanceControls,...accents].filter(c=>c.group==='Lips').map(c=>c.id)]
 const fabric=['tailored','seamTension']
 const clothing=['clothing','style','top','trim','shorts','stockings','stockTop','skirt','skirtLength','outer','outerFit','bottom','bottomFit','bottomLength','head','scarfColor','details']
 const sizes={Hands:['hands'],Feet:['length','feet','instep','ankles']}
+
+// Imported strands go back with their files, slot by slot.
+function restoreGrooms(s,base,slots){
+  const grooms={...s.look.grooms}
+  restoreKeys(grooms,base.look.grooms,slots)
+  if(Object.keys(grooms).length)s.look.grooms=grooms
+  else delete s.look.grooms
+  // Look-only snapshots, such as a brush undo, carry no attachments.
+  if(s.attachments)restoreKeys(s.attachments,base.attachments,slots.map(slot=>groomSlots[slot]))
+}
 
 // Work on a fresh snapshot. Neither the saved project nor another tab's
 // attachments should change when resetting an inspector.
@@ -97,9 +108,11 @@ export function restoreTab(s,base,tab,sub,head){
     if(sub==='Brows & lashes'){
       restoreKeys(s.look,base.look,facialHair)
       restoreKeys(s.head,base.head,['lashes'])
+      restoreGrooms(s,base,['brows','lashes'])
     }else{
       restoreKeys(s.look,base.look,hair)
       restoreKeys(s.attachments,base.attachments,['groom'])
+      restoreGrooms(s,base,['hair'])
     }
   }
   if(tab==='Clothing'){
@@ -111,7 +124,7 @@ export function restoreTab(s,base,tab,sub,head){
   if(tab==='Style'){
     // Viewport and reference preferences have their own controls. Resetting
     // materials or scene lights must not reapply a starter's renderer.
-    const keep=new Set([...eyeKeys,...hair,...facialHair,'animeFace','creatorDental',...fabric,...clothing,
+    const keep=new Set([...eyeKeys,...hair,...facialHair,'animeFace','creatorDental','grooms',...fabric,...clothing,
       'shade','renderStyle','pipelineSettings','drawingFit','calibrateDrawings','sideArmPose'])
     const keys=new Set([...Object.keys(s.look),...Object.keys(base.look)])
     restoreKeys(s.look,base.look,[...keys].filter(k=>!keep.has(k)))

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import test from 'node:test'
 import * as T from 'three'
 import {N,stride,settings} from '../../src/hair-studio/curves.js'
@@ -35,6 +36,19 @@ function fixture(t){
   t.after(()=>{shadows.dispose();view.dispose();body.material.dispose();body.geometry.dispose()})
   return {groom,group,skull,body,surface,camera,renderer,shadows,prepare,compile,view}
 }
+
+test('the grown hairstyle keeps its receiver program byte for byte',t=>{
+  const {body,prepare}=fixture(t)
+  prepare()
+  const shader={uniforms:{},vertexShader:'#include <project_vertex>\n',
+    fragmentShader:'#include <lights_fragment_begin>\n#include <lights_fragment_end>\n'}
+  body.material.onBeforeCompile(shader,null)
+  const hash=text=>[text.length,createHash('sha256').update(text).digest('hex')]
+  assert.deepEqual(hash(shader.vertexShader),[4924,'99f02ee1e29e6b0929ecf2b0da947d45c16be3f3c5802ef58663de60cf5664ab'])
+  assert.deepEqual(hash(shader.fragmentShader),[6136,'46627af0e6f52b8b554d00e409d416905cd28d5253527fd007d23180a70c39f1'])
+  assert.deepEqual(Object.keys(shader.uniforms),['viewToStrand','strandGrid','strandDensity'])
+  assert.ok(body.material.customProgramCacheKey().endsWith('-strand-shadow'))
+})
 
 test('only the current figure borrows the fitted grid, including shared garment submaterials',t=>{
   const {body,group,view,shadows,prepare,compile,skull,camera}=fixture(t)

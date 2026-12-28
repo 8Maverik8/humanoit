@@ -92,6 +92,36 @@ test('omission consumes the entire preview subtree and explicit strands use the 
   assert.equal(strands.material.side,T.DoubleSide)
 })
 
+test('imported grooms are omitted, kept as strands or refused',()=>{
+  const slots=['hair','brows','lashes']
+  const meshes=Object.fromEntries(slots.map(slot=>[slot,new T.Mesh()]))
+  const figure={grooms:{view:slot=>({mesh:meshes[slot]})}}
+  const head=new T.Bone()
+  head.name='head'
+  const results=(options,look={})=>{
+    const collect=gameHair(options,figure,look,null,new T.Skeleton([head]),new T.Matrix4(),
+      ()=>assert.fail('no mesh is made for an imported groom'))
+    return slot=>collect(meshes[slot])
+  }
+  const omitted=results({hair:'none',cards:'omit'})
+  for(const slot of slots)assert.equal(omitted(slot),true,slot)
+  for(const options of [{hair:'strands'},{cards:'omit'},{}]){
+    const collect=results(options)
+    assert.equal(collect('hair'),false)
+    if(!options.cards)for(const slot of ['brows','lashes'])assert.equal(collect(slot),false,slot)
+  }
+  assert.throws(()=>results({hair:'shell'})('hair'),/Imported hair can only be exported as strands/)
+  for(const slot of ['brows','lashes']){
+    const message=/Imported brows and lashes can only be exported as strands/
+    assert.throws(()=>results({cards:'solid'})(slot),message)
+    assert.throws(()=>results({cards:'solid'},{faceFidelity:true,fiberOutput:'strands'})(slot),message)
+    assert.throws(()=>results({cards:'solid'},{fiberOutput:'none'})(slot),message)
+    assert.equal(results({cards:'solid'},{faceFidelity:true,fiberOutput:'none'})(slot),false,slot)
+  }
+  // The output setting does not concern scalp hair.
+  assert.throws(()=>results({hair:'shell'},{faceFidelity:true,fiberOutput:'none'})('hair'))
+})
+
 test('classic surfaces gain thickness and transparent hairlines are skipped',()=>{
   const group=new T.Group(),plane=new T.Mesh(new T.PlaneGeometry(.02,.02))
   group.add(plane)

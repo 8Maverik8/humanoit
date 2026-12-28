@@ -199,7 +199,7 @@ vec3 strandVisibility(vec3 p,vec3 normal){
 // The studio's first two directional lights are the key and fill. Leave the
 // skin and cloth BRDFs intact. Soft contact also limits broad rim and sky light.
 const directional='getDirectionalLightInfo( directionalLight, directLight );'
-const lights=T.ShaderChunk.lights_fragment_begin.replace(directional,`${directional}
+const screened=`${directional}
   #if UNROLLED_LOOP_INDEX == 0
     directLight.color*=vStrandLight.x;
   #elif UNROLLED_LOOP_INDEX == 1
@@ -211,16 +211,81 @@ const lights=T.ShaderChunk.lights_fragment_begin.replace(directional,`${directio
   #else
     directLight.color*=vStrandLight.z;
   #endif
-`)
+`
+const lights=T.ShaderChunk.lights_fragment_begin.replace(directional,screened)
 
-function shadowShader(shader,uniforms,inactive){
-  if(inactive==='strand-shadow-layers')shader.fragmentShader=shader.fragmentShader.replace('uniform float customBlend;','const float customBlend=0.;')
-  if(inactive==='strand-shadow-makeup')shader.fragmentShader=shader.fragmentShader.replace('uniform bool makeupOn;','const bool makeupOn=false;')
-  Object.assign(shader.uniforms,uniforms)
-  shader.vertexShader=vertex+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+// A view with nearLamps also screens two spot and two point lamps, at its
+// own shadow density. The grown hairstyle keeps the program above.
+const nearVarying=`
+#if NUM_SPOT_LIGHTS > 0 || NUM_POINT_LIGHTS > 0
+  varying vec4 vStrandNear;
+#endif
+`
+const nearUniforms=`uniform float strandDepth;
+#if NUM_SPOT_LIGHTS > 0
+  struct SpotLight { vec3 position; vec3 direction; vec3 color; float distance; float decay; float coneCos; float penumbraCos; };
+  uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];
+#endif
+#if NUM_POINT_LIGHTS > 0
+  struct PointLight { vec3 position; vec3 color; float distance; float decay; };
+  uniform PointLight pointLights[ NUM_POINT_LIGHTS ];
+#endif
+`
+// Varying component, Three's light type and its index.
+const lamps=[['x','SPOT','spotLights',0],['y','SPOT','spotLights',1],
+  ['z','POINT','pointLights',0],['w','POINT','pointLights',1]]
+const eachLamp=visible=>lamps.map(([part,type,array,i])=>`
+    #if NUM_${type}_LIGHTS > ${i}
+      vStrandNear.${part}=${visible(`${array}[${i}].position-p`,type==='SPOT'&&i===0)};
+    #endif`).join('')
+const studioLamps=eachLamp(to=>`strandLamp(q,n,stepUV,stepSize,normalize(${to}),access,0.)`)
+// Without the studio rays, the first spot counts as the key and the rest as fill.
+const plainLamps=eachLamp((to,key)=>`(${key?'.13+.87':'.24+.76'}*strandBeam(q,normalize(mat3(viewToStrand)*(${to}))*stepUV,stepSize))*mix(1.,access,${key?'.22':'.38'})`)
+
+function before(text,anchor,insert){
+  if(!text.includes(anchor))throw new Error('Strand shadow anchor missing: '+anchor)
+  return text.replace(anchor,()=>insert+anchor)
+}
+let nearVertex=vertex.replaceAll('2.*textureLod(','2.*strandDepth*textureLod(')
+nearVertex=before(nearVertex,'float strandMass(vec3 q){',nearVarying+nearUniforms)
+nearVertex=before(nearVertex,'vec3 cell=1./',`#if NUM_SPOT_LIGHTS > 0 || NUM_POINT_LIGHTS > 0
+    vStrandNear=vec4(1.);
+  #endif
+  `)
+nearVertex=before(nearVertex,'return vec3(direct,access);',studioLamps+'\n    ')
+nearVertex=before(nearVertex,'return vec3(direct*mix(',plainLamps+'\n    ')
+
+// The first two lamps of a type use their own component, any other the sky's.
+const lampCall=(call,first,second)=>[call,`${call}
+  #if UNROLLED_LOOP_INDEX == 0
+    directLight.color*=vStrandNear.${first};
+  #elif UNROLLED_LOOP_INDEX == 1
+    directLight.color*=vStrandNear.${second};
+  #else
+    directLight.color*=vStrandLight.z;
+  #endif
+`]
+// Another receiver may already have expanded the chunk, so patch its calls.
+function nearLighting(fragment){
+  let text=fragment.replace('#include <lights_fragment_begin>',T.ShaderChunk.lights_fragment_begin)
+    .replace(directional,screened)
+  for(const [call,patched] of [
+    lampCall('getSpotLightInfo( spotLight, geometryPosition, directLight );','x','y'),
+    lampCall('getPointLightInfo( pointLight, geometryPosition, directLight );','z','w')
+  ])text=text.replace(call,patched)
+  return text
+}
+
+function shadowShader(shader,uniforms,key,strandDepth){
+  const near=key.startsWith('strand-shadow-near')
+  if(key.endsWith('-layers'))shader.fragmentShader=shader.fragmentShader.replace('uniform float customBlend;','const float customBlend=0.;')
+  if(key.endsWith('-makeup'))shader.fragmentShader=shader.fragmentShader.replace('uniform bool makeupOn;','const bool makeupOn=false;')
+  Object.assign(shader.uniforms,uniforms,near&&{strandDepth})
+  shader.vertexShader=(near?nearVertex:vertex)+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
     vStrandLight=strandVisibility(mvPosition.xyz,transformedNormal);`)
-  shader.fragmentShader=visibility+shader.fragmentShader
-    .replace('#include <lights_fragment_begin>',lights)
+  const fragment=near?nearVarying+nearLighting(shader.fragmentShader):
+    shader.fragmentShader.replace('#include <lights_fragment_begin>',lights)
+  shader.fragmentShader=visibility+fragment
     .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
       reflectedLight.indirectDiffuse*=vStrandLight.z;
       reflectedLight.indirectSpecular*=vStrandLight.z;`)
@@ -235,23 +300,26 @@ export function createStrandShadows(group,studio,surface){
     strandGrid:{value:new T.Vector4()},
     strandDensity:{value:null}
   }
-  const variants=materialVariants((shader,key)=>shadowShader(shader,uniforms,key))
-  let moving,lastFit,lastVersion,lastOffsets,offsetVersion,lastSlots,textureLimit
+  const strandDepth={value:1}
+  const variants=materialVariants((shader,key)=>shadowShader(shader,uniforms,key,strandDepth))
+  let moving,lastFit,lastVersion,lastOffsets,offsetVersion,lastSlots,lastExact,textureLimit,nearLamps
   function density(view){
-    const {mesh,motion}=view,u=mesh.material.uniforms
-    const mode=u.offsetMode.value
+    const {mesh,motion,exact}=view,u=mesh.material.uniforms
+    // Exact strands have no motion offsets. A new shape of theirs arrives as
+    // a new volume, which the comparison below catches.
+    const mode=exact?0:u.offsetMode.value
     const offsets=mode===1||mode===2?u.offsets.value:null
     const slots=mode===2?u.slotMap.value:null
     if(lastFit===u.extinction.value&&motion.version===lastVersion&&offsets===lastOffsets&&
-       offsets?.version===offsetVersion&&slots===lastSlots)return
+       offsets?.version===offsetVersion&&slots===lastSlots&&exact===lastExact)return
     if(lastFit!==u.extinction.value){
       moving?.texture.dispose()
       moving=null
     }
     lastFit=u.extinction.value;lastVersion=motion.version
-    lastOffsets=offsets;offsetVersion=offsets?.version;lastSlots=slots
+    lastOffsets=offsets;offsetVersion=offsets?.version;lastSlots=slots;lastExact=exact
     const delta=motion.image.data
-    if(delta.some(v=>Math.abs(v)>.002)||hasContacts(view.fibers.ids.length*N,offsets?.image.data,slots?.image.data)){
+    if(!exact&&(delta.some(v=>Math.abs(v)>.002)||hasContacts(view.fibers.ids.length*N,offsets?.image.data,slots?.image.data))){
       moving??=movingGrid(view)
       moving.update(delta,offsets?.image.data,slots?.image.data)
       uniforms.strandDensity.value=moving.texture
@@ -271,7 +339,7 @@ export function createStrandShadows(group,studio,surface){
       else if(!surface.uniforms.makeupOn.value)inactive='-makeup'
       else return null
     }
-    return 'strand-shadow'+inactive
+    return 'strand-shadow'+(nearLamps?'-near':'')+inactive
   }
   function bind(mesh){
     if(mesh.isMesh&&mesh.receiveShadow)variants.bind(mesh,receiver)
@@ -293,6 +361,9 @@ export function createStrandShadows(group,studio,surface){
     textureLimit=renderer.capabilities.maxTextures
     uniforms.viewToStrand.value.copy(mesh.matrixWorld).invert().multiply(camera.matrixWorld)
     density(view)
+    nearLamps=!!view.nearLamps
+    // Read every frame: the slot's setting changes without a new volume.
+    if(nearLamps)strandDepth.value=u.shadowDepth.value
     group.traverseVisible(bind)
     variants.sweep()
   }

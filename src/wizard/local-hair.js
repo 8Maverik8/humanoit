@@ -10,8 +10,8 @@ import {cutBounds} from '../hair-studio/trim.js'
 import {companionEnabled} from '../platform/companion.js'
 import {reference} from './generation.js'
 
-const connection='Open Hair → Hairstyle → Generate and connect the local hair service.'
-const setup='SAFE-Hair is unavailable. Review setup and terms in Hair → Hairstyle → Generate.'
+const connection='Open Hair → Hairstyle → Create new and connect the local hair service.'
+const setup='SAFE-Hair is unavailable. Review setup and terms in Hair → Hairstyle → Create new.'
 
 // Only the installed local solver can receive this portrait. Avoid copying
 // provider errors, task IDs or paths into the shared wizard conversation.
@@ -20,7 +20,7 @@ async function request(route,body,signal){
   catch(error){
     signal.throwIfAborted()
     if(error.message.startsWith('A SAFE-Hair solve is already running'))throw Error('Wait for the other local SAFE-Hair job to finish.')
-    throw Error(route==='status'?connection:'Local SAFE-Hair failed. Check Hair → Generate and use a clear, front-facing portrait with the hair fully visible.')
+    throw Error(route==='status'?connection:'Local SAFE-Hair failed. Check Hair → Hairstyle → Create new and use a clear, front-facing portrait with the hair fully visible.')
   }
 }
 
@@ -76,7 +76,7 @@ export async function fitHair({ctx,state,imageUrl,signal,onProgress}){
   await onProgress?.('Fitting the portrait locally · SAFE-Hair · internal noncommercial research only')
   check()
   const {task}=await request('safe-start',{image},signal)
-  if(typeof task!=='string'||!task)throw Error('Missing local SAFE-Hair task. Check Hair → Generate.')
+  if(typeof task!=='string'||!task)throw Error('Missing local SAFE-Hair task. Check Hair → Hairstyle → Create new.')
   const query={task}
   if(status.safeHairSetup?.pigment===1)query.pigment=1
   let result,last
@@ -84,7 +84,7 @@ export async function fitHair({ctx,state,imageUrl,signal,onProgress}){
     signal.throwIfAborted()
     result=await request('safe-poll',query,signal)
     if(result?.buffer instanceof ArrayBuffer)break
-    if(typeof result?.stage!=='string')throw Error('Invalid local hair job. Check Hair → Generate.')
+    if(typeof result?.stage!=='string')throw Error('Invalid local hair job. Check Hair → Hairstyle → Create new.')
     const iteration=result.stage==='fit'&&Number.isInteger(result.iteration)?result.iteration:null
     if(iteration!==null&&iteration!==last)await onProgress?.('SAFE-Hair · fitting strands · '+iteration+' / 500')
     last=iteration
@@ -94,7 +94,7 @@ export async function fitHair({ctx,state,imageUrl,signal,onProgress}){
   check()
   let style
   try{style=portrait(result,studio.scalpRadius)}
-  catch{throw Error('Cannot fit the local strands. Check the portrait and active head in Hair → Generate.')}
+  catch{throw Error('Cannot fit the local strands. Check the portrait and active head in Hair → Hairstyle → Create new.')}
   const name='Wizard portrait'
   const item=await saveAsset(style.bytes,name).catch(()=>{throw Error('Cannot store hair. Check browser storage space.')})
   // Take the latest snapshot after the solve, preserving parallel edits

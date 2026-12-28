@@ -21,6 +21,7 @@ import {crops} from '../studio/view.js'
 import {bodyParams,bodyBlend,customBody,surveyPanel} from './body-panel.js'
 import {partsPanel,posePanel,stylePanel} from './parts.js'
 import {headPanel} from './face-panel.js'
+import {hairCovered} from '../hair-studio/groom/project.js'
 export function pages(ctx){
   const epic=ctx.s.engine==='epic'
   return {
@@ -36,6 +37,13 @@ export function pages(ctx){
   }
 }
 export {thumbnail}
+// The cleanup is forgotten before it runs, and one which fails is reported, so
+// that neither this switch nor the next is blocked.
+export function releaseHairPanel(ctx){
+  const release=ctx.clearHairPanel
+  ctx.clearHairPanel=null
+  try{release?.()}catch(e){ctx.error(e)}
+}
 export const libraryOverlay=()=>matchMedia('(max-width:760px) and (orientation:landscape)').matches
 export function shell(ctx){
   const {root,nav,header,stage,editor,presets,presetPane,gallery,inspector,shade,layout}=editorFrame(ctx)
@@ -129,7 +137,7 @@ export function shell(ctx){
     finder.close()
     ctx.clothing?.sync()
     viewport.querySelector('.sequence-transport')?.remove()
-    ctx.clearHairPanel?.();ctx.clearHairPanel=null
+    releaseHairPanel(ctx)
     const offset=keep?$('.fields',editor)?.scrollTop||0:0
     if(ctx.skinInspector){
       ctx.skinInspector.clearView()
@@ -264,10 +272,12 @@ export function shell(ctx){
     ctx.eyes.quick.hidden=ctx.s.engine!=='epic'
     const {look}=ctx.s
     hair.hidden=ctx.s.engine!=='epic'||!!ctx.hairPreview
-    const covered=look.clothing!==false&&look.head&&look.head!=='none'
-    hairBox.disabled=look.hair==='none'||!!covered
+    // A beanie compresses a native hairstyle but hides imported strands.
+    const covered=hairCovered(look,ctx.s.attachments?.groomHair?ctx.s.wardrobe?.items:[])
+    const noHair=look.hair==='none'&&!ctx.s.attachments?.groomHair
+    hairBox.disabled=noHair||covered
     hairBox.checked=!hairBox.disabled&&look.showHair!==false
-    hair.title=look.hair==='none'?'Choose a hairstyle in Hair first':covered?'Headwear covers the hair':'Show or hide the selected hairstyle'
+    hair.title=noHair?'Choose a hairstyle in Hair first':covered?'Headwear covers the hair':'Show or hide the selected hairstyle'
     clothBox.disabled=!hasClothing(ctx.s)
     clothBox.checked=!clothBox.disabled&&look.clothing!==false
     cloth.title=clothBox.disabled?'Add or show a garment in Clothing first':'Show or hide the current outfit'

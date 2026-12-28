@@ -1,8 +1,13 @@
 import {globalScale} from '../character/global-scale.js'
 import {portableDentition} from './enamel-export.js'
 import {portableEye} from '../portrait/cornea.js'
+import {creatorEyesOn} from '../portrait/creator-eyes.js'
+import {lookEyeMaps} from '../portrait/eye-atlas.js'
+import {eyeSlots,mouthSlots} from './overrides.js'
 import {performanceSettings} from '../head/performance.js'
 import {bindLashCards,facialHairExport,portableLashCards,writeFiberMorphs} from './fiber-export.js'
+import {portableGrooms} from '../hair-studio/groom/export.js'
+import {groomSlots} from '../hair-studio/groom/project.js'
 import {expressionAtlas} from './expression-atlas.js'
 import {expressionMetadata,faceCapabilities} from './face-capabilities.js'
 import {imageCard,removeTextures} from './plain-materials.js'
@@ -117,6 +122,13 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
     owners.push(mesh.userData.ultrahumanGarment)
     return mesh
   }
+  // Imported strands draw with their own shader, so the traversal only notes
+  // which sets are shown.
+  const sets=new Map(Object.keys(groomSlots).flatMap(slot=>{
+    const view=figure.grooms?.view(slot)
+    return view?[[view.mesh,{slot,view}]]:[]
+  }))
+  const imported=[]
   const collectHair=gameHair?.(figure,look,g,skeleton,local,mesh=>{
     geometries.push(mesh.geometry)
     baked.push(mesh.material)
@@ -126,6 +138,11 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
   function accessory(obj){
     if(collectHair?.(obj))return
     if(!obj.isMesh||obj===figure.mesh||obj.userData.eyePreview)return
+    const set=sets.get(obj)
+    if(set){
+      if(set.slot==='hair'||fibers?.manifest.output!=='none')imported.push(set)
+      return
+    }
     if(obj.userData.faceFibers){
       // Peach fuzz is almost clear. As a solid mesh it would cover the face.
       if(!textures&&obj.userData.faceFibers.layer==='vellus')return
@@ -227,6 +244,16 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
     origin.updateMatrixWorld(true)
     local.copy(origin.matrixWorld).invert()
     origin.traverseVisible(accessory)
+    const grooms=imported.length?portableGrooms(imported,
+      {body:b,geometry:g,skeleton:rigged?skeleton:null,fit:assembly?.fiberFit,matrix:local}):[]
+    for(const mesh of grooms){
+      geometries.push(mesh.geometry)
+      baked.push(mesh.material)
+      if(mesh.material.map)baked.push(mesh.material.map)
+      // The density layer is only an alpha image, so it goes without textures.
+      if(!textures&&imageCard(mesh.material))continue
+      out.add(mesh)
+    }
     if(assembly){
       let bindStocking
       neutralStockings(b,m,items,(item,obj,shell,inactiveMarks)=>{
@@ -245,6 +272,29 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
     return {out,garments,dispose}
   }catch(error){dispose();throw error}
 }
+// Refuses the project's own mouth maps, shown or hidden. The editor's export
+// block stops them earlier. This is the safety net for every other caller.
+function rejectNativeMouth(stage){
+  let native=false
+  stage.figure.portrait?.face.traverse(obj=>{native||=!!obj.userData.nativeMouth})
+  if(native)throw Error('Native teeth can’t be exported yet. Save the editable project, or turn off texture overrides to export the standard teeth without the project’s texture maps.')
+}
+// Until the project's mouth maps load, the editor draws the generated mouth.
+// That one must not go into a file in their place.
+function requireMouthMaps(stage,state){
+  if(stage.look?.textureOverrides!==true||stage.look.mouthMaps?.enabled!==true||
+    !mouthSlots.some(slot=>state?.attachments?.[slot])||stage.model?.head?.layout.proceduralMouth)return
+  let generated=false
+  stage.figure.portrait?.face.traverse(obj=>{generated||=!!obj.geometry?.userData.dental})
+  if(generated)throw Error('The mouth maps of this project are not ready. Retry when the preview shows them, or turn off texture overrides.')
+}
+// The same for the eye maps, in whose place the editor draws procedural eyes.
+function requireEyeMaps(stage,state){
+  const {look}=stage
+  if(look?.textureOverrides!==true||!look.eyeMaps||!creatorEyesOn(look)||
+    !eyeSlots.some(slot=>state?.attachments?.[slot])||!stage.figure.portrait||lookEyeMaps(look))return
+  throw Error('The eye maps of this project are not ready. Retry when the preview shows them, or turn off texture overrides.')
+}
 // Transform the export group once, after binding. The skeleton and every
 // attachment inherit the same scale without changing the live scene.
 function scaleExport(out,state){
@@ -255,6 +305,9 @@ function scaleExport(out,state){
 }
 
 export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarments,textures=true}={}){
+  rejectNativeMouth(stage)
+  requireMouthMaps(stage,state)
+  requireEyeMaps(stage,state)
   await stage.figure.surface.library.ready()
   const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js')
   let assembly,stats
@@ -335,7 +388,10 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
       if(!out.getObjectByName('Left eye')&&!out.getObjectByName('Right eye'))capabilities.eyes='Omitted'
       if(!out.getObjectByName('Teeth'))capabilities.mouth='Omitted'
       if(out.userData.faceHair.layers.some(l=>l.representation==='solid'))capabilities.hair='Solid brows or lashes with facial blendshapes'
-      if(!out.userData.faceHair.layers.length)capabilities.hair='Omitted'
+      // Imported strands are not facial layers, but they are hair in the file.
+      if(out.children.some(o=>o.userData.faceHair?.imported)){
+        if(capabilities.hair==='Omitted')capabilities.hair='Skinned ribbons'
+      }else if(!out.userData.faceHair.layers.length)capabilities.hair='Omitted'
       capabilities.clips=animations.length
       capabilities.shapes=rig?.shapes?.length??0
       out.userData.faceFidelity=capabilities
@@ -364,6 +420,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
   }finally{dispose()}
 }
 export async function obj(stage,title,state){
+  rejectNativeMouth(stage)
   const {OBJExporter}=await import('three/addons/exporters/OBJExporter.js')
   const {out,dispose}=prepare(stage,title,null,false)
   try{

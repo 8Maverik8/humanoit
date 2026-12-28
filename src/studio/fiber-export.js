@@ -171,7 +171,8 @@ function triangleFrame(){
 // A facial expression translates the follicle by its barycentric delta.
 // Rotate the rest path about the follicle with the local triangle so the
 // projecting tips move too. A collapsed edge can still carry translation.
-function expressionDeltas(mesh,{bindings,stride,base}){
+// still is the squared shift below which a vertex keeps its place.
+function expressionDeltas(mesh,{bindings,stride,base,turn=true,still=1e-16}){
   const position=mesh.geometry.attributes.position
   const data=new Float32Array(position.count*3)
   const a=new Vector3(),b=a.clone(),c=a.clone(),da=a.clone(),db=a.clone(),dc=a.clone()
@@ -186,12 +187,12 @@ function expressionDeltas(mesh,{bindings,stride,base}){
       a.fromBufferAttribute(base,j);b.fromBufferAttribute(base,k);c.fromBufferAttribute(base,l)
       root.copy(a).multiplyScalar(s).addScaledVector(b,t).addScaledVector(c,u)
       move.copy(da).multiplyScalar(s).addScaledVector(db,t).addScaledVector(dc,u)
-      if(frame(a,b,c,rest)&&frame(a.add(da),b.add(db),c.add(dc),q))q.multiply(rest.invert())
+      if(turn&&frame(a,b,c,rest)&&frame(a.add(da),b.add(db),c.add(dc),q))q.multiply(rest.invert())
       else q.identity()
       for(let v=i*stride;v<(i+1)*stride;v++){
         point.fromBufferAttribute(position,v).sub(root)
         local.copy(point).applyQuaternion(q).sub(point).add(move)
-        if(local.lengthSq()>1e-16)local.toArray(data,3*v)
+        if(local.lengthSq()>still)local.toArray(data,3*v)
       }
     }
     return data
@@ -252,6 +253,20 @@ export function writeFiberMorphs(writer,mesh,definition){
   for(const primitive of definition.primitives)primitive.targets=targets
 }
 
+// Bind strand geometry to the exported skin: its joints, and the expressions
+// which writeFiberMorphs adds. motion adjusts how strands follow those.
+export function attachFibers(mesh,{skin,skeleton,bindings,stride,fit,motion}){
+  const maxInfluences=bindRoots(mesh.geometry,skin.attributes,bindings,stride)
+  fit?.add(mesh.geometry,skin.attributes,bindings,stride)
+  mesh.bind(skeleton,new Matrix4())
+  const targets=skin.morphAttributes.position
+  if(!targets?.length)return {maxInfluences}
+  mesh.morphTargetDictionary=Object.fromEntries(targets.map((a,i)=>[a.name,i]))
+  mesh.morphTargetInfluences=targets.map(()=>0)
+  shapes.set(mesh,{bindings,stride,base:skin.attributes.position,targets,...motion})
+  return {maxInfluences,expressions:targets.length}
+}
+
 export function facialHairExport(look,body,skin,skeleton,bind,fit){
   const mode=fiberOutput(look)
   if(!mode)return
@@ -275,7 +290,7 @@ export function facialHairExport(look,body,skin,skeleton,bind,fit){
     if(subset&&ribbons<count)info.curveIndices=subset
     info.ringSize=subset&&layer==='brows'?4:2
     const stride=info.stride=info.ringSize*(segments+1)
-    const mesh=physicalHair(obj,subset,matrix,skeleton),geometry=mesh.geometry
+    const mesh=physicalHair(obj,subset,matrix,skeleton)
     mesh.userData.faceHair=info
     if(skeleton){
       resolve??=fiberBindings(body)
@@ -283,16 +298,9 @@ export function facialHairExport(look,body,skin,skeleton,bind,fit){
       // A bake includes only lashes as geometry and has no curve sidecar.
       if(mode==='bake')info.bindings=bindings.map(({indices,weights})=>({indices,weights}))
       info.missingUV=bindings.filter(x=>!x.uv).length
-      info.maxInfluences=bindRoots(geometry,skin.attributes,bindings,stride)
-      fit?.add(geometry,skin.attributes,bindings,stride)
-      mesh.bind(skeleton,new Matrix4())
-      const targets=skin.morphAttributes.position
-      if(targets?.length){
-        mesh.morphTargetDictionary=Object.fromEntries(targets.map((a,i)=>[a.name,i]))
-        mesh.morphTargetInfluences=targets.map(()=>0)
-        shapes.set(mesh,{bindings,stride,base:skin.attributes.position,targets})
-        info.expressions=targets.length
-      }
+      const {maxInfluences,expressions}=attachFibers(mesh,{skin,skeleton,bindings,stride,fit})
+      info.maxInfluences=maxInfluences
+      if(expressions)info.expressions=expressions
     }
     return mesh
   }

@@ -1,5 +1,7 @@
 import {setFaceIdentity} from './face-recipe.js'
 import {settings as groomSettings} from '../hair-studio/curves.js'
+import {groomSlots,groomSkin} from '../hair-studio/groom/project.js'
+import {captureSkin,encodeSkin,decodeSkin} from '../hair-studio/groom/skin.js'
 import {bodyPreset,donorsFor} from './studio-presets.js'
 import {applyRecommendedFill,copyPreviewStyle} from './preview-styles.js'
 import {dnaKind,readIdentity,fingerprint} from '../epic/identity-files.js'
@@ -144,8 +146,10 @@ export function bindRuntime(ctx){
     if(s.engine!=='epic'||!s.layers?.length)return null
     if(e.library.blendUnavailable)throw Error(e.library.blendUnavailable)
     if(s.layers.length>40)throw Error('Too many body blend layers')
+    // The neck fit is applied on top of the blend. Keep it out of the source.
+    const plain=s.head?.neckFit?{...s,head:{...s.head,neckFit:undefined}}:s
     const source=ctx.file&&(!s.attachments.body||ctx.file.creatorState)?ctx.file:
-      !ctx.file&&!s.prior?await baseFile(s.preset,e,s.sourceRaw):e.library.fromFrame(calculate(adapt(e.root,ctx.file),{...s,solved:null,targets:{},blend:{amount:0}},{detail:{},clean:false,digits:null}),{id:s.preset,name:s.name,head:s.head})
+      !ctx.file&&!s.prior?await baseFile(s.preset,e,s.sourceRaw):e.library.fromFrame(calculate(adapt(e.root,ctx.file),{...plain,solved:null,targets:{},blend:{amount:0}},{detail:{},clean:false,digits:null}),{id:s.preset,name:s.name,head:plain.head})
     const masks=[...e.library.groups,...e.library.regions]
     const layers=[]
     for(const item of s.layers){
@@ -269,10 +273,50 @@ export function bindRuntime(ctx){
     if(!ctx.activeFile)return ctx.body.native.ranges(ctx.s.ranges)
     return ctx.body.native.ranges({...ctx.s.ranges,scale:ctx.activeFile.scale||1,height:(ctx.model.creatorValues||ctx.model.values)[0],target:ctx.s.targets[0]})
   }
+  // One reference skin serves all imported grooms of a project. Returns the
+  // change for the figure, if any, and keeps the project's record in step.
+  async function groomReference(grooms){
+    const s=ctx.s,files=s.attachments,slots=Object.values(groomSlots)
+    let meta=files[groomSkin]
+    if(!slots.some(slot=>files[slot])){
+      if(meta){
+        const {[groomSkin]:removed,...rest}=files
+        s.attachments=rest
+      }
+      return grooms.skinId===undefined?null:[undefined,null]
+    }
+    if(!meta){
+      // Reuse the skin which one of these files was last bound to.
+      meta=ctx.undo?.findLast(({s:{attachments:held}})=>
+        held[groomSkin]&&slots.some(slot=>files[slot]&&held[slot]?.id===files[slot].id))?.s.attachments[groomSkin]
+      let captured
+      if(!meta){
+        captured=captureSkin(ctx)
+        meta=await saveAsset(encodeSkin(captured),'skin.hgsk')
+      }
+      s.attachments={...files,[groomSkin]:meta}
+      if(captured)return [meta.id,captured]
+    }
+    return meta.id===grooms.skinId?null:[meta.id,decodeSkin(await getAsset(meta.id))]
+  }
   ctx.restoreAssets=async()=>{
+    // Read every changed strand file and the skin before touching the figure.
+    const grooms=ctx.stage.figure.grooms
+    let changed,skin
+    if(grooms){
+      changed=await Promise.all(Object.entries(groomSlots)
+        .map(([slot,name])=>[slot,ctx.s.attachments[name]])
+        .filter(([slot,file])=>grooms.id(slot)!==file?.id)
+        .map(async([slot,file])=>[slot,file?.id,file?await getAsset(file.id):null]))
+      skin=await groomReference(grooms)
+    }
     await ctx.stage.figure.surface.overrides.restore(ctx.s.attachments,getAsset,ctx.stage.renderer.capabilities.maxTextureSize)
     const hair=ctx.stage.figure.studio,item=ctx.s.attachments.groom
     if(hair&&hair.assetId!==item?.id)hair.attach(item?.id,item?await getAsset(item.id):null)
+    if(grooms){
+      for(const [slot,id,bytes] of changed)grooms.attach(slot,id,bytes,ctx.s.look?.grooms?.[slot])
+      if(skin)grooms.setSkin(...skin)
+    }
     const wardrobe=ctx.stage.figure.wardrobe
     if(!wardrobe)return
     const active=ctx.stage.imports??={}

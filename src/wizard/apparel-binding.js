@@ -4,6 +4,7 @@ import {packWardrobe} from '../clothing/wardrobe.js'
 import {hasClothing} from '../clothing/visibility.js'
 import {CommandError} from '../automation/errors.js'
 import {isPiece,isApparel,apparelNextStep} from './apparel.js'
+import {groomSlots} from '../hair-studio/groom/project.js'
 
 // Keep fingerprints in the editor. Property insertion order can change on
 // reopening a project. Array order (panels, layer stack, etc.) is meaningful.
@@ -19,10 +20,13 @@ function surface(s,look){
   const files=['body','face','groom','outer','bottom','head'].map(k=>s.attachments?.[k]?.id)
   const lights=Object.fromEntries(Object.entries(look).filter(([k])=>
     /^(light|key|fill|rim|edge|point|ambient|backdrop|floor|polishStrip|pipeline|realisticShading|renderStyle|exposure)/.test(k)))
+  const grooms=Object.values(groomSlots).map(k=>s.attachments?.[k]?.id)
   return [s.engine,s.preset,s.targets,s.blend,s.custom,s.bodyDelta,s.clean,s.detail,s.layers,files,
     s.digits,s.dynamics,s.correctives,s.pose,s.amount,s.angles,s.translations,s.poseOffsets,s.poseGround,s.keepRootHeight,
     s.footContact,s.fittedArms,s.head,look.hair,look.groom,look.hairColor,look.clothing,look.shade,lights,
-    look.sideArmPose,look.skirt,look.stockings,look.outer,look.bottom,look.head,look.top,look.shorts]
+    look.sideArmPose,look.skirt,look.stockings,look.outer,look.bottom,look.head,look.top,look.shorts,
+    // Added only with imported strands, so earlier fingerprints still match.
+    ...(grooms.some(Boolean)?[[grooms,look.grooms]]:[])]
 }
 
 // A rigid attachment uses joint-local coordinates. A project garment uses
