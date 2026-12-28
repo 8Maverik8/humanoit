@@ -30,13 +30,14 @@ const path=z.strictObject({
 const design=z.strictObject({
   id:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),name:label,
   side:z.enum(['left','right','both']),digit:z.enum([...fingers,...toes]).optional(),
-  fit:z.strictObject({height:number(0,100),scale:number(40,150),thickness:number(.5,4),
+  fit:z.strictObject({height:number(-25,100),scale:number(40,150),thickness:number(.5,4),
     clearance:number(0,5),roundness:number(0,100),turn:number(-180,180).default(0),
     inclination:number(-15,15).optional(),bandShadow:number(0,100).optional()}),
   finish:z.strictObject({color:z.string().regex(/^#[\da-f]{6}$/i),metalness:number(0,1),roughness:number(0,1)}),
   fitSpan:number(.1,1).optional(),gauge:number(1,80).default(6),bands:z.array(band).max(8).default([]),paths:z.array(path).max(48).default([])
-}).superRefine(({bands,paths},ctx)=>{
+}).superRefine(({bands,paths,fit,digit},ctx)=>{
   const fail=message=>ctx.addIssue({code:'custom',message})
+  if(fit.height<0&&!fingers.includes(digit))return fail('Negative band height is available only for fingers.')
   if(!bands.length&&!paths.length)return fail('Add at least one band or path.')
   let rows=bands.length*128
   for(const {width,y} of bands)if(Math.abs(y)+width/2>76)return fail('Band extends beyond the pattern.')

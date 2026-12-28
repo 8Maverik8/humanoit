@@ -56,14 +56,15 @@ const maxTextures=24e6
 export const maxBandHeight=type=>type==='stocking'?140:100
 export const maxIndentation=(type,region)=>
   (type==='skirt'&&region==='whole')||(type==='suntunic'&&region==='belt')?25:15
-function numeric(group,key,raw,fallback,type,region){
+function numeric(group,key,raw,fallback,type,region,digit){
   if(typeof fallback==='boolean')return typeof raw==='boolean'?raw:fallback
   if(!Number.isFinite(raw))return fallback
   if(group==='fit'&&key==='scale'&&templates[type]?.surface==='jewelry')return Math.min(150,Math.max(40,raw))
   const [min,max]=ranges[group][key]
   const limit=group==='fit'&&key==='height'?maxBandHeight(type):
     group==='contact'&&key==='depth'?maxIndentation(type,region):max
-  return Math.min(limit,Math.max(min,raw))
+  const floor=group==='fit'&&key==='height'&&templates[type]?.surface==='jewelry'&&fingers.includes(digit)?-25:min
+  return Math.min(limit,Math.max(floor,raw))
 }
 function region(name,fabric,{color,opacity,fit={},contact={},damage={}}={}){
   const f=fabrics[fabric]
@@ -202,7 +203,7 @@ function panelRegion(whole,name){
   return {...region(name,whole.fabric),material:{...whole.material},physical:{...whole.physical},
     ...(whole.zfab?{zfab:structuredClone(whole.zfab)}:{})}
 }
-function normalizeRegion(base,source,maps,type,region){
+function normalizeRegion(base,source,maps,type,region,digit){
   if(!isRecord(source))return base
   if(source.zfab!=null)base.zfab=normalizeZfab(source.zfab)
   else delete base.zfab
@@ -214,7 +215,7 @@ function normalizeRegion(base,source,maps,type,region){
   }
   for(const group of Object.keys(ranges)){
     for(const [key,value] of Object.entries(base[group])){
-      base[group][key]=numeric(group,key,read(source[group],key),value,type,region)
+      base[group][key]=numeric(group,key,read(source[group],key),value,type,region,digit)
     }
   }
   if(isRecord(source.material)){
@@ -282,7 +283,7 @@ function buildGarment(type,options,maps){
     // Older flounces shared the dye and opacity of the flared panels.
     // Retain any edits to that fabric when opening a previous cut.
     const source=read(options.regions,key)??(type==='suntunic'&&key==='cascade'?read(options.regions,'gore'):null)
-    normalizeRegion(base,source,maps,type,key)
+    normalizeRegion(base,source,maps,type,key,item.digit)
     if(!damageRegions(item).includes(key))base.damage.enabled=false
   }
   if(!accessory&&!template.side&&!template.stretchFit&&options.drape!=null)item.drape=normalizeDrape(options.drape)
@@ -433,7 +434,7 @@ export function editRegion(item,key,group,property,value){
       if(property==='shader')target.material=newFinish(settings,value)
       else settings[property]=normalizeMaterial({knitVersion:settings.knitVersion,[property]:value},
         {shader:settings.shader,[property]:settings[property]})[property]
-    }else settings[property]=numeric(group,property,value,settings[property],item.type,key)
+    }else settings[property]=numeric(group,property,value,settings[property],item.type,key,item.digit)
   }
   return item.regions[key]
 }

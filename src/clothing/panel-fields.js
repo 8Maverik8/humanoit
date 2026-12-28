@@ -11,7 +11,7 @@ import {materialControls,shaderOptions,stockingFoldSlot} from './shader-settings
 import {damageHold,damageRegions,surfaceFamily,templates} from './definitions.js'
 import {canUpgradeSheerKnit,upgradeSheerKnit} from './stocking-material.js'
 import {isBandStack} from '../content/accessories.js'
-import {toes} from '../extremities/controls.js'
+import {fingers,toes} from '../extremities/controls.js'
 
 const find=(state,id)=>state?.wardrobe?.items.find(item=>item.id===id)
 const field=(key,label,min,max,step=1,unit='%',initial=0)=>({key,label,min,max,step,unit,default:initial})
@@ -148,7 +148,7 @@ export function garmentFields(ctx,item,key,active){
       {key:'color',type:'color',label:'Tint'},field('roughness','Roughness',0,1,.01,''),
       field('metalness','Metalness',0,1,.01,'')
     ]))]
-    const fit=[field('height',item.digit?'Along digit':'Ankle height',0,100),
+    const fit=[field('height',item.digit?'Along digit':'Ankle height',fingers.includes(item.digit)?-25:0,100,.1),
       field('scale',item.digit?'Band width':'Cuff height',40,150),
       field('thickness','Metal thickness',.5,4,.05,'mm'),
       field('roundness','Roundness',0,100),
