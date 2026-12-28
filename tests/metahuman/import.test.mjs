@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
 import {prepareMetaHumanProject,importMetaHuman} from '../../src/app/metahuman-import.js'
+import {showImportedCharacter} from '../../src/app/imported-character.js'
+import {groomStyles,groomFileName,wornStyle} from '../../src/app/metahuman-wardrobe.js'
 import {createReader} from '../../src/metahuman/worker.js'
 import {buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {checkedReport} from '../../src/metahuman/report.js'
@@ -10,6 +13,17 @@ import {readLook} from '../../src/app/metahuman-look.js'
 import {toneGraph} from '../../src/metahuman/epic-body.js'
 import {companionDecompressor,decoderMessages,decoderHelp} from '../../src/platform/metahuman-decoder.js'
 import {decoderRoute,decompressRoute} from '../../services/decoder-catalog.mjs'
+
+// The clothing step is loaded by the import. The generated tables and the body
+// poser behind it need the private character pack.
+const hooks=registerHooks({load(url,ctx,next){
+  const source=url.endsWith('/epic/tables.js')?'export default {textiles:[]}':
+    url.endsWith('/posing/index.js')?
+      'export const createPoser=()=>()=>{throw Error("No poser")},loadPoseSkin=()=>{},createBindCleanup=()=>{}':null
+  return source===null?next(url,ctx):{format:'module',shortCircuit:true,source}
+}})
+await import('../../src/app/metahuman-outfit.js')
+hooks.deregister()
 
 // The character runtime, the store and the browser are not here. These stand in
 // for them.
@@ -742,4 +756,206 @@ test('the reason of a failed import is shown as text',async()=>{
   assert.equal(await importMetaHuman(ctx,modal,file(good()),{deps}),false)
   assert.equal(find(dialogs[1].main,'img').length,0)
   assert.ok(dialogs[1].main.textContent.includes(markup))
+})
+
+const square=z=>[0,0,z, .1,0,z, .1,.1,z, 0,.1,z]
+// An entry of readCharacterClothing.
+const garment=(name,slot='Outfits')=>({item:path('WI_'+name),slot,used:[],clothing:{name,
+  garment:{meshVertex:Uint32Array.of(0,1,2,3),triangles:Uint32Array.of(0,1,2, 0,2,3),
+    uv:Float32Array.of(0,0, 1,0, 1,1, 0,1),
+    skin:{influences:1,indices:new Uint16Array(4),weights:new Float32Array(4).fill(1)}},
+  skeleton:[{name:'root'}],body:null,head:null,bodyMask:null,maps:{},material:{twoSided:true},
+  report:[{part:'outfit',read:'read',use:'applied',source:path('WI_'+name)}]}})
+// The services of the clothing step.
+const tailor=changes=>({
+  fit:async()=>({positions:Float32Array.from(square(.01)),
+    skin:{joints:['root'],bindJoints:[0,0,0],influences:1,indices:new Uint16Array(4),weights:new Float32Array(4).fill(1)},
+    measured:{unpaired:0},mask:{},category:'none'}),
+  headVertices:async()=>0,save:async()=>({id:'a'.repeat(64)}),read:async()=>new Uint8Array(0),mapFiles:async()=>{},
+  resetPoint:async state=>({state:structuredClone(state)}),...changes})
+// A package which chooses hair and carries clothing.
+function outfitted({grooms=async()=>oneGroom,garments=[garment('Shirt')],clothing,changes}={}){
+  const deps=haired(grooms,changes),build=deps.build
+  deps.build=async(read,options)=>{
+    const built=await build(read,options)
+    read.garments=garments
+    return built
+  }
+  deps.clothing=tailor(clothing)
+  return deps
+}
+// The editor with what the clothing step asks of the open character.
+function dresser(){
+  const made=editor(),{ctx}=made,replace=ctx.replace,drawn=[]
+  ctx.replace=async(state,options)=>replace({...state,engine:'epic'},options)
+  ctx.model.restPositions.set(square(0))
+  ctx.model.skin={}
+  ctx.body={jointNames:['root'],triangles:Uint32Array.of(0,1,2, 0,2,3)}
+  ctx.draw=()=>drawn.push(made.dialogs[0].open)
+  ctx.panel=ctx.repaint=()=>{}
+  return {...made,drawn}
+}
+const worn=ctx=>(ctx.s.wardrobe?.items??[]).map(item=>item.name)
+const rowsOf=(ctx,name)=>ctx.s.metahumanReport.rows.filter(row=>row.source===path('WI_'+name))
+const reasons=(ctx,name)=>rowsOf(ctx,name).map(row=>row.reason)
+const cancelledClothing='The import of clothing was cancelled.'
+const buttonState=dialog=>[skipButton(dialog).textContent,skipButton(dialog).disabled,dialog.x.disabled]
+
+test('the clothing follows the hair, with a button of its own',async()=>{
+  const {ctx,modal,dialogs,drawn}=dresser(),order=[]
+  const check=()=>{
+    assert.equal(ctx.s.attachments.groomHair.epic,true)
+    assert.deepEqual(buttonState(dialogs[0]),['Skip clothing',false,false])
+    assert.match(dialogs[0].main.textContent,/Adding clothing… Preparing the character…/)
+    order.push('clothing')
+  }
+  const fit=tailor().fit
+  const deps=outfitted({grooms:async()=>{order.push('hair');return oneGroom},
+    clothing:{fit:async()=>{check();return fit()},
+      // The garments are on: it is too late to skip them.
+      resetPoint:async state=>{
+        assert.deepEqual(buttonState(dialogs[0]),['Skip clothing',true,true])
+        assert.equal(dialogs[0].dialog.emit('cancel').prevented,true)
+        order.push('worn')
+        return {state}
+      }}})
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.deepEqual(order,['hair','clothing','worn'])
+  assert.deepEqual(worn(ctx),['Shirt'])
+  assert.deepEqual(drawn,[true])
+  assert.deepEqual(dialogs.map(d=>[d.title,d.open]),[['Import MetaHuman',false],['Imported character',true]])
+})
+
+test('Skip hair keeps the window for the clothing, and a double click skips only one step',async()=>{
+  const {ctx,modal,dialogs}=dresser(),fit=tailor().fit
+  const deps=outfitted({grooms:async({signal})=>{
+    skipButton(dialogs[0]).onclick({detail:1})
+    assert.ok(signal.aborted&&dialogs[0].open)
+    assert.equal(skipButton(dialogs[0]).disabled,true)
+    signal.throwIfAborted()
+  },clothing:{fit:async()=>{
+    skipButton(dialogs[0]).onclick({detail:2})
+    return fit()
+  }}})
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.ok(!('groomHair' in ctx.s.attachments))
+  assert.deepEqual(worn(ctx),['Shirt'])
+})
+
+test('Skip clothing leaves the hair and the window',async()=>{
+  const {ctx,modal,dialogs}=dresser(),fit=tailor().fit
+  const deps=outfitted({clothing:{fit:async()=>{
+    skipButton(dialogs[0]).onclick({detail:1})
+    assert.ok(dialogs[0].open)
+    assert.equal(skipButton(dialogs[0]).disabled,true)
+    return fit()
+  }}})
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.equal(ctx.s.attachments.groomHair.epic,true)
+  assert.deepEqual(worn(ctx),[])
+  assert.deepEqual(reasons(ctx,'Shirt'),[cancelledClothing])
+})
+
+for(const how of ['escape','cross'])test('closing by '+how+' during the hair skips the clothing too',async()=>{
+  const {ctx,modal,dialogs}=dresser()
+  const deps=outfitted({grooms:async({signal})=>{
+    if(how==='escape')assert.equal(dialogs[0].dialog.emit('cancel').prevented,false)
+    else dialogs[0].close()
+    signal.throwIfAborted()
+  },clothing:{fit:async()=>assert.fail('fitted')}})
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.ok(!('groomHair' in ctx.s.attachments))
+  assert.deepEqual(worn(ctx),[])
+  assert.deepEqual(reasons(ctx,'Shirt'),[cancelledClothing])
+  // The buttons of a closed window are left as they are.
+  assert.equal(skipButton(dialogs[0]).textContent,'Skip hair')
+})
+
+test('a window closed while the hair is put on skips the clothing',async()=>{
+  const {ctx,modal,dialogs}=dresser(),setUp=ctx.setup
+  ctx.setup=async state=>{
+    dialogs[0].dialog.emit('close')
+    return setUp(state)
+  }
+  const deps=outfitted({clothing:{fit:async()=>assert.fail('fitted')}})
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.equal(ctx.s.attachments.groomHair.epic,true)
+  assert.deepEqual(reasons(ctx,'Shirt'),[cancelledClothing])
+})
+
+for(const garments of [undefined,[]])test('without clothing '+(garments?'in the list':'at all')+
+  ' there is no step, and Skip hair closes the window',async()=>{
+  const {ctx,modal,dialogs}=dresser()
+  let label,open
+  const deps=outfitted({garments,clothing:{headVertices:async()=>assert.fail('clothing')},grooms:async({signal})=>{
+    skipButton(dialogs[0]).onclick({detail:1})
+    open=dialogs[0].open
+    signal.throwIfAborted()
+  }})
+  // The default of outfitted stands in for no value.
+  if(!garments){
+    const build=deps.build
+    deps.build=async(read,options)=>{
+      const built=await build(read,options)
+      delete read.garments
+      return built
+    }
+  }
+  deps.window=async()=>{label=skipButton(dialogs[0]).textContent}
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.equal(open,false)
+  assert.equal(label,'Skip hair')
+  assert.doesNotMatch(dialogs[0].main.textContent,/Adding clothing/)
+  assert.ok(!('wardrobe' in ctx.s))
+})
+
+test('a failed hair step does not take the clothing with it',async()=>{
+  const {ctx,modal}=dresser(),errors=[]
+  ctx.error=e=>errors.push(e.message)
+  const deps=outfitted()
+  deps.hair.resetPoint=async()=>{throw Error('no hair')}
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.deepEqual(errors,['no hair'])
+  assert.deepEqual(worn(ctx),['Shirt'])
+})
+
+test('a failed clothing step leaves the character and the window',async()=>{
+  const {ctx,modal,dialogs}=dresser(),errors=[]
+  ctx.error=e=>errors.push(e.message)
+  const deps=outfitted({clothing:{resetPoint:async()=>{throw Error('no clothing')}}})
+  assert.equal(await importMetaHuman(ctx,modal,file(good()),{decompress,deps}),true)
+  assert.deepEqual(errors,['no clothing'])
+  assert.deepEqual(dialogs.map(d=>[d.title,d.open]),[['Import MetaHuman',false],['Imported character',true]])
+})
+
+test('an item which was not read is named with its reason beside the worn one',async()=>{
+  const {ctx,modal,dialogs}=dresser()
+  // The package selects two items and holds neither; one is then given as read.
+  const bytes=character({states:{body:body5(),face:face(1)},
+    selections:{Outfits:path('WI_Shirt'),Feet:path('WI_Boots')}})
+  const {deps}=setup()
+  const build=deps.build
+  deps.build=async(read,options)=>{
+    const built=await build(read,options)
+    read.garments=read.garments.map(entry=>entry.item===path('WI_Shirt')?garment('Shirt'):entry)
+    return built
+  }
+  deps.clothing=tailor()
+  const none=async()=>undefined
+  ctx.stage={reference:true}
+  deps.window=(ctx,modal)=>showImportedCharacter(ctx,modal,{deps:{readHairLibrary:none,readHairMarks:none,
+    keepStrands:none,drawWornPicture:none,busy:none,groomStyles,groomFileName,wornStyle,thumbnail:none,
+    photo:none,paintBackground:none,activePipeline:none}})
+  assert.equal(await importMetaHuman(ctx,modal,file(bytes),{decompress,deps}),true)
+  assert.deepEqual(worn(ctx),['Shirt'])
+  const {main}=dialogs[1]
+  // Heading, then its list.
+  const under=heading=>{
+    const at=main.children.findIndex(kid=>kid.textContent===heading)
+    assert.ok(at>=0,heading)
+    return main.children[at+1].textContent
+  }
+  assert.match(under('This character has'),/Shirt/)
+  assert.doesNotMatch(under('This character has'),/Boots/)
+  assert.equal(under('In the file, not added yet'),'BootsThe file is not in the package.')
 })

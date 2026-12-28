@@ -7,6 +7,7 @@ import {faceCapture} from './face-capture.js'
 import {characterNotice} from '../character/export-source.js'
 import {groomExportBlock} from '../hair-studio/groom/project.js'
 import {epicExportBlock} from '../metahuman/epic.js'
+import {skinExportBlock} from '../clothing/own-skin.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -65,7 +66,7 @@ export function voiceLibrary(ctx){
     })
   }
   async function exportTake(){
-    const blocked=groomExportBlock(ctx.s,'voice')??epicExportBlock(ctx.s,'voice')
+    const blocked=groomExportBlock(ctx.s,'voice')??epicExportBlock(ctx.s,'voice')??skinExportBlock(ctx.s.wardrobe?.items,'voice')
     if(blocked)return ctx.error(Error(blocked))
     const studio=ctx.stage.figure.studio
     const {confirmHairExport,exportGroom,includeHairNotice}=await import('../hair-studio/export-terms.js')

@@ -2,8 +2,9 @@ import {attr,button,div,h,info,span,titleRow,tool} from '../app/ui.js'
 import {nightLooks} from '../content/night.js'
 import {makeLook} from './atelier.js'
 import {thumbnail} from '../app/photo.js'
-import {listOutfits,removeOutfit,saveOutfit} from '../app/storage.js'
+import {checkLibraryMaps,listOutfits,removeOutfit,saveOutfit} from '../app/storage.js'
 import {changeTop,outfitName,wearOutfit} from './outfits.js'
+import {checkLibrary} from './own-skin.js'
 
 async function remember(ctx){
   const {wardrobe,hairHistoryId,look}=ctx.s
@@ -78,6 +79,10 @@ export function outfitLibrary(ctx){
     return box
   }
   const save=button('Save outfit to library',()=>{
+    try{checkLibrary(current.items)}
+    catch(e){return ctx.error(e)}
+    try{checkLibraryMaps(current)}
+    catch(e){return ctx.error(e)}
     const {main,close}=ctx.modal('Save outfit to library')
     const name=attr(h('input','hair-name'),{'aria-label':'Outfit name',maxlength:64})
     name.value=outfitName(current)

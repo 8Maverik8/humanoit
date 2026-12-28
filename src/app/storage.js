@@ -18,7 +18,7 @@ import {checkSmoothing} from '../head/smoothing.js'
 import {outfitName} from '../clothing/outfits.js'
 import {samePose} from '../clothing/rest-fit.js'
 import {captureFace} from './face-recipe.js'
-import {normalizeWardrobe} from '../clothing/wardrobe.js'
+import {normalizeWardrobe,wardrobeAssets} from '../clothing/wardrobe.js'
 import {checkWardrobeSize,wardrobeBudget} from '../clothing/wardrobe-size.js'
 export {checkWardrobeSize}
 import {checkFaceSteps} from '../head/operations.js'
@@ -374,7 +374,7 @@ export function normalizeProject(input,library){
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
   const slots=['outer','head','bottom','body','face','groom',...Object.values(groomSlots),groomSkin,...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots,
-    'metahumanCavityFace','metahumanCavityBody']
+    'metahumanCavityFace','metahumanCavityBody','metahumanClothingBody']
   for(const [slot,x] of Object.entries(s.attachments)){
     if(!plain(x)||typeof x.id!=='string'||!/^[0-9a-f]{64}$/.test(x.id))throw Error('Invalid attachment reference')
     if(voiceSlot(slot))checkVoice(slot,x)
@@ -521,8 +521,15 @@ export async function listOutfits(scope){
   }
   return [...latest.values()]
 }
+// The library serves every project. Stored maps travel with their own project only.
+// A saved outfit keeps its hidden alternatives, so those count too.
+export function checkLibraryMaps(wardrobe){
+  if(wardrobeAssets(wardrobe).length)
+    throw Error('This outfit holds a garment with maps imported into this project, shown or hidden. Remove the imported garment from the outfit, or save the project instead.')
+}
 export async function saveOutfit(wardrobe,thumb,scope,name=outfitName(wardrobe)){
   if(!name.trim()||!outfitName(wardrobe))throw Error('Choose a name and a visible garment.')
+  if(!scope)checkLibraryMaps(wardrobe)
   // The editor may keep editing these regions while the digest is running.
   const data=structuredClone(checkWardrobeSize(wardrobe).data)
   const id=scope?await recentOutfitKey(data):crypto.randomUUID()
@@ -642,6 +649,25 @@ export function assemblyIncludesProject(s){
   return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 
+// Garment maps kept by hash: PNG, 4096 px and 40 MB each, 100 MB together.
+// The same limits as in src/platform/project-file.js.
+function checkGarmentMaps(maps){
+  let total=0
+  for(const bytes of maps){
+    total+=bytes.length
+    const head=bytes.length>=24&&new DataView(bytes.buffer,bytes.byteOffset,24)
+    if(!head||bytes.length>40e6||total>100e6||head.getUint32(0)!==0x89504e47||head.getUint32(4)!==0x0d0a1a0a||
+      head.getUint32(12)!==0x49484452||[16,20].some(at=>head.getUint32(at)<1||head.getUint32(at)>4096))
+      throw Error('A garment map is not a PNG within the project limits.')
+  }
+}
+export async function garmentMapFiles(wardrobe,read){
+  const files={}
+  for(const id of wardrobeAssets(wardrobe))files['assets/'+id]=new Uint8Array(await read(id))
+  checkGarmentMaps(Object.values(files))
+  return files
+}
+
 // An imported identity cannot be reopened faithfully without its source.
 // In that case the assembly carries the fitted model and editing records only.
 export async function assemblyProjectFiles(s,read=getAsset){
@@ -653,12 +679,13 @@ export async function assemblyProjectFiles(s,read=getAsset){
     if(/\.dna$/i.test(item.name)||bytes[0]===68&&bytes[1]===78&&bytes[2]===65&&bytes[3]===0)return {}
     files['assets/'+item.id]=bytes
   }
-  return files
+  return Object.assign(files,await garmentMapFiles(copy.wardrobe,read))
 }
 
 export async function bundle(s,thumbnail){
   const files=await projectFiles(s)
   for(const item of Object.values(s.attachments||{}))files['assets/'+item.id]=new Uint8Array(await getAsset(item.id))
+  Object.assign(files,await garmentMapFiles(s.wardrobe,getAsset))
   if(thumbnail)files['thumbnail.jpg']=Uint8Array.from(atob(thumbnail.split(',')[1]),c=>c.charCodeAt(0))
   // Transfer the freshly serialized files and IndexedDB asset copies, but
   // leave any shared migration record buffers on the main thread.
@@ -729,6 +756,15 @@ export async function readProject(bytes,library,{referencesOnly=false,faceOnly=f
       doc=await recoverWithCopy(doc,files)
     }
     const s=await normalizeSavedProject(doc,library,normalizeProject)
+    // Refuse a bad garment map as a bad attachment, before storing anything.
+    const maps=[]
+    for(const id of referencesOnly?[]:wardrobeAssets(s.wardrobe)){
+      const asset=files['assets/'+id]
+      if(!asset||await digest(asset)!==id)throw Error('A project attachment is incomplete')
+      maps.push(asset)
+    }
+    checkGarmentMaps(maps)
+    for(const map of maps)await saveAsset(map,'garment-map.png')
     for(const [slot,item] of Object.entries(s.attachments)){
       if(referencesOnly&&!referenceSlots.includes(slot))continue
       const asset=files['assets/'+item.id]

@@ -1,9 +1,12 @@
-// A .mhpkg file is a ZIP with a manifest and Unreal asset packages. Only the
-// editable character kind is read. Entries are unpacked one at a time.
+// A .mhpkg file is a ZIP with a manifest and Unreal asset packages. The editable
+// character and the outfit clothing kinds are read, each only when the caller
+// asks for it. Entries are unpacked one at a time.
 import {unzipSync} from 'fflate'
 
 export const limits={archive:1024**3,entries:512,entry:384*2**20,total:1024**3,manifest:2**20}
+const readable=['Character','OutfitClothing']
 const refused={
+  Character:'this package is a character, not clothing',
   CharacterAssembly:'assembled characters are not supported',
   SkeletalClothing:'clothing packages are not supported',
   OutfitClothing:'clothing packages are not supported',
@@ -12,7 +15,7 @@ const refused={
 const check=(ok,label)=>{if(!ok)throw Error('Unsupported or damaged MetaHuman package · '+label)}
 const unsafe=name=>/(^|\/)\.{1,2}(\/|$)|^\/|\/\/|[\\:\0]/.test(name)
 
-export function openPackage(input){
+export function openPackage(input,{kinds=['Character']}={}){
   check(input instanceof Uint8Array&&input.length>0&&input.length<=limits.archive,'archive size')
   const files=new Map(),seen=new Set()
   let total=0
@@ -45,15 +48,22 @@ export function openPackage(input){
   let manifest
   try{manifest=JSON.parse(new TextDecoder().decode(read('Manifest.json')))}catch{check(false,'unreadable Manifest.json')}
   const kind=manifest?.assetType,details=manifest?.details??{}
-  check(kind==='Character',Object.hasOwn(refused,kind)?refused[kind]:'unknown asset type')
-  check(details.bIsEditableCharacter===true,'the character is not editable (assembled characters are not supported)')
+  check(readable.includes(kind)&&kinds.includes(kind),Object.hasOwn(refused,kind)?refused[kind]:'unknown asset type')
+  const character=kind==='Character'
   const roots=[...files.keys()].filter(name=>!name.includes('/')&&name.endsWith('.uasset'))
-  check(roots.length<=1&&!(details.numUniqueCharacters>1),'packages with several assets are not supported')
-  check(roots.length===1,'no character asset')
-  // The engine folder of the character file, /Game/…/ for an asset /Game/…/Hero.Hero,
+  if(character){
+    check(details.bIsEditableCharacter===true,'the character is not editable (assembled characters are not supported)')
+    check(roots.length<=1&&!(details.numUniqueCharacters>1),'packages with several assets are not supported')
+    check(roots.length===1,'no character asset')
+  }
+  // The engine folder of the main file, /Game/…/ for an asset /Game/…/Hero.Hero,
   // in lower case. Other files of the package are found from it.
   const at=/^(\/.*\/)([^/.]+)\.([^/.]+)$/.exec(String(manifest.assetData?.objectPath).toLowerCase())
-  const folder=at&&at[2]===at[3]&&roots[0].slice(0,-7).toLowerCase()===at[2]?at[1]:null
-  return {files,read,folder,character:roots[0],name:String(manifest.name??roots[0].slice(0,-7)).slice(0,128),
+  const named=at&&at[2]===at[3]?at[2]:null,stem=name=>name.slice(0,-7).toLowerCase()
+  // The one file of a character is its main one. Clothing may have several.
+  const root=character?roots[0]:roots.find(name=>stem(name)===named)
+  check(root,'the main asset is not determined')
+  return {files,read,folder:stem(root)===named?at[1]:null,kind,root,others:roots.filter(name=>name!==root),
+    ...character&&{character:root},name:String(manifest.name??root.slice(0,-7)).slice(0,128),
     engineVersion:String(details.engineVersion??'').slice(0,32),grooms:details.bContainsGrooms===true,clothing:details.bContainsClothing===true}
 }

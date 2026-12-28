@@ -19,7 +19,8 @@ import {createLayer,underLayer} from './layers.js'
 import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
-import {addGarment,createWardrobe,editRegion,normalizeWardrobe,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {checkPortable} from './own-skin.js'
+import {addGarment,createWardrobe,editRegion,normalizeWardrobe,packWardrobe,selectedGarment,syncRegions,wardrobeAssets} from './wardrobe.js'
 import {attr,button,div,download,h,icon,pressed,readFile,slug,span} from '../app/ui.js'
 import {bindGarmentGestures} from './gestures.js'
 import './workspace.css'
@@ -388,7 +389,11 @@ export function clothingWorkspace(ctx){
       instance.update(frame,item,dt,!publication&&editing()&&overlay!=='none'?overlay:'',layers,
         !publication&&item.pattern&&item.id===highlight?.id?highlight.region:null,
         item.type==='skirt'||item.type==='dress'?bands:null)
-      if(animatedMeshes.has(item.id))instance.group.children[0].renderOrder=animatedMeshes.get(item.id).renderOrder
+      // Say once why a layer stays empty.
+      if(instance.problem&&instance.problem!==r.problem)ctx.notify(item.name+' · '+instance.problem,true)
+      r.problem=instance.problem
+      const drawn=instance.group.children[0]
+      if(drawn&&animatedMeshes.has(item.id))drawn.renderOrder=animatedMeshes.get(item.id).renderOrder
       if(instance.cloth)layers.push(instance.cloth)
     }
     if(animated)return underLayer(look,items)
@@ -744,6 +749,7 @@ export function clothingWorkspace(ctx){
     const item=selected()
     if(!item)return
     try{
+      checkPortable([item])
       const data=packWardrobe({items:[item],selected:item.id})
       const blob=new Blob([JSON.stringify(data)],{type:'application/json'})
       if(blob.size>maxFile)throw Error('Reduce the garment image size before saving.')
@@ -765,6 +771,7 @@ export function clothingWorkspace(ctx){
       }else{
         const wardrobe=normalizeWardrobe(JSON.parse(await file.text()))
         if(wardrobe?.items.length!==1)throw Error('Choose one saved garment.')
+        if(wardrobeAssets(wardrobe).length)throw Error('This garment names maps stored in another project. Open that project instead.')
         item=wardrobe.items[0]
       }
       if(ctx.s!==project||!editing()||append&&selected()!==target)return

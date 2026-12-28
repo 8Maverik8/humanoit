@@ -1,7 +1,61 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readPackage,readProperties,readRecords,readPayload,readTable,maxBlobBytes,maxPath} from '../../src/metahuman/uasset.js'
-import {asset,int,bool,float,enumValue,struct,soft,list,map,nameValue,rawHash,container,Out,bagMap} from './fixture.mjs'
+import {readPackage,readProperties,readRecords,readPayload,readTable,readWired,maxBlobBytes,maxPath} from '../../src/metahuman/uasset.js'
+import {asset,int,bool,float,enumValue,struct,soft,list,map,nameValue,rawHash,container,Out,bagMap,wire,guid} from './fixture.mjs'
+
+const floats=(...x)=>w=>{for(const n of x)w.f32(n)}
+const connected=props=>{
+  const pkg=readPackage(asset({exports:[{cls:'Thing',name:'One',props},{cls:'Thing',name:'Two'}]}))
+  return [pkg,pkg.exports[0]]
+}
+
+test('connections of five types are read with their output, mask and constant',()=>{
+  const [pkg,item]=connected({
+    A:wire(2,{output:3,mask:[0,2]}),
+    B:wire(1,{type:'ScalarMaterialInput',value:floats(.5),used:true}),
+    C:wire(0,{type:'Vector2MaterialInput',value:floats(1,2),used:true}),
+    D:wire(0,{type:'VectorMaterialInput',value:floats(1,2,3),used:true}),
+    E:wire(0,{type:'ColorMaterialInput',value:floats(.25,.5,.75,1),used:true}),
+    // An FColor is blue first and sRGB.
+    F:wire(0,{type:'ColorMaterialInput',value:w=>w.raw(new Uint8Array([0,188,255,255])),used:true}),
+    G:wire(2,{type:'ScalarMaterialInput',value:floats(9)}),
+    Id:guid('000102030405060708090a0b0c0d0e0f')})
+  const {values,unread}=readWired(pkg,item)
+  assert.deepEqual(unread,[])
+  assert.deepEqual(values.A,{node:2,output:3,mask:[0,2]})
+  assert.deepEqual(values.B,{node:1,output:0,constant:[.5]})
+  assert.deepEqual(values.C.constant,[1,2])
+  assert.deepEqual(values.D.constant,[1,2,3])
+  assert.deepEqual(values.E.constant,[.25,.5,.75])
+  assert.deepEqual(values.F.constant.map(x=>Math.round(x*1000)/1000),[1,.503,0])
+  assert.deepEqual(values.G,{node:2,output:0})
+  assert.equal(values.Id,'000102030405060708090a0b0c0d0e0f')
+})
+
+test('a connection to an export or import which is not there is not read',()=>{
+  for(const node of [3,-99]){
+    const [pkg,item]=connected({A:wire(node),After:int(1)})
+    const {values,unread}=readWired(pkg,item)
+    assert.equal(values.A,undefined)
+    assert.equal(values.After,1)
+    assert.match(unread[0].reason,/expression index/)
+  }
+})
+
+test('reading connections leaves ordinary reading as it was',()=>{
+  const props={A:wire(2),Count:int(7),Items:list([int(1)])}
+  const [first,item]=connected(props)
+  const before=readProperties(first,item)
+  const wired=readWired(first,item)
+  assert.deepEqual(wired.values.A,{node:2,output:0})
+  assert.equal(readProperties(first,item),before)
+  assert.equal(before.values.A,undefined)
+  assert.deepEqual(before.unread.map(u=>u.path),['A'])
+  const [second,other]=connected(props)
+  readWired(second,other)
+  assert.deepEqual(readProperties(second,other).values,before.values)
+  assert.deepEqual(readProperties(second,other).unread,before.unread)
+})
 
 // A table: after the properties of its export the number of rows and each row as
 // its name and properties. count: the number written, more: bytes after the rows.

@@ -13,6 +13,8 @@ export const faceSlots=['Basecolor','Basecolor_Animated_CM1','Basecolor_Animated
 export const bodySlots=['Body_Basecolor','Body_Normal','Body_Cavity','Body_Underwear_Basecolor','Body_Underwear_Normal',
   'Body_Underwear_Mask','Chest_Basecolor','Chest_Normal','Chest_Cavity','Chest_Underwear_Basecolor','Chest_Underwear_Normal']
 const groomSlots=['Hair','Eyebrows','Eyelashes','Beard','Mustache','Peachfuzz']
+// The most items of clothing which are read from one character.
+const maxGarments=16
 const groups=[['face','EFaceTextureType',faceSlots,'Face'],['body','EBodyTextureType',bodySlots,'Body']]
 // Unreal 5.8 renamed the class of the instance.
 const instanceClasses=['MetaHumanCharacterInstance','MetaHumanInstance']
@@ -279,6 +281,12 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
       }
     }catch(e){add('slot selections','unread','not-applied',source,e.message)}
   }
+  // The selected items of clothing which are not Epic's, for later reading, see
+  // readCharacterClothing. The report does not count them as read. Those above
+  // the limit carry the reason why they are not read.
+  result.garmentItems=[...selected].filter(([slot])=>!groomSlots.includes(slot))
+    .flatMap(([slot,paths])=>[...paths].filter(item=>!epic(item)).map(item=>({slot,item})))
+    .map((entry,i)=>i<maxGarments?entry:{...entry,reason:'Only '+maxGarments+' items of clothing are read.'})
   // The hair of Epic's own content which the character wears, for later use.
   result.grooms={}
   for(const [slot,key] of [['Hair','hair'],['Eyebrows','brows'],['Eyelashes','lashes']]){

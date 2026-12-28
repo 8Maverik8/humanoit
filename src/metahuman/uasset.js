@@ -209,6 +209,39 @@ function bag(pkg,c,depth,at){
   return {name:key,param:meta.get('MaterialParamName'),value:values[key]}
 }
 
+// A connection between material expressions, which the engine stores natively:
+// the export and its output, the input name and a channel mask. An input of a
+// material also has a constant which counts only when its flag is set.
+function wire(pkg,c,constant){
+  const k=c.i32()
+  check(k>=-pkg.importTable.length&&k<=pkg.exports.length,'expression index')
+  const out={node:k>0?k:0,output:c.i32()}
+  c.at(8)
+  const masked=c.i32(),channels=[c.i32(),c.i32(),c.i32(),c.i32()]
+  if(masked)out.mask=[0,1,2,3].filter(i=>channels[i])
+  if(constant){
+    const used=c.i32(),value=constant(c)
+    if(used)out.constant=value
+  }
+  return out
+}
+const vector=n=>c=>Array.from({length:n},()=>c.f32())
+const fromSrgb=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4
+// The colour constant is four linear floats, or one sRGB FColor where the value
+// has only four bytes. Either way three linear numbers come out.
+function colourConstant(c){
+  if(c.left>=16)return vector(4)(c).slice(0,3)
+  const [B,G,R]=c.bytes(4)
+  return [R,G,B].map(x=>fromSrgb(x/255))
+}
+const wireStructs={
+  ExpressionInput:(pkg,c)=>wire(pkg,c),
+  ScalarMaterialInput:(pkg,c)=>wire(pkg,c,vector(1)),
+  Vector2MaterialInput:(pkg,c)=>wire(pkg,c,vector(2)),
+  VectorMaterialInput:(pkg,c)=>wire(pkg,c,vector(3)),
+  ColorMaterialInput:(pkg,c)=>wire(pkg,c,colourConstant)
+}
+
 // Returns undefined for property types this reader does not need. at is the
 // full name of the property.
 function decode(pkg,type,c,native,depth,at){
@@ -228,6 +261,7 @@ function decode(pkg,type,c,native,depth,at){
   if(kind==='StructProperty'){
     const struct=type.inner[0]?.name
     if(struct==='SoftObjectPath')return softPath(pkg,c)
+    if(pkg.wired&&Object.hasOwn(wireStructs,struct))return wireStructs[struct](pkg,c)
     if(Object.hasOwn(structs,struct))return structs[struct](c)
     // The reference of a wardrobe item is tagged although its type says native.
     return native&&struct!=='EditorOnlyAssetReference'?undefined:tagged(pkg,c,depth+1,at)
@@ -323,6 +357,17 @@ export function readProperties(pkg,item){
   const values=tagged(pkg,c,0,'')
   pkg.read.set(item,out={values,end:c.pos,...log})
   return out
+}
+
+const wiredViews=new WeakMap()
+// Like readProperties, with the connections between material expressions as
+// {node, output, mask, constant}, node being the number of an export, counted
+// from 1, or 0. It has its own cache and limits, so that ordinary reading of the
+// same package is unchanged.
+export function readWired(pkg,item){
+  let view=wiredViews.get(pkg)
+  if(!view)wiredViews.set(pkg,view={...pkg,spent:0,copied:0,named:0,read:new Map(),wired:true})
+  return readProperties(view,item)
 }
 
 // Native data of an object: an optional object id, then the records in the

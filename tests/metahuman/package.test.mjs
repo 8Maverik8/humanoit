@@ -37,6 +37,35 @@ test('every other kind of package is refused with a reason',()=>{
   rejects(archive(one,' '.repeat(2**20+1)),/manifest size/)
 })
 
+const kinds=['Character','OutfitClothing']
+const outfit=(changes={},details={})=>manifest({assetType:'OutfitClothing',...changes},details)
+
+test('outfit clothing is read only when the caller asks for it',()=>{
+  const bytes=archive(one,outfit({},{bIsEditableCharacter:undefined,numUniqueCharacters:2}))
+  rejects(bytes,/clothing packages are not supported/)
+  const out=openPackage(bytes,{kinds})
+  assert.deepEqual([out.kind,out.root,out.others,out.folder],['OutfitClothing','Hero.uasset',[],'/game/characters/hero/'])
+  assert.ok(!Object.hasOwn(out,'character'))
+})
+
+test('the main asset of clothing is the one which the object path names',()=>{
+  const two={'Extra.uasset':new Uint8Array(8),'HERO.uasset':new Uint8Array(8),'Hero/T.uasset':new Uint8Array(8)}
+  const out=openPackage(archive(two,outfit()),{kinds})
+  assert.deepEqual([out.root,out.others,out.folder],['HERO.uasset',['Extra.uasset'],'/game/characters/hero/'])
+  for(const objectPath of ['/Game/A/None.None','/Game/A/Hero.Other','Hero.Hero',undefined])
+    assert.throws(()=>openPackage(archive(two,outfit({assetData:{objectPath}})),{kinds}),/the main asset is not determined/)
+  assert.throws(()=>openPackage(archive({'Hero/T.uasset':new Uint8Array(8)},outfit()),{kinds}),/the main asset is not determined/)
+})
+
+test('other kinds stay refused and a character is told apart from clothing',()=>{
+  for(const [assetType,reason] of [['SkeletalClothing',/clothing packages/],['Groom',/hair/],['CharacterAssembly',/assembled/],['constructor',/unknown asset type/]])
+    assert.throws(()=>openPackage(archive(one,manifest({assetType})),{kinds:[...kinds,assetType]}),reason)
+  assert.throws(()=>openPackage(archive(one),{kinds:['OutfitClothing']}),/this package is a character, not clothing/)
+  const out=openPackage(archive(one),{kinds})
+  assert.deepEqual([out.kind,out.character,out.root,out.others],['Character','Hero.uasset','Hero.uasset',[]])
+  assert.throws(()=>openPackage(archive({...one,'Other.uasset':new Uint8Array(8)}),{kinds}),/several assets/)
+})
+
 test('unsafe and duplicate entry names are refused',()=>{
   for(const name of ['../x.uasset','Hero/../../x','/etc/x','Hero\\x','C:/x','Hero//x','./x'])
     rejects(archive({...one,[name]:strToU8('x')}),/unsafe entry path/)

@@ -1,5 +1,6 @@
 import {Quaternion,Vector3} from 'three'
 import {readShoe,shoeParts} from './shoe-sections.js'
+import {readSkin} from './own-skin.js'
 
 // Local geometry is inert project data. It never names a file, shader,
 // external buffer or script. Author one shoe and fit each side separately.
@@ -45,16 +46,19 @@ function meshParts({shoe,parts}){
 }
 
 export function readProjectGeometry(type,input){
-  if(!record(input)||input.version!==1)throw Error('Use version 1 project geometry.')
+  const skinned=record(input)&&input.skin!==undefined
+  if(!record(input)||input.version!==(skinned?3:1))throw Error('Use version 1 project geometry.')
   const shoes=type==='projectShoes'
   const flexible=type==='projectGarment'
+  if(skinned&&(!flexible||input.parts?.length!==1))
+    throw Error('Version 3 geometry is one projectGarment part with a skin record.')
   if(!shoes&&!flexible&&!anchors.has(input.anchor))throw Error('Choose a supported object joint.')
   if(!shoes&&(input.shoe!==undefined||input.closed!==undefined)||(shoes||flexible)&&input.anchor!==undefined)
     throw Error('Only projectProp takes an anchor. Only projectShoes takes shoe sections or closed.')
   if(input.closed!==undefined&&typeof input.closed!=='boolean')throw Error('Use a boolean for closed footwear.')
   const raw=input.parts===undefined?[]:input.parts
   if(!Array.isArray(raw)||raw.length>24)throw Error('Use at most 24 project mesh parts.')
-  const geometry={version:1,parts:[]}
+  const geometry={version:input.version,parts:[]}
   if(shoes){
     geometry.closed=input.closed===true
     if(input.shoe!==undefined){
@@ -72,6 +76,7 @@ export function readProjectGeometry(type,input){
     if(vertices>40000||triangles>80000)throw Error('Limit a project mesh to 40,000 vertices and 80,000 triangles before mirroring.')
   }
   geometry.parts=raw.map(readPart)
+  if(skinned)geometry.skin=readSkin(input.skin,geometry.parts[0].positions.length/3)
   return geometry
 }
 

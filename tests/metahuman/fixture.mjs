@@ -80,6 +80,15 @@ export const soft=path=>[['SoftObjectProperty'],0,(w,p)=>w.i32(p.soft(path))]
 // A hard reference to an object of another package, '/Mount/Asset.Asset'.
 export const object=path=>[['ObjectProperty'],0,(w,p)=>w.i32(path?p.object(path):0)]
 export const color=(R,G,B,A=1)=>[['StructProperty',['LinearColor']],8,w=>{for(const n of [R,G,B,A])w.f32(n)}]
+// id: 32 hex digits.
+export const guid=id=>[['StructProperty',['Guid']],8,w=>w.raw(Uint8Array.from(Buffer.from(id,'hex')))]
+// A native connection to an export, counted from 1, or 0. A material input also
+// has a constant, written by value, and the flag which says whether it counts.
+export const wire=(node,{type='ExpressionInput',output=0,mask,value,used=false}={})=>[['StructProperty',[type]],8,w=>{
+  w.i32(node).i32(output).raw(new Uint8Array(8)).i32(mask?1:0)
+  for(let i=0;i<4;i++)w.i32(mask?.includes(i)?1:0)
+  if(value){w.i32(used?1:0);value(w)}
+}]
 export const list=items=>[['ArrayProperty',[items[0]?.[0]??['StructProperty',['None']]]],0,(w,p)=>{
   w.i32(items.length)
   for(const item of items)item[2](w,p)
@@ -272,13 +281,13 @@ export const faceSlots=['Basecolor','Basecolor_Animated_CM1','Basecolor_Animated
   'Normal','Normal_Animated_WM1','Normal_Animated_WM2','Normal_Animated_WM3','Cavity']
 
 export function textureAsset({width=4,height=4,stored=new Uint8Array(width*height*4),compression='TSCF_None',format='TSF_BGRA8',settings,payload={},
-  source={},props:extra={},spare=[]}={}){
+  source={},props:extra={},spare=[],name='Map'}={}){
   const Source={SizeX:int(width),SizeY:int(height),Format:enumValue('ETextureSourceFormat',format),
     CompressionFormat:enumValue('ETextureSourceCompressionFormat',compression),...source}
   const props={Source:struct('TextureSource',Source),...extra}
   if(settings)props.CompressionSettings=enumValue('TextureCompressionSettings',settings)
   const payloads=[stored,...spare].map(raw=>({id:rawHash(raw).subarray(0,20),data:container(raw,payload),size:raw.length}))
-  return asset({exports:[{cls:'Texture2D',name:'Map',props}],extraPayloads:payloads})
+  return asset({exports:[{cls:'Texture2D',name,props}],extraPayloads:payloads})
 }
 
 export const path=name=>'/Game/Characters/Hero/Hero/'+name+'.'+name

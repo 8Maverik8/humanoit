@@ -45,15 +45,17 @@ export function checkedReport(input){
 const leftOut=/^(\d+) more rows were left out\.$/
 
 // A copy of the report in which added takes the place of the rows of these
-// parts. Within the limits of a project the other rows are left out first, from
-// the end, and counted in the last row together with those left out before.
+// parts, or of the rows which parts, as a function, picks. Within the limits of a
+// project the other rows are left out first, from the end, and counted in the
+// last row together with those left out before.
 export function replaceRows(report,parts,added){
+  const goes=typeof parts==='function'?parts:row=>parts.includes(row.part)
   const rows=report.rows.slice()
   const last=rows.at(-1),cut=last?.part==='report'&&leftOut.exec(last.reason??'')
   let left=cut?+cut[1]:0
   if(cut)rows.pop()
-  const first=rows.findIndex(row=>parts.includes(row.part))
-  const others=rows.filter(row=>!parts.includes(row.part))
+  const first=rows.findIndex(goes)
+  const others=rows.filter(row=>!goes(row))
   const at=first<0?others.length:first
   const fresh=added.map(checkedRow).filter(Boolean)
   const build=()=>({...report,rows:[...others.slice(0,at),...fresh,...others.slice(at),

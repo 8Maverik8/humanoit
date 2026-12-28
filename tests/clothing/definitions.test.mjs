@@ -40,6 +40,28 @@ test('visible layers suppress only the corresponding legacy clothing',()=>{
   assert.equal(look.stockings,60)
 })
 
+test('hidden skin is listed for the visible garments which carry it',()=>{
+  const hidden={count:8,bits:'Dw=='}
+  const garment=(visible,skin)=>({type:'projectGarment',visible,geometry:{skin},
+    regions:{whole:{material:{opacity:1}},cloth:{material:{opacity:1,opacityMap:''}}}})
+  const items=[garment(true,{hidden}),garment(false,{hidden:{count:8,bits:'AQ=='}}),garment(true,{})]
+  const look={clothing:true}
+  for(const change of [{opacity:.5},{opacityMap:'asset:'+'0'.repeat(64)}]){
+    const thin=garment(true,{hidden})
+    Object.assign(thin.regions.cloth.material,change)
+    assert.equal(underLayer(look,[thin]).hiddenSkin,undefined)
+  }
+  const shown=underLayer(look,items)
+  assert.deepEqual(shown.hiddenSkin,[hidden])
+  assert.equal(shown.hiddenSkin[0],hidden)
+  // A reused appearance loses the list with the garment or with clothing off.
+  items[0].visible=false
+  assert.equal(underLayer(shown,items).hiddenSkin,undefined)
+  assert.equal(underLayer(shown,[]).hiddenSkin,undefined)
+  assert.equal(underLayer({...shown,clothing:false},[items[0]]).hiddenSkin,undefined)
+  assert.equal(underLayer(look,[]),look)
+})
+
 test('fit and cut determine contact and damage, independently of the local creation switch',()=>{
   const item=createGarment('stocking')
   assert.deepEqual(damageRegions(item),['whole','leg','heel','toe'])

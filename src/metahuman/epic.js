@@ -12,15 +12,17 @@ const withMaps=['glb','obj','animation','game','maps','faceMaps','voice']
 // saved before the epic mark has none and its origin is unknown, so any
 // imported strands count.
 const withStrands=['assembly','glb','obj','animation','game','faceCurves','voice']
-const message=what=>'This character uses '+what+' of your Unreal Engine. Exporting them is not available yet. '+
+const hairMessage='This character wears imported hair, brows or lashes. Exporting them is not available yet. '+
+  'Remove them in Hair, or save the editable project instead.'
+const mapsMessage='This character uses maps of your Unreal Engine. Exporting them is not available yet. '+
   'Save the editable project instead.'
 
 // Why this kind of export is not possible, or nothing when it is.
 export function epicExportBlock(state,kind){
   const files=Object.entries(state.attachments??{}).filter(([,file])=>file)
   if(withStrands.includes(kind)&&files.some(([key,file])=>strands.includes(key)))
-    return message('hairstyles')
+    return hairMessage
   const marked=files.some(([key,file])=>!strands.includes(key)&&(file.epic===true||slot.test(key)))
   if(marked&&(always.includes(kind)||withMaps.includes(kind)&&state.look?.textureOverrides===true))
-    return message('maps')
+    return mapsMessage
 }

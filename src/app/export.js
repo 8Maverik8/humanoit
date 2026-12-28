@@ -6,6 +6,7 @@ import {confirmHairExport,exportGroom,includeHairNotice} from '../hair-studio/ex
 import {isRigged} from '../rig/schema.js'
 import {groomExportBlock,groomSlots} from '../hair-studio/groom/project.js'
 import {epicExportBlock} from '../metahuman/epic.js'
+import {skinExportBlock} from '../clothing/own-skin.js'
 import {boneNames} from '../rig/bone-names.js'
 import {preference} from './preferences.js'
 import {download,slug} from './ui.js'
@@ -49,7 +50,7 @@ export function placeAssemblyProject(files,project){
 export async function exportAsset(ctx,kind,save=download,{names=preference('boneNames'),textures=true,hair,cards}={}){
   if(!isCharacterFile(kind)&&!['glb','obj','assembly','animation','game','csv','maps','faceMaps','faceCurves'].includes(kind))
     throw Error('Unsupported export format.')
-  const blocked=groomExportBlock(ctx.s,kind)??epicExportBlock(ctx.s,kind)
+  const blocked=groomExportBlock(ctx.s,kind)??epicExportBlock(ctx.s,kind)??skinExportBlock(ctx.s.wardrobe?.items,kind)
   if(blocked)throw Error(blocked)
   const notice=characterNotice(ctx.runtime?.root,ctx.s,kind)
   if(notice&&!await confirmExport(notice))return false

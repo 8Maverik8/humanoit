@@ -150,7 +150,12 @@ export function materialControls(shader,knitVersion){
   return schema.get(shader)||schema.get('woven')
 }
 export function shaderDefaults(shader){return {...(defaults.get(shader)||defaults.get('woven'))}}
+// A map kept in the asset store, by the SHA-256 of its PNG bytes. An ORM
+// image serves two slots and says whether it was authored in sRGB.
+const storedMap=/^asset:[0-9a-f]{64}$/,storedOrm=/^asset:[0-9a-f]{64}:orm(?:-srgb)?$/
+const storedSlots={colorMap:storedMap,normalMap:storedMap,roughnessMap:storedOrm,occlusionMap:storedOrm}
 function valid(field,value){
+  if(field.type==='texture'&&typeof value==='string'&&storedSlots[field.key]?.test(value))return true
   switch(field.type){
     case 'color':return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)
     case 'number':return Number.isFinite(value)

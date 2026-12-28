@@ -184,6 +184,19 @@ test('the window of an imported character is translated in every language',()=>{
     assert.deepEqual(keys.filter(key=>!catalog[key]?.trim()),[],id)
 })
 
+test('the reasons for clothing which is not worn are translated in every language',()=>{
+  const keys=['The import of clothing was cancelled.','Not enough memory to read this item.',
+    'The file is not in the package.','Only outfit items are read.','This is not a wardrobe item.',
+    'The outfit of this item is not in the package.','The location of the files is not determined.',
+    'The item is an Epic asset.','No decompressor is available.']
+  // Each is a text which the code writes into the report.
+  const code=['app/metahuman-outfit.js','metahuman/clothing-source.js','metahuman/read.js','metahuman/worker.js']
+    .map(file=>readFileSync(new URL('../../src/'+file,import.meta.url),'utf8')).join('')
+  assert.deepEqual(keys.filter(key=>!code.includes("'"+key+"'")),[])
+  for(const [id,catalog] of Object.entries({'zh-CN':labels,de:german,tr:turkish,id:indonesian}))
+    assert.deepEqual(keys.filter(key=>!catalog[key]?.trim()),[],id)
+})
+
 // Hair length has keys of its own, so that it does not read as body height.
 test('the hairstyle library is translated in every language',async()=>{
   const keys=hairWords()

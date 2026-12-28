@@ -132,7 +132,7 @@ export async function prepareMetaHumanProject(file,{decompress,signal=new AbortC
       signal.throwIfAborted()
     }
   }
-  return {state:built.state,report:built.report,groomChoices:read.result.groomChoices}
+  return {state:built.state,report:built.report,groomChoices:read.result.groomChoices,garments:read.garments??[]}
 }
 
 // problem says why there is no new project, help is a page which tells what to
@@ -163,12 +163,20 @@ export async function importMetaHuman(ctx,modal,file,{decompress,deps}={}){
     ctx.notify('Apply or leave the hairstyle preview before importing a character.')
     return false
   }
-  const start=ctx.s,control=new AbortController(),skip=new AbortController()
-  // Closing the window cancels the reading, and skips the hair once the
-  // character is open. In between and at the end it cannot be closed.
-  let phase='reading'
-  const stoppable={reading:control,hair:skip}
-  const abort=()=>stoppable[phase]?.abort()
+  const start=ctx.s,control=new AbortController(),skip=new AbortController(),undress=new AbortController()
+  // Closing the window cancels the reading, and skips all which is left once
+  // the character is open. In between and at the end it cannot be closed.
+  let phase='reading',closed=false,garments=[]
+  const stoppable={reading:control,hair:skip,clothing:undress}
+  const abort=()=>{
+    if(phase==='done')return
+    closed=true
+    if(phase==='reading')control.abort()
+    else{
+      skip.abort()
+      undress.abort()
+    }
+  }
   const {main,dialog,close}=modal('Import MetaHuman',{onDismiss:abort})
   // A click beside the window does not cancel the import.
   dialog.setAttribute('aria-busy','true')
@@ -178,13 +186,23 @@ export async function importMetaHuman(ctx,modal,file,{decompress,deps}={}){
   })
   dialog.addEventListener('close',abort)
   const status=attr(info('Reading the package…'),{role:'status','aria-live':'polite'})
-  const cancel=button('Cancel',close,'','secondary')
+  // With clothing to follow, the button skips one step and leaves the window.
+  const press=e=>{
+    // The second click of a double one would skip the next step too.
+    if(e?.detail>1)return
+    if(!garments.length||phase!=='hair'&&phase!=='clothing')return close()
+    stoppable[phase].abort()
+    cancel.disabled=true
+  }
+  const cancel=button('Cancel',press,'','secondary')
   main.append(info(file.name),status,div('modal-bottom',cancel))
   const sameProject=()=>{if(ctx.s!==start)throw Error(changed)}
   ctx.importingMetaHuman=control
   try{
-    const {state,groomChoices}=await prepareMetaHumanProject(file,{decompress,signal:control.signal,deps,
+    const prepared=await prepareMetaHumanProject(file,{decompress,signal:control.signal,deps,
       onProgress:n=>{if(n)status.textContent='Preparing map '+n+'…'}})
+    const {state,groomChoices}=prepared
+    garments=prepared.garments
     sameProject()
     if(ctx.loading)throw Error('Another task is running. Import the file again.')
     const x=dialog.querySelector('.modal-top button')
@@ -211,6 +229,24 @@ export async function importMetaHuman(ctx,modal,file,{decompress,deps}={}){
             stopButtons(true)
           }})
       }catch(e){ctx.error(e)}
+      // After the hair, which reads the whole project again.
+      if(garments.length){
+        if(!closed){
+          phase='clothing'
+          cancel.textContent='Skip clothing'
+          stopButtons(false)
+          status.textContent='Adding clothing…'
+        }
+        try{
+          const {addMetaHumanClothing}=await import('./metahuman-outfit.js')
+          await addMetaHumanClothing(ctx,garments,{signal:undress.signal,deps:deps?.clothing,
+            onProgress:text=>{status.textContent='Adding clothing… '+text},
+            onApply:()=>{
+              phase='applying'
+              stopButtons(true)
+            }})
+        }catch(e){ctx.error(e)}
+      }
       return true
     })
     phase='done'

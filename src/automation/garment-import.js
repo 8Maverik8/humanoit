@@ -1,5 +1,5 @@
 import {RigidClothingError} from '../clothing/project-geometry.js'
-import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../clothing/wardrobe.js'
+import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe,wardrobeAssets} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
 import {garmentSlot} from '../clothing/definitions.js'
 import {materialFields} from '../clothing/shader-settings.js'
@@ -63,6 +63,8 @@ async function readGarment(bytes,signal){
   if(data.maps?.length>64)throw new CommandError('Use up to 64 distinct garment maps.')
   const wardrobe=normalizeWardrobe(data)
   const item=wardrobe.items[0]
+  if(wardrobeAssets(wardrobe).length)
+    throw new CommandError('Use embedded PNG, JPEG or WebP garment maps. Stored map references cannot be imported.')
   for(const [region,{material}] of Object.entries(item.regions)){
     const original=data.items[0].regions?.[region]?.material
     for(const {type,key} of materialFields(material.shader,material.knitVersion)){

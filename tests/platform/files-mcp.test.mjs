@@ -131,7 +131,7 @@ test('MCP export reports pending portrait hair terms at once and shows the dialo
 
 // The editor's own export with its browser and character modules left out.
 async function editorExport(){
-  const kept=/app\/export\.js$|metahuman\/epic\.js$|preferences\.js$|platform\/host\.js$|groom\/project\.js$|bone-names\.js$/
+  const kept=/app\/export\.js$|metahuman\/epic\.js$|preferences\.js$|platform\/host\.js$|groom\/project\.js$|clothing\/own-skin\.js$|bone-names\.js$/
   const out=await build({entryPoints:['src/app/export.js'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent',
     plugins:[{name:'fixtures',setup(b){
       b.onResolve({filter:/.*/},async({path,kind,resolveDir,pluginData})=>{
@@ -160,11 +160,11 @@ test('the editor and MCP both refuse Epic content of imported characters',async 
   const mcp=preset=>run(ctx,'humanoit_export',{preset},options)
   const editor=kind=>exportAsset(scene,kind)
   for(const preset of ['rigged','game']){
-    await assert.rejects(mcp(preset),/uses hairstyles of your Unreal Engine/)
-    await assert.rejects(editor(preset==='rigged'?'glb':preset),/uses hairstyles of your Unreal Engine/)
+    await assert.rejects(mcp(preset),/wears imported hair, brows or lashes/)
+    await assert.rejects(editor(preset==='rigged'?'glb':preset),/wears imported hair, brows or lashes/)
   }
   for(const kind of ['animation','obj','assembly','faceCurves'])
-    await assert.rejects(editor(kind),/uses hairstyles of your Unreal Engine|Imported brows|groom/i,kind)
+    await assert.rejects(editor(kind),/wears imported hair, brows or lashes|Imported brows|groom/i,kind)
 })
 
 test('accepted export terms skip the prompt and continue the MCP export',async t=>{

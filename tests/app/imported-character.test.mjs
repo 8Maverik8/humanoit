@@ -47,7 +47,7 @@ const texts=(el,name)=>classed(el,name).map(node=>node.textContent)
 
 const shared='/MetaHumanCharacter/Optional/Grooms/Bindings/Eyebrows/WI_Eyebrows_M_Thin.WI_Eyebrows_M_Thin'
 const own='/Game/Characters/Hero/Grooms/WI_Hair_L_HighPonytail.WI_Hair_L_HighPonytail'
-const top='/Game/Characters/Hero/Wardrobe/WI_SportOutfit_Top.WI_SportOutfit_Top'
+const top='/Game/Characters/Hero/Wardrobe/WI_RainOutfit_Top.WI_RainOutfit_Top'
 const jpeg='data:image/jpeg;base64,AAAA'
 const row=(part,use='applied',source,read='read')=>({part,read,use,...source&&{source}})
 const whole=()=>[row('face state'),row('body state'),row('Basecolor'),row('eyes'),row('Hair','applied',own),
@@ -103,7 +103,43 @@ test('each piece of clothing is one tile with its picture',()=>{
     row('packaged clothing','not-applied','package')])
   state.metahumanReport.pictures={[top]:jpeg}
   const {waiting}=parts(state)
-  assert.deepEqual(waiting.map(p=>[p.name,p.url]),[['Sport outfit · top',jpeg]])
+  assert.deepEqual(waiting.map(p=>[p.name,p.url]),[['Rain outfit · top',jpeg]])
+})
+
+const item=name=>'/Game/Characters/Hero/Wardrobe/WI_'+name+'.WI_'+name
+const because=(part,name,reason,use='not-applied',read='unread')=>({...row(part,use,item(name),read),reason})
+// The rows of the clothing step: worn garments and ones which are not.
+const dressed=()=>[
+  row('Outfits','applied',item('Shirt')),
+  row('outfit','applied',item('Shirt')),
+  because('metalness','Shirt','The metalness of the ORM map is not applied.','not-applied','read'),
+  because('Feet','Boots','The import of clothing was cancelled.'),
+  because('Legs','Jeans','The item is an Epic asset.','not-applied','needs-epic'),
+  because('Outfits','Coat','Items stored in the package are not read.'),
+  because('Outfits','Cap','The file is not read.'),
+  {part:'Clothing/Other.uasset',read:'unread',use:'not-applied',source:'package',reason:'The file is not read.'},
+  because('Hair','Wig','The item is an Epic asset.'),
+  because('Peachfuzz','Fuzz','The item is an Epic asset.')]
+
+test('clothing is known by its item, and one which is not worn has its reason',()=>{
+  const {has,waiting}=parts(project(dressed()))
+  const clothes=list=>list.filter(part=>part.own).map(part=>[part.name,part.reason])
+  assert.deepEqual(clothes(has),[['Shirt',undefined]])
+  assert.deepEqual(clothes(waiting),[['Boots','The import of clothing was cancelled.'],
+    ['Jeans','The item is an Epic asset.'],['Coat',undefined],['Cap',undefined]])
+})
+
+test('the window shows the reason under the item which is not worn, and no empty line',async()=>{
+  const page=await open({state:project(dressed())})
+  const rows=all(page.window.main,node=>node.style.gridColumn==='1/-1')
+  assert.deepEqual(rows.map(node=>[node.className,node.textContent]),[
+    ['hair-worn','BootsThe import of clothing was cancelled.'],['hair-worn','JeansThe item is an Epic asset.']])
+  const [name,reason]=classed(rows[0],'hair-worn-text')[0].children
+  assert.deepEqual([name.textContent,name.attributes.translate,reason.textContent,reason.attributes.translate],
+    ['Boots','no','The import of clothing was cancelled.',undefined])
+  const tile=classed(page.window.main,'hair-tile').find(node=>node.textContent==='Coat')
+  assert.equal(tile.children.length,2)
+  assert.doesNotMatch(page.window.main.textContent,/Items stored|The file is not read|metalness/)
 })
 
 // The window on a made up editor. rows: what the library holds.

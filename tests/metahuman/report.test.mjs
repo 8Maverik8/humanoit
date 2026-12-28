@@ -44,6 +44,14 @@ test('rows of some parts are replaced where the first of them was',()=>{
   assert.deepEqual(replaceRows(report([row('a')]),['Hair'],[row('Hair')]).rows,[row('a'),row('Hair')])
 })
 
+test('rows which a function picks, those of one item, are replaced and no others',()=>{
+  const one='/Game/one',two='/Game/two'
+  const before=report([row('outfit','read','applied',{source:two}),row('Outfits','unread','not-applied',{source:one}),
+    row('outfit','read','applied',{source:'/Game/three'}),row('outfit hidden skin','unread','not-applied',{source:one})])
+  const added=[row('outfit','read','applied',{source:one})]
+  assert.deepEqual(replaceRows(before,item=>item.source===one,added).rows,[before.rows[0],...added,before.rows[2]])
+})
+
 test('replaced rows stay within the limits, and the rows left out are counted',()=>{
   const last=n=>row('report','read','not-applied',{reason:n+' more rows were left out.'})
   const full=report([row('Hair','needs-epic','not-applied'),...Array.from({length:198},(_,i)=>row('part '+i)),last(7)])

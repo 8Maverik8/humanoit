@@ -11,7 +11,7 @@ const plain=records=>records.forEach(record=>{if(record)record.method=0})
 const file=bytes=>({name:'Hero.mhpkg',arrayBuffer:async()=>bytes.slice().buffer})
 
 // The page side of the protocol, with the given decompressor.
-async function run(bytes,{unpack,options}={}){
+async function run(bytes,{unpack,options,accept}={}){
   const messages=[]
   let handle
   const done=new Promise(resolve=>{
@@ -25,11 +25,11 @@ async function run(bytes,{unpack,options}={}){
         try{handle({id:sent.id,data:await unpack({...sent,blocks}),hashChecked:false})}
         catch(e){handle({id:sent.id,error:e.message,code:e.code})}
       })
-      else if(sent.result||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+      else if(sent.result||sent.clothing||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
     // The synthetic packages name their buffers by SHA-256.
     },{hash:rawHash,...options})
   })
-  handle({file:file(bytes),decompress:!!unpack})
+  handle({file:file(bytes),accept,decompress:!!unpack})
   return {final:await done,messages}
 }
 
@@ -189,10 +189,63 @@ test('running out of memory asks to close other projects',async()=>{
   assert.equal(final.error,'Could not read this package. Close other projects and try again.')
 })
 
-test('a clothing package is refused',async()=>{
-  const outfit=archive({'Hero.uasset':characterAsset()},manifest({assetType:'OutfitClothing'}))
-  assert.equal((await run(outfit,{unpack:decompress})).final.error,
-    'Unsupported or damaged MetaHuman package · clothing packages are not supported')
+const both=['Character','OutfitClothing']
+const outfit=(files={})=>archive({'Hero.uasset':characterAsset(),...files},manifest({assetType:'OutfitClothing'}))
+const refusal='Unsupported or damaged MetaHuman package · clothing packages are not supported'
+
+test('clothing is refused in the old words unless the page accepts it',async()=>{
+  const clothing=()=>assert.fail('Clothing was not asked for.')
+  for(const accept of [undefined,['Character']])
+    assert.equal((await run(outfit(),{accept,unpack:decompress,options:{clothing}})).final.error,refusal)
+})
+
+test('clothing comes back with its buffers moved and its maps counted',async()=>{
+  const shared=new Float32Array([1,2,3,4,5,6]),whole=new Uint16Array([7,8])
+  let made
+  const clothing=async(pkg,{encode})=>{
+    assert.deepEqual([pkg.kind,pkg.root],['OutfitClothing','Hero.uasset'])
+    const maps=[]
+    for(const n of [1,2,3])maps.push(await encode({n}))
+    return made={maps,whole,head:shared.subarray(0,2),body:{positions:shared.subarray(2)},none:null,report:[]}
+  }
+  const {final,messages}=await run(outfit({'Extra.uasset':new Uint8Array(8)}),
+    {accept:both,options:{clothing,encode:async({n})=>({bytes:new Uint8Array([n])})}})
+  assert.deepEqual(messages.filter(m=>m.progress!==undefined).map(m=>m.progress),[0,1,2,3])
+  const {whole:moved,head,body,maps,report}=final.clothing
+  assert.deepEqual([[...moved],[...head],[...body.positions],maps.map(m=>m.bytes[0])],[[7,8],[1,2],[3,4,5,6],[1,2,3]])
+  // Views of one buffer got their own, and nothing was copied besides them.
+  assert.equal(final.transferred.length,6)
+  assert.equal(whole.byteLength,0)
+  assert.equal(made.head.byteLength,0)
+  assert.equal(shared.byteLength,24)
+  assert.deepEqual(report,[{part:'other assets',read:'unread',use:'not-applied',source:'Extra.uasset',reason:'1 further assets are not read.'}])
+})
+
+test('clothing without a decompressor gives its own code',async()=>{
+  const needs=(input,{decompress})=>decompress({method:3,compressor:3,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})
+  // The reader may fail, or go on without the map which it could not unpack.
+  for(const clothing of [async(...args)=>needs(...args),async(...args)=>{
+    try{await needs(...args)}catch{}
+    return {report:[]}
+  }]){
+    const {final}=await run(outfit(),{accept:both,options:{clothing}})
+    assert.deepEqual([final.code,final.clothing],['decompressor',undefined])
+  }
+})
+
+test('running out of memory on clothing asks to close other projects',async()=>{
+  const clothing=async()=>{throw new RangeError('Array buffer allocation failed')}
+  const {final}=await run(outfit(),{accept:both,options:{clothing}})
+  assert.equal(final.error,'Could not read this package. Close other projects and try again.')
+})
+
+test('a character is read the same when clothing is accepted too',async()=>{
+  const bytes=character({states})
+  const clothing=()=>assert.fail('This is not clothing.')
+  const plain=await run(bytes,{unpack:decompress})
+  const asked=await run(bytes,{accept:both,unpack:decompress,options:{clothing}})
+  assert.deepEqual(asked.messages,plain.messages)
+  assert.ok(plain.final.result)
 })
 
 test('the chest map goes back only when the body colour is made from the tone',async()=>{
@@ -214,6 +267,58 @@ test('the body colour is baked from the maps of the package and its buffers are 
   assert.deepEqual(messages.slice(0,-1).map(message=>message.progress),[1,2])
   assert.deepEqual([Object.keys(done.baked),done.used,done.transfer.length],
     [['mapFaceBaseColor','mapBodyBaseColor'],[],2])
+})
+
+const dressed=()=>character({states,records:plain,selections:{Outfits:path('WI_Top')}})
+
+test('a character comes with one entry for each item of its clothing, and moves their buffers',async()=>{
+  const made=new Float32Array([1,2,3])
+  const clothes=async(pkg,wanted)=>wanted.map(({slot,item})=>({item,slot,used:[],clothing:{positions:made}}))
+  const {final}=await run(dressed(),{unpack:decompress,options:{clothes}})
+  assert.deepEqual(Object.keys(final).filter(key=>key!=='transferred'),['result','images','garments'])
+  assert.ok(!('garmentItems' in final.result))
+  assert.deepEqual([final.garments.length,final.garments[0].item],[1,path('WI_Top')])
+  assert.deepEqual([...final.garments[0].clothing.positions],[1,2,3])
+  // Moved to the page, not copied.
+  assert.equal(made.length,0)
+})
+
+test('a character without clothing gives an empty list and reads none',async()=>{
+  let called=false
+  const {final}=await run(character({states,records:plain}),{options:{clothes:async()=>{called=true}}})
+  assert.deepEqual(final.garments,[])
+  assert.ok(!('garmentItems' in final.result))
+  assert.equal(called,false)
+})
+
+test('clothing which cannot be read at all costs the character nothing',async()=>{
+  for(const [error,reason] of [[Error('no clothes'),'no clothes'],[new RangeError('full'),/Could not read/]]){
+    const {final}=await run(dressed(),{options:{clothes:async()=>{throw error}}})
+    assert.equal(final.result.states.face.version,1)
+    assert.equal(final.garments[0].item,path('WI_Top'))
+    assert.match(final.garments[0].reason,new RegExp(reason))
+  }
+})
+
+test('the refusal of a busy or missing decompressor keeps its reason and code for every buffer',async()=>{
+  const clothes=async(pkg,wanted,{decompress})=>{
+    const seen=[]
+    for(let i=0;i<2;i++)try{
+      await decompress({method:3,compressor:8,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})
+    }catch(e){seen.push([e.message,e.code])}
+    return wanted.map(item=>({...item,seen}))
+  }
+  const busy=()=>{throw Object.assign(Error('busy'),{code:'decompressor'})}
+  const made=await run(dressed(),{unpack:busy,options:{clothes}})
+  assert.deepEqual(made.final.garments[0].seen,[['busy','decompressor'],['busy','decompressor']])
+  assert.equal(made.messages.filter(message=>message.optional).length,1)
+  const none=await run(dressed(),{options:{clothes}})
+  assert.equal(none.final.garments[0].seen[1][1],'decompressor')
+})
+
+test('the reader of clothing refuses a package without an outfit',async()=>{
+  const {final}=await run(outfit(),{accept:both,unpack:decompress})
+  assert.equal(final.error,'Unsupported MetaHuman clothing · expected one outfit, found 0')
 })
 
 // A canvas whose PNG size is bytesPerPixel for every pixel.

@@ -438,6 +438,32 @@ export function editRegion(item,key,group,property,value){
   return item.regions[key]
 }
 
+// Maps of a garment with its own skin weights stay in the asset store, and
+// its materials keep their hashes. The bytes never count toward the wardrobe.
+const storedMap=/^asset:([0-9a-f]{64})/
+const maxItemAssets=4,maxAssets=12
+function itemAssets(item){
+  const ids=new Set()
+  for(const {material} of Object.values(item.regions)){
+    for(const value of Object.values(material)){
+      const id=typeof value==='string'&&storedMap.exec(value)?.[1]
+      if(id)ids.add(id)
+    }
+  }
+  return ids
+}
+export function wardrobeAssets(wardrobe){
+  return Array.from(new Set(wardrobe?.items.flatMap(item=>Array.from(itemAssets(item)))))
+}
+function checkAssets(items){
+  for(const item of items){
+    const {size}=itemAssets(item)
+    if(size&&!item.geometry?.skin)throw Error('Only a garment with its own skin weights can use stored maps.')
+    if(size>maxItemAssets)throw Error('Use up to 4 stored maps on one garment.')
+  }
+  if(wardrobeAssets({items}).length>maxAssets)throw Error('Use up to 12 stored garment maps in one project.')
+}
+
 // In the archive, store each image once even if panels share a print.
 // Runtime state stays plain and independently editable by the region inspector.
 function textureTable(){
@@ -456,6 +482,7 @@ function textureTable(){
 }
 export function packWardrobe(wardrobe){
   if(wardrobe==null)return undefined
+  checkAssets(wardrobe.items)
   const {maps,intern}=textureTable()
   const items=wardrobe.items.map(item=>{
     // Check gather density on hidden layers too, without rebuilding a mesh.
@@ -504,6 +531,7 @@ export function normalizeWardrobe(input){
     }
     result.items.push(garment)
   }
+  checkAssets(result.items)
   result.selected=ids.has(input.selected)?input.selected:result.items[0]?.id??null
   return result
 }

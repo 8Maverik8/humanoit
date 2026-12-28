@@ -1,10 +1,14 @@
 // Reads a MetaHuman package off the main thread.
-// In: {file, decompress}. Out: {progress} with the number of maps prepared, then
-// {result, images} or {error, code}. With decompress, each compressed buffer goes
-// to the page as {id, method, compressor, rawSize, rawHash, data, sizes} and
-// comes back as {id, data, hashChecked} or {id, error}. A buffer which comes with
-// rawHash is verified here. A buffer of a picture is sent with optional: true,
-// and whatever happens to it costs only the picture.
+// In: {file, accept, decompress}. accept lists the kinds of package the page can
+// take, ['Character'] without it. Out: {progress} with the number of maps
+// prepared, then {result, images, garments} for a character, {clothing} for
+// outfit clothing, or {error, code}. garments has one entry for every item of
+// clothing which the character carries, see readCharacterClothing. With decompress, each compressed
+// buffer goes to the page as {id, method, compressor, rawSize, rawHash, data,
+// sizes} and comes back as {id, data, hashChecked} or {id, error}. A buffer
+// which comes with rawHash is verified here. A buffer of a picture or of the
+// clothing of a character is sent with optional: true, and whatever happens to
+// it costs only that.
 //
 // The second job reads shared textures of the user's Unreal. In: {textures:
 // [{id, name, bytes}], decompress}. Out: {textures:[{id, payload, format,
@@ -19,6 +23,8 @@
 // naming what was read so that the page can say whether it is the listed one and
 // shade what of the darkening of the skin was not taken.
 import {blake3} from './blake3.js'
+import {openPackage} from './package.js'
+import {readClothing,readCharacterClothing} from './clothing-source.js'
 import {readMetaHumanProject,mapSlots,cavitySlots} from './project.js'
 import {readSharedTexture} from './texture.js'
 import {bakeMouth} from './epic-mouth.js'
@@ -34,6 +40,21 @@ const mismatch='The unpacked data does not match its checksum.'
 // Names from the file can be very long.
 const short=v=>typeof v==='string'&&v.length>maxText?v.slice(0,maxText):v
 const shortRow=row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,short(v)]))
+
+// The buffers of all typed arrays in a value, to move them to the page. A view
+// of a part of a buffer is first replaced by its own copy.
+function buffers(value,found=new Set()){
+  if(!value||typeof value!=='object')return found
+  for(const [key,item] of Object.entries(value)){
+    if(!ArrayBuffer.isView(item)){
+      buffers(item,found)
+      continue
+    }
+    const own=item.byteLength===item.buffer.byteLength?item:(value[key]=item.slice())
+    found.add(own.buffer)
+  }
+  return found
+}
 
 // Decoded RGBA pixels as an opaque PNG of at most 4K and 40 MB. The pixels are
 // changed in place.
@@ -117,9 +138,9 @@ async function bake(message,{ask,decompress,hash,decodePng,progress}){
 }
 
 // Returns the handler of the messages from the page.
-export function createReader(post,{read=readMetaHumanProject,
+export function createReader(post,{read=readMetaHumanProject,clothing=readClothing,
   encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3,decodePng=canvasPixels,
-  pictures=readItemPictures}={}){
+  pictures=readItemPictures,clothes=readCharacterClothing}={}){
   const waiting=new Map(),asked=new Map()
   let next=0
 
@@ -159,7 +180,7 @@ export function createReader(post,{read=readMetaHumanProject,
       if(!pending)return
       return message.error===undefined?pending.resolve(message.bytes):pending.reject(Error(message.error))
     }
-    let missing=false,prepared=0
+    let missing=false,prepared=0,outfit=false
     const decompress=message.decompress?input=>request(input):()=>{missing=true;throw Error(noDecompressor)}
     try{
       if(message.bake){
@@ -181,6 +202,18 @@ export function createReader(post,{read=readMetaHumanProject,
         post({progress:++prepared})
         return encode(image)
       })
+      if(message.accept?.includes('OutfitClothing')){
+        const pkg=openPackage(bytes,{kinds:message.accept})
+        if(pkg.kind==='OutfitClothing'){
+          outfit=true
+          const garment=await clothing(pkg,{decompress,hash,encode:counted})
+          // A map which could not be unpacked is only a report row in there.
+          if(missing)return post({error:noDecompressor,code:'decompressor'})
+          if(pkg.others.length)garment.report.push({part:'other assets',read:'unread',use:'not-applied',
+            source:pkg.others.join(', ').slice(0,200),reason:pkg.others.length+' further assets are not read.'})
+          return post({clothing:garment},[...buffers(garment)])
+        }
+      }
       const {result,images}=await read(bytes,{decompress,...counted&&{encode:counted}})
       // A package without compressed data opens without a decompressor.
       if(missing)return post({error:noDecompressor,code:'decompressor'})
@@ -188,18 +221,28 @@ export function createReader(post,{read=readMetaHumanProject,
       result.warnings=result.warnings.map(short)
       result.cannotAssemble=short(result.cannotAssemble)
       // A busy or missing decompressor costs one wait at most.
-      let refused=!message.decompress
-      try{
-        result.pictures=await pictures(bytes,result.report,{decompress:async input=>{
-          if(refused)throw Error(noDecompressor)
-          try{return await request(input,true)}
-          catch(e){
-            // Without the code it is this buffer which failed, the next may do.
-            if(e.code==='decompressor')refused=true
-            throw e
-          }
-        }})
-      }catch{/* A character needs no pictures. */}
+      let refused=message.decompress?null:Object.assign(Error(noDecompressor),{code:'decompressor'})
+      const spare=async input=>{
+        if(refused)throw refused
+        try{return await request(input,true)}
+        catch(e){
+          // Without the code it is this buffer which failed, the next may do.
+          if(e.code==='decompressor')refused=e
+          throw e
+        }
+      }
+      try{result.pictures=await pictures(bytes,result.report,{decompress:spare})}
+      catch{/* A character needs no pictures. */}
+      // The clothing which the package carries. It costs the character nothing.
+      const wanted=result.garmentItems??[]
+      delete result.garmentItems
+      let garments=[]
+      if(wanted.length)try{
+        garments=await clothes(openPackage(bytes),wanted,{decompress:spare,hash,encode:counted})
+      }catch(e){
+        const reason=e instanceof RangeError?unreadable:short(String(e?.message??e))
+        garments=wanted.map(({slot,item})=>({item,slot,reason}))
+      }
       // Only the maps of the project go back to the page.
       // The chest map too, when the tone of the body starts from it.
       const placed={...mapSlots,...cavitySlots,...toneWanted(result)&&{Chest_Basecolor:true}}
@@ -207,10 +250,9 @@ export function createReader(post,{read=readMetaHumanProject,
       const kept=Object.fromEntries(Object.entries(images).filter(([entry])=>used.has(entry)))
       for(const group of Object.values(result.synthesized))
         for(const slot of Object.keys(group))if(!Object.hasOwn(placed,slot))delete group[slot]
-      const transfer=new Set(Object.values(kept).flatMap(image=>image?.bytes?[image.bytes.buffer]:[]))
-      post({result,images:kept},[...transfer])
+      post({result,images:kept,garments},[...buffers({images:kept,garments})])
     }catch(e){
-      if((message.textures||message.bake)&&missing)return post({error:noDecompressor,code:'decompressor'})
+      if((message.textures||message.bake||outfit)&&missing)return post({error:noDecompressor,code:'decompressor'})
       post({error:e instanceof RangeError?unreadable:short(String(e?.message??e))})
     }
   }

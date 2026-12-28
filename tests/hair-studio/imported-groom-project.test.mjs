@@ -186,10 +186,10 @@ test('strands loaded from a file by hand are not exported',async t=>{
   const {ctx,load}=await panel({look:{},attachments:{}},file('next.hgr','9'))
   assert.equal(epicExportBlock(ctx.s,'glb'),undefined)
   await load()
-  assert.match(epicExportBlock(ctx.s,'glb'),/hairstyles of your Unreal Engine/)
+  assert.match(epicExportBlock(ctx.s,'glb'),/wears imported hair, brows or lashes/)
   // A file saved without the mark is refused as well, until it is removed.
   delete ctx.s.attachments.groomHair.epic
-  assert.match(epicExportBlock(ctx.s,'glb'),/hairstyles of your Unreal Engine/)
+  assert.match(epicExportBlock(ctx.s,'glb'),/wears imported hair, brows or lashes/)
   delete ctx.s.attachments.groomHair
   assert.equal(epicExportBlock(ctx.s,'glb'),undefined)
 })
@@ -639,7 +639,7 @@ test('the editor refuses before any export notice',async t=>{
   // Only the format check and the bone name preference run first.
   assert.deepEqual(calls.filter(n=>n!=='preference'&&n!=='isCharacterFile'),[])
   for(const kind of ['glb','obj','assembly','animation','game'])
-    await assert.rejects(exportAsset({s:worn(all())},kind),/hairstyles of your Unreal Engine/,kind)
+    await assert.rejects(exportAsset({s:worn(all())},kind),/wears imported hair, brows or lashes/,kind)
   assert.ok(!calls.includes('confirmHairExport'))
   for(const kind of ['glb','obj','assembly','animation','game'])
     assert.equal(await exportAsset({s:worn({})},kind),false,kind)
@@ -678,7 +678,7 @@ test('both export paths tell the hair terms about imported hair',async t=>{
     asked.length=0
     const ctx={s:{engine:'epic',look:{},attachments}}
     // Imported strands stop the export itself before the hair terms.
-    if(attachments)await assert.rejects(exportAsset(ctx,'game'),/hairstyles of your Unreal Engine/)
+    if(attachments)await assert.rejects(exportAsset(ctx,'game'),/wears imported hair, brows or lashes/)
     else await exportAsset(ctx,'game')
     pendingExportTerms(ctx,'animation')
     assert.deepEqual(asked,[...(attachments?[]:[['game',imported]]),['animation',imported]])
@@ -728,7 +728,7 @@ test('the assistant refuses imported strands and exports without them',async t=>
   t.after(()=>delete globalThis.stub)
   const ctx={s:worn(all()),origin:{},task:async()=>({file:'a.glb'})}
   const send=()=>run(ctx,'humanoit_export',{preset:'rigged'},{signal:new AbortController().signal,progress(){}})
-  await assert.rejects(send(),/hairstyles of your Unreal Engine/)
+  await assert.rejects(send(),/wears imported hair, brows or lashes/)
   assert.deepEqual(calls,[])
   ctx.s=worn({})
   assert.deepEqual(await send(),{file:'a.glb'})

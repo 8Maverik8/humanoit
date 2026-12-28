@@ -4,6 +4,7 @@ import {isRigged} from '../rig/modes.js'
 import {validAsset} from '../platform/project-file.js'
 import {groomExportBlock} from '../hair-studio/groom/project.js'
 import {epicExportBlock} from '../metahuman/epic.js'
+import {skinExportBlock} from '../clothing/own-skin.js'
 
 export async function run(ctx,name,args,{signal,progress,guard}){
   signal.throwIfAborted()
@@ -71,7 +72,7 @@ async function exportGlb(ctx,{preset,name,textureSize=ctx.resolution,textures,bo
   if(preset==='animation'&&!isRigged(ctx.s))
     throw new CommandError('Build the animation rig in Pose → Rigging first.')
   const kind=preset==='rigged'?'glb':preset
-  const blocked=groomExportBlock(ctx.s,kind)??epicExportBlock(ctx.s,kind)
+  const blocked=groomExportBlock(ctx.s,kind)??epicExportBlock(ctx.s,kind)??skinExportBlock(ctx.s.wardrobe?.items,kind)
   if(blocked)throw new CommandError(blocked)
   const {pendingExportTerms}=await import('../app/download.js')
   signal.throwIfAborted()

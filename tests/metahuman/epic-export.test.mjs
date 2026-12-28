@@ -23,7 +23,7 @@ test('hairstyles of the user\'s Unreal block what holds strands, whatever the ma
   const all=['glb','obj','assembly','animation','game','faceCurves','voice']
   for(const slot of ['groomHair','groomBrows','groomLashes'])for(const maps of [true,false]){
     assert.deepEqual(blocked(state({[slot]:{id:'a',epic:true}},maps)),all,slot)
-    assert.match(epicExportBlock(state({[slot]:{id:'a',epic:true}},maps),'voice'),/hairstyles.*Save the editable project/)
+    assert.match(epicExportBlock(state({[slot]:{id:'a',epic:true}},maps),'voice'),/imported hair, brows or lashes.*save the editable project/)
   }
   // With Epic maps as well, the maps keep their own rule.
   assert.deepEqual(blocked(state({groomHair:{id:'a',epic:true},mapEyeMask:{id:'b',epic:true}})),

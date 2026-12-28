@@ -492,6 +492,18 @@ test('a payload stored outside the file is unread',async()=>{
   assert.match(only(out,'body state').reason,/not stored/)
 })
 
+test('the clothing to read is that of the package, without hair, and above 16 items has a reason',async()=>{
+  const wear=choices=>({SlotSelections:list(choices.map(([slot,item])=>selection(slot,item)))})
+  const out=await read(character({states,instance:wear([['Hair',path('WI_Hair')],['Beard',path('WI_Beard')],
+    ['Outfits','/MetaHumanCharacter/Clothing/WI_C.WI_C'],['Outfits',path('WI_Top')],['Shoes',path('WI_Shoes')]])}))
+  assert.deepEqual(out.garmentItems,[{slot:'Outfits',item:path('WI_Top')},{slot:'Shoes',item:path('WI_Shoes')}])
+  const items=Array.from({length:18},(_,i)=>path('WI_'+i))
+  const many=await read(character({states,instance:wear(items.map(item=>['Outfits',item]))}))
+  assert.deepEqual(many.garmentItems.map(x=>x.item),items)
+  assert.deepEqual(many.garmentItems.map(x=>x.reason),
+    items.map((_,i)=>i<16?undefined:'Only 16 items of clothing are read.'))
+})
+
 test('older trailers and engines 5.4 and 5.5 are read',async()=>{
   for(const options of [{trailerVersion:0},{trailerVersion:1},{ue5:1012},{ue5:1015}]){
     const out=await read(character({states,...options}))

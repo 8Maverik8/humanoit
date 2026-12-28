@@ -27,6 +27,29 @@ function thumbnail(bytes){
   return jpg
 }
 
+// Garment maps the wardrobe names by hash, with the limits in src/app/storage.js.
+// Companion bundles this file, so it takes nothing from the clothing sources.
+async function checkGarmentMaps(wardrobe,files,digest){
+  if(!wardrobe)return
+  const ids=new Set()
+  for(const item of JSON.parse(new TextDecoder().decode(wardrobe))?.items??[]){
+    for(const {material} of Object.values(item?.regions??{})){
+      for(const value of Object.values(material??{})){
+        const id=typeof value==='string'&&/^asset:([0-9a-f]{64})/.exec(value)?.[1]
+        if(id)ids.add(id)
+      }
+    }
+  }
+  let total=0
+  for(const id of ids){
+    const bytes=files['assets/'+id]
+    if(!bytes||bytes.length<24||bytes.length>40e6||(total+=bytes.length)>100e6||await digest(bytes)!==id)throw Error()
+    const head=new DataView(bytes.buffer,bytes.byteOffset,24)
+    if(head.getUint32(0)!==0x89504e47||head.getUint32(4)!==0x0d0a1a0a||head.getUint32(12)!==0x49484452||
+      [16,20].some(at=>head.getUint32(at)<1||head.getUint32(at)>4096))throw Error()
+  }
+}
+
 // A failed or incomplete transfer must never replace a working project.
 // Match the archive budgets and attachment checks in src/app/storage.js.
 async function validate(bytes,digest){
@@ -51,6 +74,7 @@ async function validate(bytes,digest){
     for(const {id} of Object.values(doc.attachments||{})){
       if(!/^[0-9a-f]{64}$/.test(id)||await digest(files['assets/'+id])!==id)throw Error()
     }
+    await checkGarmentMaps(files['wardrobe.json'],files,digest)
     return !!thumbnail(files)
   }catch{throw problem(400,'The project bundle is incomplete or invalid. Nothing was saved.')}
 }

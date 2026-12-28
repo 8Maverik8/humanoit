@@ -155,7 +155,7 @@ An optional `class-defaults.json` of your own, of up to 64 KB, in the root of th
 
 If `HUMANOIT_METAHUMAN` names a folder which cannot be opened, or the default folder is there but cannot be read, for example on a disconnected disk, the state is **Folder not found**. Connect the disk and try again.
 
-Importing a `.mhpkg` takes three groups from these files, each as a whole and independent of the others. If something of a group is missing, cannot be read or uses a setting which is not drawn, that part stays Humanoit's. The reason is written to the import report, which the project file keeps and no window shows. After the import the **Imported character** window, also in the menu, lists the parts of the character.
+Importing a `.mhpkg` takes three groups from these files, each as a whole and independent of the others. If something of a group is missing, cannot be read or uses a setting which is not drawn, that part stays Humanoit's. The reason is written to the import report, which the project file keeps and no window shows, except for clothing of the package which is not worn. After the import the **Imported character** window, also in the menu, lists the parts of the character.
 
 - **Eyes**: the iris, sclera, veins and shell. When the `.mhpkg` names no iris pattern, Humanoit chooses one and the report says so.
 - **Teeth, gums and tongue**: colour, roughness, specular and normal maps baked from the teeth material. Occlusion is baked into the colour. Scattering and depth offset are not drawn.
@@ -163,6 +163,8 @@ Importing a `.mhpkg` takes three groups from these files, each as a whole and in
 - **Body colour** (only for a character without a body colour map of its own, that is, with the texture overrides off or without one for the body): the body map without a tone, from the `.mhpkg` or from the shared body maps, is tinted by `U`, `BodyBias` and `BodyGain` of the file, else of the `skin` entries of `class-defaults.json` (`U`, `BodyBias.X`, `.Y`, `.Z` and `BodyGain.X`, `.Y`, `.Z`), and the lower part of the face map takes the chest tone. The other numbers come from the skin material function of your folder. The map without a tone is never drawn as it is: if a number or a file is missing, Humanoit's own body stays and the report says why. The body relief and the tint of the palms and nails are not added. These four maps do not count towards the state of the shared look. The maps made here fall under the same export block.
 
 A character with such maps cannot be exported as an assembly, and with its texture overrides on also not as GLB, OBJ, animation, game package or texture maps. This block is temporary. Saving the `.humanoit` project, the character files and the CSV exports are not affected.
+
+The clothing which a `.mhpkg` carries is put on during the import, after the hair. Each garment is taken as it was made for the body of the character; Humanoit does not adjust it to another body. **Skip clothing** leaves all of it off. In the **Imported character** window a garment which is worn is listed with what the character has, and one which is not is listed with the reason, if one is known. A model cannot be exported yet while such a garment is in the wardrobe, even hidden. Saving the `.humanoit` project keeps it.
 
 ## File inventory
 

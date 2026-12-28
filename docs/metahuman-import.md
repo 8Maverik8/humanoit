@@ -1,6 +1,6 @@
 # Import a MetaHuman character
 
-A `.mhpkg` file holds an editable MetaHuman character. Humanoit opens it as a new project with its body, face, skin, eyes, mouth, hair, brows and lashes. The open project is not changed. Humanoit includes no Epic files. It reads your package and, if you set it up, files from your own Unreal Engine.
+A `.mhpkg` file holds an editable MetaHuman character. Humanoit opens it as a new project with its body, face, skin, eyes, mouth, hair, brows, lashes and clothing. The open project is not changed. Humanoit includes no Epic files. It reads your package and, if you set it up, files from your own Unreal Engine.
 
 ## What you need
 
@@ -15,6 +15,7 @@ A `.mhpkg` file holds an editable MetaHuman character. Humanoit opens it as a ne
 1. Choose **Import file** on the start screen or in the menu.
 2. Choose the `.mhpkg` file. The window **Import MetaHuman** shows the progress. **Cancel** stops the reading and creates nothing.
 3. The character opens, then its hair is added. **Skip hair** leaves the character without the imported hair.
+4. Then its clothing is put on. **Skip clothing** leaves the character without the imported garments.
 
 ## What is brought over
 
@@ -27,7 +28,17 @@ A `.mhpkg` file holds an editable MetaHuman character. Humanoit opens it as a ne
 | Mouth | With the shared look, the teeth, gums and tongue maps. Without it, Humanoit's own mouth. |
 | Hair, brows, lashes | The styles the character wears, as editable strands. They come from the package or from your shared look folder. |
 
-Not brought over: clothing, beard, mustache, makeup, freckles and accents, material overrides, the file's own teeth and gum settings, DNA, hair cards, low levels of detail, hair guides and hair physics.
+Not brought over: beard, mustache, makeup, freckles and accents, material overrides, the file's own teeth and gum settings, DNA, hair cards, low levels of detail, hair guides and hair physics.
+
+## Clothing
+
+The garments of the file are put on after the hair. **Skip clothing** leaves them off.
+
+- **Clothing** lists them one by one. You can hide or remove each one.
+- They are taken as made for this body. They are not fitted to other bodies.
+- They follow the joints. There is no cloth simulation.
+- A small gap at the armhole is possible with raised arms.
+- While such a garment is in the wardrobe, even hidden, these exports are refused: GLB, OBJ, animation, game package, assembly and voice takes. Saving the `.humanoit` project still works. To export a model, remove the garment.
 
 ## Imported character
 
@@ -35,23 +46,24 @@ The window **Imported character** opens after an import. Open it again with **Im
 
 - **Can be used on other characters** lists the worn hair, brows and lashes. Turn on **Add** and choose **Add to library** to keep them for other characters. They go to the catalog **Imported**, and you can move them with [**Catalog and type**](hair.md#catalogs-and-types). This needs a Projects folder. Styles from your shared look folder show **In library** already.
 - **This character has** shows the parts which were applied.
-- **In the file, not added yet** lists parts which the file names and the character did not get, such as clothing.
+- **In the file, not added yet** lists parts which the file names and the character did not get.
 
 ## What the project stores
 
-The project holds the converted body and face, the texture maps, the hair strands with the head shape they are fitted to, an import report and a short record of the source. The report also keeps up to 12 small pictures of the package's clothing items. The `.mhpkg` file itself is not copied. The files of your Unreal Engine are covered by its EULA, including what the project keeps from them.
+The project holds the converted body and face, the texture maps, the hair strands with the head shape they are fitted to, the shape, skin weights and maps of each garment, an import report and a short record of the source. The report also keeps up to 12 small pictures of the package's clothing items. The `.mhpkg` file itself is not copied. The files of your Unreal Engine are covered by its EULA, including what the project keeps from them.
 
 ## Export
 
-Some exports are refused while a character uses Epic material. This block is temporary.
+Some exports are refused while a character uses Epic material, imported hair or imported garments. This block is temporary.
 
 | The character has | Refused |
 | --- | --- |
 | Eye, mouth or skin maps made from your shared look, with **Style → Textures → Enable texture overrides** on | GLB, OBJ, animation, game package, texture maps, voice and face animation takes |
 | The same maps, with the overrides on or off | Assembly |
 | Imported hair, brows or lashes, including strands loaded from an `.hgr` file | GLB, OBJ, animation, game package, assembly, facial hair curves, voice and face animation takes |
+| Imported garments in the wardrobe, even hidden | GLB, OBJ, animation, game package, assembly, voice takes |
 
-Saving the `.humanoit` project, character files and CSV measurements still work. The color and normal maps of the package alone do not block an export. To export a model, turn off the texture overrides and remove the imported hair, brows and lashes in **Hair**.
+Saving the `.humanoit` project, character files and CSV measurements still work. The color and normal maps of the package alone do not block an export. To export a model, turn off the texture overrides, remove the imported hair, brows and lashes in **Hair** and remove the imported garments in **Clothing**.
 
 ## Limitations
 

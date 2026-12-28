@@ -4,7 +4,6 @@
 import {attr,button,div,h,icon,info,span,titleRow,toggle} from './ui.js'
 import {groomTitle,importedCatalog,ownName,wornRow} from '../hair-studio/catalog.js'
 import {groomSkin,groomSlots} from '../hair-studio/groom/project.js'
-import {clothingPart} from '../metahuman/report.js'
 
 // Loaded when the window opens.
 const storage=()=>import('./storage.js'),panel=()=>import('../hair-studio/groom/panel.js'),
@@ -23,8 +22,13 @@ const settle=400
 // Around the figure in the Body picture: the margin on each side, and the alpha
 // up to which a pixel is not part of it.
 const margin=.06,faint=32
+// Every other row which names an item of the character is about clothing, its
+// part being the slot of the item.
+const notClothing=/^(Hair|Eyebrows|Eyelashes|Beard|Mustache|Peachfuzz|makeup)$/
+// Reasons which say what was not looked at, not what is wrong with an item.
+const unsaid=new Set(['Items stored in the package are not read.','The file is not read.'])
 
-// 'WI_SportOutfit_Top' is 'Sport outfit · top'.
+// 'WI_RainOutfit_Top' is 'Rain outfit · top'.
 function clothingName(source){
   const words=source.slice(source.lastIndexOf('.')+1).replace(/^WI_/,'').split('_')
     .map(word=>word.replace(/([a-z0-9])(?=[A-Z])/g,'$1 ')).join(' · ').toLowerCase()
@@ -67,10 +71,15 @@ export function importedParts(state,{styles,groomFileName,wornStyle}){
   either('Beard','Beard','UserRound')
   either('Mustache','Mustache','UserRound')
   const clothes=new Map()
-  for(const row of rows)if(clothingPart.test(row.part)&&row.source?.startsWith('/'))
-    clothes.set(row.source,clothes.get(row.source)||row.use==='applied')
-  for(const [source,used] of clothes)(used?has:waiting).push(
-    {name:clothingName(source),icon:'Shirt',own:true,url:pictures?.[source]})
+  for(const row of rows){
+    if(notClothing.test(row.part)||!row.source?.startsWith('/'))continue
+    const item=clothes.get(row.source)??{}
+    if(row.use==='applied')item.used=true
+    else if(row.use==='not-applied'&&row.reason&&!unsaid.has(row.reason))item.reason??=row.reason
+    clothes.set(row.source,item)
+  }
+  for(const [source,{used,reason}] of clothes)(used?has:waiting).push(
+    {name:clothingName(source),icon:'Shirt',own:true,url:pictures?.[source],...!used&&reason&&{reason}})
   either('makeup','Makeup','Brush')
   return {offers,has,waiting}
 }
@@ -229,6 +238,13 @@ export async function showImportedCharacter(ctx,modal,{deps}={}){
         place=image(part.url)
         place.onerror=()=>place.replaceWith(icon)
       }else if(part.picture)places[part.picture]=place
+      if(part.reason){
+        // A row of the whole width, so that the reason can be read.
+        const row=div('hair-worn',div('hair-worn-picture',place),
+          div('hair-worn-text',untranslated(info(part.name)),info(part.reason)))
+        row.style.gridColumn='1/-1'
+        return row
+      }
       const name=info(part.name)
       return div('hair-tile',place,part.own?untranslated(name):name)
     })))
