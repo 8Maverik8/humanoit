@@ -1,6 +1,6 @@
 // Local two-target bake. Albedo survives a glTF export, unlike view-dependent
 // corneal reflections and the dynamic tear line in cornea.js.
-import {irisNumber,materialConstants as mc,creatorEyesOn} from './creator-eyes.js'
+import {irisNumber,materialConstants as mc,creatorEyesOn,eyePatterns} from './creator-eyes.js'
 import {irisFibres,fibreSize} from './iris-fibres.js'
 import {shellSize,scleraMaps} from './sclera.js'
 import {irisPalette,paletteWidth,paletteHeight} from './iris-palette.js'
@@ -8,6 +8,39 @@ import {irisPalette,paletteWidth,paletteHeight} from './iris-palette.js'
 const sources=new Map()
 export const eyeTile=768
 let baker
+// A second baker for a project's larger atlas, kept only while it is in use.
+let wide,wideIdle
+const wideIdleMs=1000
+function dropWide(){
+  clearTimeout(wideIdle)
+  wide?.release()
+  wide=undefined
+}
+// Sizes the GPU could not draw. They are not tried again.
+const failedSizes=new Set()
+const warnSize=(size,reason)=>console.warn('The eye atlas of '+size+' px is not available: '+reason)
+function failSize(size,reason){
+  failedSizes.add(size)
+  warnSize(size,reason)
+}
+// Null when the GPU cannot draw this size.
+function wideBaker(size){
+  if(failedSizes.has(size))return null
+  if(wide&&(wide.size!==size||wide.lost()))dropWide()
+  if(!wide){
+    try{wide=makeBaker(size)}catch(error){
+      // A lost context says nothing about the size.
+      const report=error.contextLost?warnSize:failSize
+      report(size,error.message)
+      return null
+    }
+  }
+  // Both eyes and a slider drag share the context, then its memory is freed.
+  clearTimeout(wideIdle)
+  wideIdle=setTimeout(dropWide,wideIdleMs)
+  wideIdle?.unref?.()
+  return wide
+}
 function request(name,build){
   let rec=sources.get(name)
   if(!rec){
@@ -29,19 +62,127 @@ export async function prepareEyeMaps(pair){
 }
 export const prepareLookEyes=look=>creatorEyesOn(look)?prepareEyeMaps(look.creatorEyes):null
 
+// Authored eye maps of a project. One set for each five attachment ids,
+// shared by its owners.
+export const eyeMapNames=['palette','mask','normal','sclera','veins']
+const mapFormats={
+  palette:{srgb:true,mips:false,wrap:'CLAMP_TO_EDGE'},
+  mask:{srgb:false,mips:true,wrap:'CLAMP_TO_EDGE'},
+  normal:{srgb:false,mips:true,wrap:'CLAMP_TO_EDGE'},
+  sclera:{srgb:true,mips:true,wrap:'REPEAT'},
+  veins:{srgb:true,mips:true,wrap:'REPEAT'}
+}
+const mapSets=new Map()
+const setKey=ids=>eyeMapNames.map(name=>ids[name]).join()
+// The sclera and the vessels are kept no larger than the procedural ones,
+// unless the attachment asks for its source size.
+export async function fitEyeMap(name,image,fullSize=false){
+  if(fullSize||name!=='sclera'&&name!=='veins')return image
+  const scale=shellSize/Math.max(image.width,image.height)
+  if(scale>=1)return image
+  try{
+    return await createImageBitmap(image,{resizeWidth:Math.round(image.width*scale),
+      resizeHeight:Math.round(image.height*scale),resizeQuality:'high',
+      premultiplyAlpha:'none',colorSpaceConversion:'none'})
+  }finally{image.close()}
+}
+// Takes over the five images and returns the release of this owner. The last
+// release closes the images and deletes their textures.
+export function holdEyeMaps(ids,images,fullSize=false){
+  // A set of source size is apart from the shrunk one of the same files.
+  const key=(fullSize?fullPrefix:'')+setKey(ids)
+  let set=mapSets.get(key)
+  if(set)for(const name of eyeMapNames)images[name].close()
+  else mapSets.set(key,set={images,owners:0})
+  set.owners++
+  let held=true
+  return ()=>{
+    if(!held)return
+    held=false
+    if(--set.owners)return
+    mapSets.delete(key)
+    for(const name of eyeMapNames)set.images[name].close()
+    baker?.drop(key)
+    wide?.drop(key)
+  }
+}
+const fullPrefix='source:'
+// Optional keys of look.eyeMaps: the atlas size, and for each eye mesh its
+// own layout in atlas coordinates.
+const atlasSizes={min:eyeTile,max:4096,step:64}
+const layoutValues=2*770
+const atlasSize=value=>Number.isInteger(value)&&value>=atlasSizes.min&&value<=atlasSizes.max&&value%atlasSizes.step===0
+// A layout is base64 of little-endian floats, saved in pieces: a project takes
+// no string over 2048 characters.
+const layouts=new WeakMap()
+function decodeLayout(pieces){
+  if(!pieces.every(x=>typeof x==='string'&&x.length<=2048))return null
+  const text=pieces.join('')
+  if(text.length!==4*Math.ceil(4*layoutValues/3))return null
+  try{
+    const bytes=Uint8Array.from(atob(text),c=>c.charCodeAt(0))
+    if(bytes.length!==4*layoutValues)return null
+    const view=new DataView(bytes.buffer)
+    const uv=Float32Array.from({length:layoutValues},(_,i)=>view.getFloat32(4*i,true))
+    return uv.every(x=>x>=0&&x<=1)?uv:null
+  }catch{return null}
+}
+function layoutOf(pieces){
+  if(!Array.isArray(pieces))return null
+  let uv=layouts.get(pieces)
+  if(uv===undefined)layouts.set(pieces,uv=decodeLayout(pieces))
+  return uv
+}
+function eyeLayouts(value){
+  const right=layoutOf(value?.right),left=layoutOf(value?.left)
+  return right&&left&&Object.keys(value).length===2?{right,left}:null
+}
+const proceduralValues={
+  variation:[mc['Iris Color Hue Variation'],mc['Iris Color Value Variation']],
+  shade:mc['Iris Shadow Details Color'],
+  softness:mc['Pupil Feather Softness']
+}
+const unit=(value,min=0)=>Number.isFinite(value)&&value>=min&&value<=1
+const units=(value,length)=>Array.isArray(value)&&value.length===length&&value.every(x=>unit(x))
+// The loaded set that a look selects, or null for procedural eyes.
+export function lookEyeMaps(look){
+  const saved=look?.eyeMaps
+  if(look?.textureOverrides!==true||!saved)return null
+  const {pattern,ids}=saved
+  if(!eyePatterns.includes(pattern)||!eyeMapNames.every(name=>/^[0-9a-f]{64}$/.test(ids?.[name])))return null
+  const values={...proceduralValues,...saved.values}
+  if(Object.keys(values).length!==Object.keys(proceduralValues).length||
+    !units(values.variation,2)||!units(values.shade,3)||!unit(values.softness,.001))return null
+  const {size,layout}=saved
+  if(size!==undefined&&!atlasSize(size)||layout!==undefined&&!eyeLayouts(layout))return null
+  const plain=setKey(ids),full=fullPrefix+plain
+  const key=(size===undefined?[plain,full]:[full,plain]).find(x=>mapSets.has(x))
+  return key?{key,pattern,values,...size!==undefined&&{size}}:null
+}
+// The layouts of the eye meshes while the authored maps are drawn, or null.
+export function lookEyeLayout(look){
+  return creatorEyesOn(look)&&lookEyeMaps(look)?eyeLayouts(look.eyeMaps.layout):null
+}
+// The atlas size to bake for loaded maps.
+export function eyeBakeSize(maps){
+  const size=maps?.size
+  return size&&size!==eyeTile&&wideBaker(size)?size:eyeTile
+}
+
 const vertex=`#version 300 es
 void main(){
  vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
  gl_Position=vec4(2.*p-1.,0.,1.);
 }`
-const fragment=`#version 300 es
+const fragmentFor=size=>`#version 300 es
 precision highp float;
 uniform sampler2D picker,mask,normalMap,base,veins;
 uniform vec4 uvColors,ring,iris,pupil,sclera;
 uniform vec3 shade,globalTint,ringTint,limbusTint,scleraTint,transmissionTint;
 uniform vec2 centre;
-uniform float reliefStrength;
-uniform bool fidelity;
+uniform float reliefStrength,softness;
+uniform vec2 variation;
+uniform bool fidelity,levelHeight;
 layout(location=0) out vec4 pigment;
 layout(location=1) out vec4 normals;
 mat2 rotate(float turn){
@@ -52,7 +193,6 @@ float circle(float d,float size,float feather,float mid){
  return 1.-smoothstep(size-mid*feather,size+(1.-mid)*feather,d);
 }
 vec3 paint(vec2 uv,float detail){
- vec2 variation=vec2(${mc['Iris Color Hue Variation']},-${mc['Iris Color Value Variation']});
  vec3 a=texture(picker,uv+variation).rgb;
  vec3 b=texture(picker,uv).rgb;
  vec3 c=texture(picker,uv-variation).rgb;
@@ -74,7 +214,7 @@ vec3 encode(vec3 c){
  return mix(12.92*c,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
 }
 void main(){
- vec2 q=(gl_FragCoord.xy/${eyeTile}.-.5)*26.18-centre;
+ vec2 q=(gl_FragCoord.xy/${size}.-.5)*26.18-centre;
  q.y=-q.y;
  float lengthMM=length(q);
  vec2 axis=q/max(lengthMM,.00001);
@@ -97,7 +237,7 @@ void main(){
    edge=circle(s,1.-width,2.*ring.y,.5);
  }
  color*=mix(ringTint,vec3(1.),edge);
- float hole=max(circle(r,.125,.02,.5),pupil.y*circle(r,.125,${mc['Pupil Feather Softness']},.2));
+ float hole=max(circle(r,.125,.02,.5),pupil.y*circle(r,.125,softness,.2));
  // Soften either side of the same opening. Keep the half-coverage
  // radius fixed even at maximum feather.
  if(fidelity)hole=circle(r,.125,mix(.005,.062,pupil.y),.5);
@@ -112,16 +252,31 @@ void main(){
  float boundary=limbus*(1.-circle(dist,size-.055,.055,.5));
  shell*=mix(vec3(1.),limbusTint,boundary);
  vec3 rgb=mix(shell,color,limbus);
- float relief=(layer.b-.5)*limbus*(1.-hole)*reliefStrength;
+ // Blue of an authored normal map is its Z, not a height.
+ float relief=((levelHeight?.5:layer.b)-.5)*limbus*(1.-hole)*reliefStrength;
  pigment=vec4(encode(rgb),.5+relief);
  vec2 norm=transpose(spin)*(layer.rg*2.-1.);
  normals=vec4(.5+vec2(norm.x,-norm.y)*.5*limbus*(1.-hole)*reliefStrength,.5,1.);
 }`
-function makeBaker(){
-  const target=typeof OffscreenCanvas==='function'?new OffscreenCanvas(eyeTile,eyeTile):document.createElement('canvas')
-  target.width=target.height=eyeTile
+function makeBaker(size=eyeTile){
+  // A larger bake draws into its framebuffer only and needs no canvas of its size.
+  const own=size===eyeTile?eyeTile:1
+  const target=typeof OffscreenCanvas==='function'?new OffscreenCanvas(own,own):document.createElement('canvas')
+  target.width=target.height=own
   const gl=target.getContext('webgl2',{alpha:false,depth:false,antialias:false,preserveDrawingBuffer:false})
   if(!gl)throw Error('The Creator eye material requires WebGL 2.')
+  if(size===eyeTile)return bakerOn(gl,size)
+  try{
+    if(!(gl.getParameter(gl.MAX_TEXTURE_SIZE)>=size))throw Error('The GPU textures are smaller.')
+    return bakerOn(gl,size)
+  }catch(error){
+    error.contextLost=gl.isContextLost()
+    release(gl)
+    throw error
+  }
+}
+const release=gl=>gl.getExtension('WEBGL_lose_context')?.loseContext()
+function bakerOn(gl,size){
   function shader(type,source){
     const s=gl.createShader(type)
     gl.shaderSource(s,source);gl.compileShader(s)
@@ -129,7 +284,7 @@ function makeBaker(){
     return s
   }
   const program=gl.createProgram()
-  for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+  for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragmentFor(size)]]){
     const stage=shader(type,src);gl.attachShader(program,stage);gl.deleteShader(stage)
   }
   gl.linkProgram(program)
@@ -146,9 +301,10 @@ function makeBaker(){
   for(const slot of attachments){
     const t=gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D,t)
-    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,eyeTile,eyeTile)
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,size,size)
     gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,t,0)
   }
+  if(size!==eyeTile)gl.viewport(0,0,size,size)
   gl.drawBuffers(attachments)
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Eye material framebuffer unavailable.')
   const cache=new Map()
@@ -168,20 +324,63 @@ function makeBaker(){
     }
     gl.uniform1i(uniform(name),id)
   }
-  bind(0,'picker','picker',gl.SRGB8_ALPHA8,irisPalette(),paletteWidth,paletteHeight)
-  const shell=source('sclera')
-  bind(1,'sclera','base',gl.SRGB8,shell.base,shellSize,shellSize,gl.REPEAT)
-  bind(2,'veins','veins',gl.SRGB8,shell.veins,shellSize,shellSize,gl.REPEAT)
+  function authored(id,maps,map,name){
+    gl.activeTexture(gl.TEXTURE0+id)
+    const key=maps.key+'|'+map
+    const first=!cache.has(key)
+    if(first)cache.set(key,gl.createTexture())
+    gl.bindTexture(gl.TEXTURE_2D,cache.get(key))
+    if(first){
+      const {srgb,mips,wrap}=mapFormats[map]
+      gl.texImage2D(gl.TEXTURE_2D,0,srgb?gl.SRGB8_ALPHA8:gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,mapSets.get(maps.key).images[map])
+      if(mips)gl.generateMipmap(gl.TEXTURE_2D)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl[wrap])
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl[wrap])
+    }
+    gl.uniform1i(uniform(name),id)
+  }
+  function drop(set){
+    for(const [key,texture] of cache){
+      // Procedural keys are pattern numbers.
+      if(!String(key).startsWith(set+'|'))continue
+      gl.deleteTexture(texture)
+      cache.delete(key)
+    }
+  }
   const u3=(key,val)=>gl.uniform3f(uniform(key),val[0],val[1],val[2])
   const u4=(key,a,b,c,d)=>gl.uniform4f(uniform(key),a,b,c,d)
-  u3('shade',mc['Iris Shadow Details Color'])
-  function bake(eye,centre,out,normals,tint,fidelity){
+  function bake(eye,centre,out,normals,tint,fidelity,maps){
     const {Iris:i,Sclera:s,Pupil:p,Cornea:c}=eye
     const key=patternId(eye),pattern=source(key)
     if(!pattern)return false
-    const split=4*fibreSize*fibreSize
-    bind(3,key,'mask',gl.RGBA8,pattern.subarray(0,split),fibreSize,fibreSize)
-    bind(4,key+'N','normalMap',gl.RGB8,pattern.subarray(split),fibreSize,fibreSize)
+    const set=maps&&mapSets.has(maps.key)?maps:null
+    // The mask and the normals belong to one iris pattern.
+    const own=!!set&&i.IrisPattern===set.pattern
+    if(set){
+      authored(0,set,'palette','picker')
+      authored(1,set,'sclera','base')
+      authored(2,set,'veins','veins')
+    }else{
+      bind(0,'picker','picker',gl.SRGB8_ALPHA8,irisPalette(),paletteWidth,paletteHeight)
+      const shell=source('sclera')
+      bind(1,'sclera','base',gl.SRGB8,shell.base,shellSize,shellSize,gl.REPEAT)
+      bind(2,'veins','veins',gl.SRGB8,shell.veins,shellSize,shellSize,gl.REPEAT)
+    }
+    if(own){
+      authored(3,set,'mask','mask')
+      authored(4,set,'normal','normalMap')
+    }else{
+      const split=4*fibreSize*fibreSize
+      bind(3,key,'mask',gl.RGBA8,pattern.subarray(0,split),fibreSize,fibreSize)
+      bind(4,key+'N','normalMap',gl.RGB8,pattern.subarray(split),fibreSize,fibreSize)
+    }
+    const {variation,shade,softness}=set?set.values:proceduralValues
+    gl.uniform2f(uniform('variation'),variation[0],-variation[1])
+    u3('shade',shade)
+    gl.uniform1f(uniform('softness'),softness)
+    gl.uniform1i(uniform('levelHeight'),+own)
     gl.uniform2fv(uniform('centre'),centre)
     u4('uvColors',i.PrimaryColorU,i.PrimaryColorV,i.SecondaryColorU,i.SecondaryColorV)
     u4('ring',i.LimbalRingSize,i.LimbalRingSoftness,i.GlobalSaturation,i.IrisRotation)
@@ -195,13 +394,19 @@ function makeBaker(){
     gl.drawArrays(gl.TRIANGLES,0,3)
     for(const [j,buffer] of [out,normals].entries()){
       gl.readBuffer(attachments[j])
-      gl.readPixels(0,0,eyeTile,eyeTile,gl.RGBA,gl.UNSIGNED_BYTE,buffer)
+      gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,buffer)
     }
-    return true
+    if(size===eyeTile)return true
+    // A large atlas can run the GPU out of memory.
+    const error=gl.getError()
+    if(gl.isContextLost())return false
+    if(error)failSize(size,'WebGL error '+error)
+    return !error
   }
-  return {bake,lost:()=>gl.isContextLost()}
+  return {bake,drop,size,release:()=>release(gl),lost:()=>gl.isContextLost()}
 }
-export function bakeEye(eye,centre,data,normals,tint=eye.Sclera.bUseCustomTint?eye.Sclera.Tint:[1,1,1],fidelity=false){
+export function bakeEye(eye,centre,data,normals,tint=eye.Sclera.bUseCustomTint?eye.Sclera.Tint:[1,1,1],fidelity=false,maps=null,size=eyeTile){
+  if(size!==eyeTile)return !!wideBaker(size)?.bake(eye,centre,data,normals,tint,fidelity,maps)
   if(baker?.lost())baker=makeBaker()
-  return !!baker?.bake(eye,centre,data,normals,tint,fidelity)
+  return !!baker?.bake(eye,centre,data,normals,tint,fidelity,maps)
 }

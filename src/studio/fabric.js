@@ -15,13 +15,13 @@ import {baseColor,baseLayerGLSL,studioTint} from './base-layer.js'
 import {slotSurface,slotSurfaceGLSL} from './slot-surface.js'
 import {keyDiskReceiver} from './key-disk.js'
 import {inheritSource} from './material-slots.js'
-import {createOverrides,overrideGLSL} from './overrides.js'
+import {createOverrides,overrideGLSL,microMaskGLSL} from './overrides.js'
 import {currentQuality} from './quality.js'
 import {lipField,lipTextures} from '../portrait/vermilion.js'
 import * as T from 'three'
 import {smooth} from '../math/mesh.js'
 import {defaults,featureMasks,complexionUniforms,dermisGLSL} from '../portrait/complexion.js'
-import {acquireMicro} from '../skin/micro.js'
+import {acquireMicro,authoredMicroGLSL} from '../skin/micro.js'
 import {proceduralDetail,acquireBodyDetail,bodyDetailGLSL,bodyTextureSlot} from '../skin/body-detail.js'
 import {skinMotion} from '../skin/motion.js'
 import {motionGLSL} from '../skin/motion-glsl.js'
@@ -154,6 +154,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  customDetail(tissue.pigment,cavity,mapped,collar);
  MakeupSample paint=applyMakeup(tissue.pigment,tissue.rough,cavity);
  lipstickFinish(tissue,paint,p);
+ paint.specular+=(mapped.specular.x*2.-.5)*mapped.specular.y*(1.-paint.coverage);
  materialInstance(tissue,paint);
  float footRecess;
  footSkin(tissue,p,paint.specular,footRecess);
@@ -242,7 +243,13 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
 
 export async function createSurface(body,{studio=false}={}){
   const complexion=complexionUniforms(),skin=skinMaterial(complexion)
-  const overrides=createOverrides(),makeup=makeupMaterial(),slots=slotSurface()
+  const overrides=createOverrides(dropMicro),makeup=makeupMaterial(),slots=slotSurface()
+  // A replaced authored micro texture must not be sampled again.
+  function dropMicro(texture){
+    if(uniforms.skinMicro.value!==texture)return
+    uniforms.skinMicro.value=micro.texture
+    slots.microOff()
+  }
   const motion=skinMotion(overrides.posed)
   const uniforms={
     ...slots.uniforms,...motion.uniforms,lashShadow:{value:1},
@@ -379,7 +386,7 @@ export async function createSurface(body,{studio=false}={}){
     const previewAssign=useTiles?assign.replace('vTileUV=uv;', 'vTileUV=tileUV;'):assign
     shader.vertexShader=tileAttribute+(studio?'attribute vec4 animeGuide;\n':'')+varying+attrs+'\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\n'+previewAssign+guide)
-    shader.fragmentShader=varying+(studio?animeLightingGLSL:'')+fabricGLSL+'\n'+shader.fragmentShader
+    shader.fragmentShader=varying+(studio?animeLightingGLSL:'')+fabricGLSL+microMaskGLSL+authoredMicroGLSL+'\n'+shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+diffusionGLSL)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
@@ -451,11 +458,28 @@ export async function createSurface(body,{studio=false}={}){
         float response=.62-.09*smoothstep(.02,.6,-vFootVein.w);
         skinMacroNormal=normalize(mix(skinMacroNormal,normal,response*dorsal));
       }
+      // Authored micro relief, held to the skin by its rest coordinates. Its
+      // maps, tile and numbers come from the project's material slots.
+      if(microFace.x>0.){
+        bool onBody=vTileUV.x>=.5;
+        vec4 numbers=onBody?microBody:microFace;
+        // Nail plates are not skin: the mask of skinMask() keeps the maps off them.
+        float strength=skinExposure*(1.-smoothstep(.09,.8,vFeatures.w))*microStrength(onBody?microRulerBody:microRulerFace,vViewPosition.z);
+        strength*=microKeep(onBody);
+        vec3 formX=dFdx(vForm),formY=dFdy(vForm);
+        vec4 detail=authoredMicro(vForm,formX,formY,numbers.x,numbers.y);
+        vec2 rise=strength*vec2(dot(detail.xyz,formX),dot(detail.xyz,formY));
+        vec3 riseX=cross(dy,normal),riseY=cross(normal,dx);
+        float span=dot(dx,riseX);
+        normal=normalize(max(1.e-10,abs(span))*normal-sign(span)*(rise.x*riseX+rise.y*riseY));
+        roughnessFactor*=mix(1.,numbers.w,strength);
+        skinCavitySpecular=mix(1.,mix(1.,numbers.z,detail.w),strength);
+      }
       if(atSeal && dot(normal,facet)<.12)
         normal=normalize(normal+(.12-dot(normal,facet))*facet);
       `)
       .replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
-      material.specularColor=mix(material.specularColor,vec3(skinLight.w*surface.paint.specular*2.),skinWeight*(1.-metalnessFactor));`)
+      material.specularColor=mix(material.specularColor,vec3(skinLight.w*surface.paint.specular*2.*skinCavitySpecular),skinWeight*(1.-metalnessFactor));`)
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
       ${shadowScatterGLSL}
       // Separate AO normally affects only ambient irradiance.
@@ -625,6 +649,10 @@ export async function createSurface(body,{studio=false}={}){
     quality(look.quality)
     slots.update(look)
     overrides.update(look,body.engine==='epic'?footComplexion(look.footDetail):undefined)
+    // Both authored maps and both complete slots, or the shared pores.
+    const authored=slots.micro&&overrides.micro
+    uniforms.skinMicro.value=authored||micro.texture
+    if(!authored)slots.microOff()
     if(head!==undefined)motion.frame(head?.raw,controls,look)
     else motion.update(look)
     makeup.update(look)

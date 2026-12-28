@@ -1,6 +1,7 @@
 import {setSlot,slotUniforms} from '../studio/material-slots.js'
 import {eyeLook} from './eye-settings.js'
 import {creatorEyesOn} from './creator-eyes.js'
+import {lookEyeMaps} from './eye-atlas.js'
 import * as T from 'three'
 import {defaults} from './complexion.js'
 import {diameter,irisCentre,irisEditor} from './iris.js'
@@ -62,6 +63,9 @@ function orientation(rest){
 // Keep GPU uniforms and generated details private to this mesh. A GLB
 // serializer copies material.userData into the file, including large arrays.
 const eyeSources=new WeakMap()
+// Eyes drawn with a project's own maps need a portable material as well. They
+// stay out of the registry above, which moves the live lid margins.
+const authoredSources=new WeakMap()
 export function projectEyeMargins(material,positions){
   if(positions)eyeSources.get(material)?.project(positions)
 }
@@ -91,7 +95,9 @@ export function cornea(data,side,origin){
       .replace('#include <opaque_fragment>',reflection)
   }
   material.customProgramCacheKey=()=>'forma-eye-2'
-  material.addEventListener('dispose',()=>{eyeSources.delete(material);pigment.dispose()})
+  material.addEventListener('dispose',()=>{
+    eyeSources.delete(material);authoredSources.delete(material);pigment.dispose()
+  })
   let last,orient,rest,projected=false
   const source={uniforms,project(positions){
     margins(positions)
@@ -108,6 +114,8 @@ export function cornea(data,side,origin){
     uniforms.eyeRadius.value=pigment.update(options)
     uniforms.creatorEye.value=+(creatorEyesOn(options)&&!!pigment.normal)
     uniforms.irisNormalField.value=pigment.normal||pigment.map
+    if(!fidelity&&uniforms.creatorEye.value&&lookEyeMaps(options))authoredSources.set(material,source)
+    else authoredSources.delete(material)
     source.pupil=pigment.pupil
     source.sclera=pigment.normal?options.creatorEyes[keySlot].Sclera:null
     uniforms.eyeWet.value=sat((options.eyeWetness??defaults.eyeWetness)*.01)
@@ -300,7 +308,7 @@ function cornealMask(u,pupil,spread,n){
 // stores height in alpha. Export that relief as a unit tangent-space normal
 // and keep the albedo opaque even in viewers which ignore alphaMode.
 export function portableEye(material){
-  const source=eyeSources.get(material)
+  const source=eyeSources.get(material)??authoredSources.get(material)
   if(!source)return null
   const {uniforms:u,pupil,sclera}=source
   const {width,height,data}=material.map.image

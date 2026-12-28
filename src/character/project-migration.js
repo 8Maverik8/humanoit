@@ -1,6 +1,7 @@
 import {fileRoute,matchesHash} from '../../services/package-catalog.mjs'
 import files from '../../services/pack-files.json' with {type:'json'}
 import {ensureCompanion,localFetch} from '../platform/companion.js'
+import {web} from '../platform/host.js'
 import {fingerprint} from '../state/source.js'
 import {converted,decodeRecord,inventory,registerRecord} from './compatibility.js'
 import {rotationKey,schemaPins as pins} from './legacy-pins.js'
@@ -20,26 +21,26 @@ export async function verifyRecord(name,bytes){
     throw Error('Damaged character migration record. Reopen the original project to convert it again.')
 }
 const cancelled=()=>new DOMException('Project conversion cancelled. The original is unchanged.','AbortError')
-async function installed(key){
-  const response=await localFetch('packages',fileRoute(key),{cache:'no-store'},{interactive:false})
+async function installed(key,signal){
+  const response=await localFetch('packages',fileRoute(key),{signal,cache:'no-store'},{interactive:false})
   if(response.status===404)return null
   if(!response.ok)throw Error('Reconnect Companion to convert this project.')
   const bytes=new Uint8Array(await response.arrayBuffer())
   if(!matchesHash(files[key],bytes.length,await fingerprint(bytes)))throw Error('Invalid DNA package. Check Companion and retry.')
   return bytes
 }
-async function readSources(names){
-  if(!await ensureCompanion('packages',{migration:true}))throw cancelled()
+async function readSources(names,signal){
+  if(!await ensureCompanion('packages',{signal,migration:true}))throw cancelled()
   const keys=[...new Set(names.map(name=>name===rotationKey?'Runtime/dna/face-v1.bin':'Runtime/dna/assembly-v1.bin'))]
   const inputs={}
   let offered=false
   for(const key of keys){
-    let data=await installed(key)
+    let data=await installed(key,signal)
     if(!data&&!offered){
       offered=true
       const {characterSetup}=await import('../app/character-setup.js')
       if(!(await characterSetup({migration:true}))?.ready)throw cancelled()
-      data=await installed(key)
+      data=await installed(key,signal)
     }
     if(!data)throw Error('The DNA package is incomplete. Check Companion and reopen the original.')
     inputs[key]=data
@@ -47,8 +48,8 @@ async function readSources(names){
   return inputs
 }
 
-async function prepare(names){
-  const inputs=await readSources(names)
+async function prepare(names,{signal}={}){
+  const inputs=await readSources(names,signal)
   if(names.includes('layout-combined')){
     const {unpackAssembly}=await import('../dna/archive.js')
     const body=unpackAssembly(inputs['Runtime/dna/assembly-v1.bin'])
@@ -95,6 +96,24 @@ async function registerPaint(meta){
   const {decodeLayout}=await import('../conform/topology.js')
   registerRecord('layout-combined',decodeLayout('combined',meta))
   ready.set('layout-combined',true)
+}
+
+// The combined body layout which places the maps of an imported MetaHuman.
+// True when it is ready. Only the web editor can ask Companion for it, and a
+// refusal there is false, so that the import can continue without the maps.
+// signal cancels the import, which is thrown.
+export async function paintLayout({signal,isWeb=web,installedRecords=inventory,convert=prepare}={}){
+  signal?.throwIfAborted()
+  if(ready.has('layout-combined'))return true
+  try{
+    if(Object.hasOwn(await installedRecords({legacy:true}),'layout-combined'))return true
+    if(!isWeb)return false
+    await convert(['layout-combined'],{signal})
+    return true
+  }catch{
+    signal?.throwIfAborted()
+    return false
+  }
 }
 
 async function needsReference(state,archive){

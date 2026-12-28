@@ -7,7 +7,14 @@ import {lashPaletteURL} from './lash-palette.js'
 import {fidelitySwitch} from './fidelity-panel.js'
 import './dental-panel.css'
 
-const label=id=>id==='none'?'None':id==='default'?'Natural':id.replace(/([a-z])([A-Z])/g,'$1 $2')
+export const lashLabel=id=>id==='none'?'None':id==='default'?'Natural':id.replace(/([a-z])([A-Z])/g,'$1 $2')
+export function setLashes(state,id){
+  state.head.lashes=id
+  state.look.creatorLashes??=structuredClone(lashDefaults)
+  if(id==='default')state.look.creatorLashes.bEnableGrooms=true
+  state.look.shade='studio'
+}
+
 // Offsets from the center of thumbs/features/teeth.webp at 336 x 257.
 const diagram={
   narrow:[-140,-30],recession:[-56,-49,1],canine:[-87,-20,1],length:[24,-20,1],
@@ -37,24 +44,11 @@ function materialFields(ctx,key,defaults){
   return {get,field,tint,write}
 }
 
-export function lashPanel(ctx){
+// Without tiles only the settings of the worn shape, for the library which
+// lists the shapes itself.
+export function lashPanel(ctx,{tiles=true}={}){
   const m=materialFields(ctx,'creatorLashes',lashDefaults)
-  const select=id=>ctx.edit(s=>{
-    s.head.lashes=id
-    s.look.creatorLashes??=structuredClone(lashDefaults)
-    if(id==='default')s.look.creatorLashes.bEnableGrooms=true
-    s.look.shade='studio'
-  },'commit',{panel:true})
   const active=ctx.s.head.lashes||'default'
-  const list=attr(div('lash-tiles'),{role:'group','aria-label':'Eyelash shape'})
-  for(const name of [...lashTypes,'default']){
-    const pic=name==='none'?span('mk-off'):name==='default'?span('lash-default','Natural'):
-      attr(h('img'),{src:'./thumbs/features/'+name+'.webp',alt:'',draggable:false})
-    const b=attr(pressed(h('button','mk-tile',pic),name===active),{'aria-label':label(name),title:label(name),type:'button'})
-    b.dataset.lash=name;b.onclick=()=>select(name)
-    list.append(b)
-  }
-  if(isRigged(ctx.s)){list.inert=true;list.title=lockMessage;list.style.opacity='.45'}
   const puck=span('lash-point')
   const pad=attr(div('lash-color',attr(h('img'),{src:lashPaletteURL(),alt:'',draggable:false}),puck),
     {role:'group','aria-label':'Melanin and redness'})
@@ -68,7 +62,21 @@ export function lashPanel(ctx){
   pad.onpointerup=e=>{if(pad.hasPointerCapture(e.pointerId)){pad.releasePointerCapture(e.pointerId);pick(e,'end')}}
   pad.onpointercancel=()=>m.write({Melanin:m.get().Melanin,Redness:m.get().Redness},'end')
   const enabled=active!=='none',fidelity=ctx.s.look.faceFidelity===true
-  const controls=div('pad stack',titleRow('Eyelashes',span('mk-selection',label(active)),tool('Focus','Frame eyelashes',()=>ctx.focus('eyes'))),list)
+  const controls=div(tiles?'pad stack':'stack')
+  if(tiles){
+    const list=attr(div('lash-tiles'),{role:'group','aria-label':'Eyelash shape'})
+    for(const name of [...lashTypes,'default']){
+      const pic=name==='none'?span('mk-off'):name==='default'?span('lash-default','Natural'):
+        attr(h('img'),{src:'./thumbs/features/'+name+'.webp',alt:'',draggable:false})
+      const b=attr(pressed(h('button','mk-tile',pic),name===active),
+        {'aria-label':lashLabel(name),title:lashLabel(name),type:'button'})
+      b.dataset.lash=name;b.onclick=()=>ctx.edit(s=>setLashes(s,name),'commit',{panel:true})
+      list.append(b)
+    }
+    if(isRigged(ctx.s)){list.inert=true;list.title=lockMessage;list.style.opacity='.45'}
+    controls.append(titleRow('Eyelashes',span('mk-selection',lashLabel(active)),
+      tool('Focus','Frame eyelashes',()=>ctx.focus('eyes'))),list)
+  }
   if(enabled&&active!=='default'){
     const strands=m.get().bEnableGrooms!==false
     const set=v=>m.write({bEnableGrooms:v},'commit',true)

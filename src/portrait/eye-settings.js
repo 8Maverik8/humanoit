@@ -9,7 +9,7 @@ const extra=[
   ['eyeSeed','Pattern seed',0,99999],['eyePupilResponse','Pupil light response',60]
 ].map(([id,label,value,max=100])=>({id,label,default:value,min:0,max,step:1}))
 export const eyeFields=Object.fromEntries([...appearanceControls.filter(c=>c.group==='Eyes'),...extra].map(c=>[c.id,c]))
-export const eyeKeys=[...Object.keys(eyeFields),'eyeSides','eyeSource','creatorEyes']
+export const eyeKeys=[...Object.keys(eyeFields),'eyeSides','eyeSource','creatorEyes','eyeMaps']
 export const opticalKeys=['eyeIrisDepth','eyeWetness','eyePupilResponse']
 export const eyeLook=(look,side)=>look.eyeSides?.[side]?{...look,...look.eyeSides[side]}:look
 

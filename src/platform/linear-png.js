@@ -1,18 +1,27 @@
 import {strToU8,zlibSync,Zlib} from 'fflate'
 
 // Write raw linear texels without a canvas color transform, alpha
-// premultiplication or a PNG profile. Accept grayscale and RGB, 8 or 16 bits per channel.
+// premultiplication or a PNG profile. Accept grayscale, RGB and RGBA, 8 or 16 bits per channel.
 const crcTable=Uint32Array.from({length:256},(_,i)=>{
   for(let j=0;j<8;j++)i=(i>>>1)^(i&1?0xedb88320:0)
   return i
 })
 export function linearPng(pixels,width,height,channels=1){
   if(!Number.isSafeInteger(width)||width<1||!Number.isSafeInteger(height)||height<1||
-      ![1,3].includes(channels)||pixels.length!==width*height*channels)
+      ![1,3,4].includes(channels)||pixels.length!==width*height*channels)
     throw Error('Invalid linear texture.')
-  const stride=width*channels,rows=new Uint8Array((stride+1)*height)
-  for(let y=0;y<height;y++)rows.set(pixels.subarray(y*stride,(y+1)*stride),y*(stride+1)+1)
-  return png(zlibSync(rows,{level:4}),width,height,channels,8)
+  // A Uint16Array becomes a PNG of 16 bits per channel, in network order.
+  const bits=pixels instanceof Uint16Array?16:8
+  const samples=width*channels,stride=samples*bits/8,rows=new Uint8Array((stride+1)*height)
+  for(let y=0;y<height;y++){
+    let k=y*(stride+1)+1
+    if(bits===8)rows.set(pixels.subarray(y*samples,(y+1)*samples),k)
+    else for(let i=y*samples;i<(y+1)*samples;i++){
+      rows[k++]=pixels[i]>>>8
+      rows[k++]=pixels[i]&255
+    }
+  }
+  return png(zlibSync(rows,{level:4}),width,height,channels,bits)
 }
 
 // Render sparse high-precision maps in horizontal strips. Only one strip
@@ -62,7 +71,7 @@ function png(compressed,width,height,channels,bits){
   const header=new Uint8Array(13),dimensions=new DataView(header.buffer)
   dimensions.setUint32(0,width)
   dimensions.setUint32(4,height)
-  header.set([bits,channels===1?0:2],8)
+  header.set([bits,channels===1?0:channels===3?2:6],8)
   chunk('IHDR',header)
   chunk('IDAT',compressed)
   chunk('IEND',new Uint8Array())

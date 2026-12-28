@@ -521,6 +521,7 @@ function blendFile(body, desc, data, composition) {
       options.clean ||
       differs(options.detail) ||
       differs(options.digits) ||
+      differs(h?.neckFit) ||
       (!joined && !options.bodyStateOnly && (options.inspectTeeth || !isBaseHead(h, desc)))
     ) {
       regular ??= capture(body, desc, { ...data, skin })

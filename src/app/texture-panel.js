@@ -1,4 +1,4 @@
-import {channels,tiles,textureSlots,bitmap} from '../studio/overrides.js'
+import {channels,tiles,textureSlots,bitmap,dropShade} from '../studio/overrides.js'
 import {chestKeys,fabricKeys} from '../skin/texture-layers.js'
 import {saveAsset} from './storage.js'
 import {materialNav,materialPanel} from './material-panel.js'
@@ -15,6 +15,7 @@ async function changeMap(ctx,slot,clear=false){
     const state=ctx.snapshot()
     if(clear){
       for(const key of slot?[slot]:textureSlots)delete state.attachments[key]
+      dropShade(state.attachments,slot)
       if(!textureSlots.some(id=>state.attachments[id]))state.look.textureOverrides=false
     }else{
       const raw=new Uint8Array(await file.arrayBuffer())
@@ -23,6 +24,7 @@ async function changeMap(ctx,slot,clear=false){
       if(ctx.runtime.root.nativeOnly)dimensions.chart='petite-v1'
       image.close()
       state.attachments[slot]=await saveAsset(raw,file.name,dimensions)
+      dropShade(state.attachments,slot)
       present(state)
     }
     await ctx.replace(state,{id:ctx.saveId,keep:true,fit:false})

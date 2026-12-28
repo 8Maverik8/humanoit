@@ -124,10 +124,11 @@ export function cameraTools(stage,host){
     }else if(crop==='head'||crop==='eyes'||crop==='mouth'){
       target('head','c_head',.052);v.z+=.024
       size=Math.max(.38,.3/stage.camera.aspect)
-      if(stage.figure.studio?.root.visible){
+      const native=stage.figure.studio?.root.visible
+      if(native||stage.figure.grooms?.view('hair')?.mesh.visible){
         size=Math.max(.51,.37/stage.camera.aspect)
         v.y-=.053
-        if(stage.look?.groom?.cut==='cascade'){
+        if(native&&stage.look?.groom?.cut==='cascade'){
           size=Math.max(.65,.43/stage.camera.aspect)
           v.y-=.07
         }

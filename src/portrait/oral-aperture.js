@@ -1,3 +1,4 @@
+import * as T from 'three'
 import {lipSeam} from '../lips/seam.js'
 
 // Sample both posed lip margins at the same X positions. The two paths
@@ -34,6 +35,31 @@ export function oralAperture(mirrorVertex){
   }
   return {rim,span,update}
 }
+
+// The mouth as the studio lamps see it: the posed lip margins when asked for,
+// and an ellipse between the lips and corners without them.
+export function mouthLight(mirrorVertex){
+  const aperture=oralAperture(mirrorVertex)
+  const centre=new T.Vector3(),opening=new T.Vector2()
+  const uniforms={oralRim:{value:aperture.rim},oralSpan:aperture.span,lipCentre:{value:centre},opening:{value:opening}}
+  function update(a,rim){
+    const top=12104*3,low=12071*3,left=6135*3,right=12074*3
+    centre.set((a[left]+a[right])/2,(a[top+1]+a[low+1])/2,(a[top+2]+a[low+2])*.35+(a[left+2]+a[right+2])*.15)
+    aperture.update(a,centre,rim)
+    opening.set(Math.max(.004,Math.abs(a[left]-a[right])*.54),Math.max(.002,Math.abs(a[top+1]-a[low+1])*.5-.003))
+  }
+  return {uniforms,update}
+}
+
+// Share of a studio lamp that reaches a point behind the lips. Needs
+// apertureGLSL, modelViewMatrix, opening and localMouth before it.
+export const oralLightGLSL=`float oralLight(vec3 dir){
+        vec3 l=normalize((vec4(dir,0.)*modelViewMatrix).xyz);
+        float travel=max(0.,-localMouth.z)/max(.0001,l.z);
+        vec2 hit=localMouth.xy+travel*l.xy;
+        if(oralSpan>0.)return lipOpening(l,hit)*smoothstep(.08,.45,l.z);
+        return (1.-smoothstep(.55,1.45,length(hit/opening)))*smoothstep(.03,.4,l.z);
+      }`
 
 export const apertureGLSL=`
   uniform float oralSpan;

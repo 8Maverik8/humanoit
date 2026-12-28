@@ -418,6 +418,9 @@ export async function loadHead(data,options={}){
   options.onProgress?.(1)
   return {controls,presets,nativePresets,expressions,expressionPresets,teethControls,lashes,rawControls:db.raw,mappedExpressions:db.mappedExpressions,reliefCount:db.reliefCount??0,
     precisionOffset:precision.offset,facePreview,
+    // The eye meshes as built, for an atlas layout made from them.
+    eyeSurfaces:()=>({right:{points:layout.eyeRightBase,index:layout.eyeRight},
+      left:{points:layout.eyeLeftBase,index:layout.eyeLeft}}),
     ...(db.dentalPins&&{migrateDental,dentalPins:db.dentalPins.flat()}),
     ...(db.eyeRings&&{migrateEye}),
     ...(db.lashVariation&&{migrateLashes:points=>fitLashGuides(db,points)}),

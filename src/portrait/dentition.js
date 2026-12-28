@@ -1,4 +1,5 @@
-import {oralAperture,apertureGLSL} from './oral-aperture.js'
+import {mouthLight,apertureGLSL,oralLightGLSL} from './oral-aperture.js'
+import {lookMouthMaps,nativeMouth} from './native-mouth.js'
 import * as T from 'three'
 import {crownShadows} from './crown-shadows.js'
 import {dentalColors} from '../head/dental-color.js'
@@ -27,17 +28,13 @@ function oralCavity({toothUV,teeth}){
 // Keep the portable vertex colors free of lighting. Restrict the studio
 // lamps to the moving lip aperture in the viewport only.
 function oralMaterial(mirrorVertex){
-  const aperture=oralAperture(mirrorVertex)
+  const lamp=mouthLight(mirrorVertex)
   const mat=new T.MeshPhysicalMaterial({name:'Enamel and gums',vertexColors:true,side:T.DoubleSide,roughness:.28,ior:1.48})
-  const centre=new T.Vector3(),opening=new T.Vector2()
   const shadow=crownShadows(),wear={value:0},finish=new T.Vector3()
   mat.onBeforeCompile=p=>{
-    p.uniforms.oralRim={value:aperture.rim}
-    p.uniforms.oralSpan=aperture.span
-    p.uniforms.lipCentre={value:centre}
+    Object.assign(p.uniforms,lamp.uniforms)
     p.uniforms.toothWear=wear
     p.uniforms.oralFinish={value:finish}
-    p.uniforms.opening={value:opening}
     p.vertexShader='attribute vec4 tissue; attribute vec3 restPoint; varying vec4 bio; varying vec3 coord; uniform vec3 lipCentre; varying vec3 localMouth;\n'+p.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\nlocalMouth=position-lipCentre; bio=tissue; coord=restPoint;')
     shadow.compile(p)
@@ -63,13 +60,7 @@ function oralMaterial(mirrorVertex){
       uniform vec3 oralFinish;
       varying vec3 localMouth;
       ${apertureGLSL}
-      float oralLight(vec3 dir){
-        vec3 l=normalize((vec4(dir,0.)*modelViewMatrix).xyz);
-        float travel=max(0.,-localMouth.z)/max(.0001,l.z);
-        vec2 hit=localMouth.xy+travel*l.xy;
-        if(oralSpan>0.)return lipOpening(l,hit)*smoothstep(.08,.45,l.z);
-        return (1.-smoothstep(.55,1.45,length(hit/opening)))*smoothstep(.03,.4,l.z);
-      }
+      ${oralLightGLSL}
     `+p.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         float hard=1.-step(.5,bio.x);
@@ -254,13 +245,7 @@ function oralMaterial(mirrorVertex){
         reflectedLight.indirectDiffuse+=vec3(.008,.0026,.0023)*tongue*(.43+.57*tongueEdge);
         reflectedLight.indirectDiffuse+=vec3(.0031,.00089,.00085)*throat*(.69+.22*fleck+.47*sideWall);`)
   }
-  function light(a,fidelity){
-    const top=12104*3,low=12071*3,left=6135*3,right=12074*3
-    centre.set((a[left]+a[right])/2,(a[top+1]+a[low+1])/2,(a[top+2]+a[low+2])*.35+(a[left+2]+a[right+2])*.15)
-    aperture.update(a,centre,fidelity)
-    opening.set(Math.max(.004,Math.abs(a[left]-a[right])*.54),Math.max(.002,Math.abs(a[top+1]-a[low+1])*.5-.003))
-  }
-  return {mat,light,shadow,wear,finish}
+  return {mat,light:lamp.update,shadow,wear,finish}
 }
 
 // Each arch and the animated lining have disjoint triangles. Keep a
@@ -310,7 +295,26 @@ function mouthBounds(g,[upper,lower,lining]){
   sphere.radius=Math.sqrt(max)
 }
 
+// The generated mouth, or the project's own mouth maps on the character's mesh.
+// Only one of them is in the group, as 'Teeth'.
 export function dentition(group,head,mirrorVertex){
+  let set=null,mouth=proceduralMouth(group,head,mirrorVertex)
+  return {
+    update(current,look={}){
+      if(!current)return
+      const next=mirrorVertex&&!current.layout.proceduralMouth?lookMouthMaps(look):null
+      if(next!==set){
+        mouth.dispose()
+        set=next
+        mouth=set?nativeMouth(group,current,mirrorVertex,set):proceduralMouth(group,current,mirrorVertex)
+      }
+      mouth.update(current,look)
+    },
+    dispose(){mouth.dispose()}
+  }
+}
+
+function proceduralMouth(group,head,mirrorVertex){
   const {mat,light,shadow,wear,finish}=oralMaterial(mirrorVertex),cavity=oralCavity(head.layout)
   const mesh=new T.Mesh(new T.BufferGeometry(),mat)
   mesh.name='Teeth';mesh.receiveShadow=true;group.add(mesh)

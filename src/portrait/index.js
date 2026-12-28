@@ -45,6 +45,15 @@ export function createPortrait(data,closure,lashShadow){
   function setLids(head){
     if(closure)closure.set(head?.raw[head.layout.blinkLeft]??0,head?.raw[head.layout.blinkRight]??0)
   }
+  // Imported lashes replace the fitted ones. Only the lid parts see the bare
+  // style, one copy per head so their identity check still works.
+  const bareLids=new WeakMap()
+  function lids(head,options){
+    if(!head||!options.importedLashes)return head
+    let copy=bareLids.get(head)
+    if(!copy)bareLids.set(head,copy={})
+    return Object.assign(copy,head,{lashStyle:'none'})
+  }
   let current
   function moveEyes(head,positions,pupil=0){
     follow(positions,head.anchor)
@@ -52,12 +61,14 @@ export function createPortrait(data,closure,lashShadow){
     beard(head,current.options,positions)
     attach.moveBrows(head,positions)
     eye.update(current.frame,current.options,head,pupil)
-    articulate.update(head,current.options,positions)
+    articulate.update(lids(head,current.options),current.options,positions)
     surfaces.update(head,current.options)
     socket.update(head,false)
   }
   function update(m,options){
     options=groomForSurface(options,data)
+    // Imported brows replace the fitted hairs, their shadow and fill.
+    if(options.importedBrows)options={...options,browDensity:0,browFill:0}
     // Small changes to the body frame score would regenerate every brow
     // strand and pigment mask. Keep the portrait style until release.
     const f=options.bodyEditing&&current?current.frame:sat(.5+.5*options.frame)
@@ -69,12 +80,12 @@ export function createPortrait(data,closure,lashShadow){
     eye.update(f,options,head,m.preview?.pupil??0)
     beard(head,options,m.positions)
     groom.update(options)
-    articulate.update(head,options,m.positions)
+    articulate.update(lids(head,options),options,m.positions)
     surfaces.update(head,options)
     const brow=browStyle(options,f,head?.brows)
     attach(head,brow,m.preview?.scalp,m.positions)
     const fidelity=options.faceFidelity===true
-    const lash=fidelity&&(head?.lashStyle==='none'||options[groomVisibility]?.lash===false)?0:1
+    const lash=options.importedLashes||fidelity&&(head?.lashStyle==='none'||options[groomVisibility]?.lash===false)?0:1
     if(lashShadow)lashShadow.value=lash
     const dirty=finish.update(options,pigment.update(f,options.hair,brow.density*(1-brow.strength),lash,fidelity),brow)
     return socket.update(head,dirty)

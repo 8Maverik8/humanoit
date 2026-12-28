@@ -29,6 +29,12 @@ const validName=v=>clean(v)&&!['prototype','constructor','__proto__'].includes(v
 const object=x=>x&&typeof x==='object'&&!Array.isArray(x)
 const channel=x=>Number.isFinite(x)&&x>=0&&x<=1
 const check=x=>{if(!x)throw Error('Invalid material instance or parameter range.')}
+const lobeFields=['lobeRough0','lobeRough1','lobeMix']
+// Authored micro relief of a skin slot: tile in form units, blend of the
+// micro normal, cavity scale of specular, roughness scale, and the range of
+// the camera ruler over which the relief appears. Limits are inclusive.
+export const microFields={microTile:[1e-4,1],microNormal:[0,1],microCavitySpecular:[0,1],
+  microRoughness:[0,4],microRulerMin:[-10,10],microRulerMax:[-10,10]}
 function checkedSource(source){
   const {asset,parent,parameters,textures}=source
   check(clean(asset)&&clean(parent,2048)&&object(parameters)&&object(textures))
@@ -57,11 +63,22 @@ export function checkedInstance(src){
     check(typeof src.color==='string'&&/^#[\da-f]{6}$/i.test(src.color))
     item.color=src.color
   }
-  for(const key of ['strength','roughness','metal','specular','roughGain','specGain']){
+  for(const key of ['strength','roughness','metal','specular','roughGain','specGain',...lobeFields]){
     if(src[key]==null)continue
-    check(key.endsWith('Gain')?Number.isFinite(src[key])&&src[key]>=0&&src[key]<=4:channel(src[key]))
+    const scale=key.endsWith('Gain')||key.startsWith('lobeRough')
+    check(scale?Number.isFinite(src[key])&&src[key]>=0&&src[key]<=4:channel(src[key]))
     item[key]=src[key]
   }
+  // Two specular lobes need both roughness scales and their mix, or none.
+  check([0,lobeFields.length].includes(lobeFields.filter(key=>item[key]!=null).length))
+  // The micro relief needs its whole set of numbers, or none.
+  for(const [key,[min,max]] of Object.entries(microFields)){
+    if(src[key]==null)continue
+    check(Number.isFinite(src[key])&&src[key]>=min&&src[key]<=max)
+    item[key]=src[key]
+  }
+  const micro=Object.keys(microFields).filter(key=>item[key]!=null).length
+  check(!micro||micro===Object.keys(microFields).length&&item.microRulerMax>item.microRulerMin)
   item.strength??=1
   return item
 }

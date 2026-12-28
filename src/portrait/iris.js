@@ -1,6 +1,6 @@
 import {creatorEyesOn} from './creator-eyes.js'
 import {scleraTint} from './sclera.js'
-import {bakeEye,eyeTile} from './eye-atlas.js'
+import {bakeEye,eyeBakeSize,eyeTile,lookEyeMaps} from './eye-atlas.js'
 import {Color,DataTexture,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace} from 'three'
 import {defaults} from './complexion.js'
 import {eyeFields} from './eye-settings.js'
@@ -203,6 +203,17 @@ export function irisEditor(side){
   map.minFilter=LinearMipmapLinearFilter
   map.anisotropy=4
   let last,radius,detail,usingDetail=false,pupil
+  // The procedural eye paints `data`. A project's larger atlas has arrays of
+  // its own, and a texture of another size needs new GPU storage.
+  function resize(n){
+    if(map.image.width===n)return
+    map.dispose()
+    map.image={data:n===size?data:new Uint8Array(n*n*4),width:n,height:n}
+    map.needsUpdate=true
+    if(!detail)return
+    detail.dispose()
+    detail.image={data:new Uint8Array(n*n*4),width:n,height:n}
+  }
   function update(look){
     const response=pupilResponse(look)
     if(creatorEyesOn(look)){
@@ -212,14 +223,22 @@ export function irisEditor(side){
       const target=opening(1-.75/saved.Pupil.Dilation,response)
       const eye=response?{...saved,Pupil:{...saved.Pupil,Dilation:.75/(1-target)}}:saved
       const tint=scleraTint(eye.Sclera,look),fidelity=look.faceFidelity===true
-      const id=JSON.stringify([eye,tint,fidelity])
+      // Null until the maps of the look are loaded, so loading bakes again.
+      const maps=lookEyeMaps(look)
+      const id=JSON.stringify([eye,tint,fidelity,maps])
       if(id===last)return radius
       if(!detail){
-        detail=new DataTexture(new Uint8Array(size*size*4),size,size)
+        const n=map.image.width
+        detail=new DataTexture(new Uint8Array(n*n*4),n,n)
         detail.name='Iris normal and fibre orientation'
         detail.generateMipmaps=true;detail.magFilter=LinearFilter;detail.minFilter=LinearMipmapLinearFilter
       }
-      if(bakeEye(eye,irisCentre(side),data,detail.image.data,tint,fidelity)){
+      const bake=n=>{
+        resize(n)
+        return bakeEye(eye,irisCentre(side),map.image.data,detail.image.data,tint,fidelity,maps,n)
+      }
+      const wanted=eyeBakeSize(maps)
+      if(bake(wanted)||wanted!==size&&bake(size)){
         usingDetail=true
         pupil=target
         map.needsUpdate=true;detail.needsUpdate=true
@@ -228,6 +247,7 @@ export function irisEditor(side){
       }
     }
     usingDetail=false
+    resize(size)
     const {eyeColor=defaults.eyeColor,eyeIris=defaults.eyeIris,eyePupil=defaults.eyePupil,
       eyeRing=defaults.eyeRing,eyeVeins=defaults.eyeVeins,eyeVesselReach=defaults.eyeVesselReach,
       eyeFibres=50,eyeFractal=50,eyeCrypts=50,eyeFurrows=50,eyeRelief=50,eyeRotation=0,eyeSeed=0,

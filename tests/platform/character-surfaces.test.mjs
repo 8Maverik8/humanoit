@@ -33,13 +33,13 @@ test('the editor no longer requests a package for eye colors, makeup or lash mas
   assert.ok(!Object.keys(pins.inputs).some(key=>/^T_(?:BlushMakeup_|EyeMakeup_|LipsMakeup_|FoundationConcealer_|Eyelashes_)/.test(key)))
 })
 
-test('the editor provides the makeup, lash, dental and eye previews',async()=>{
+test('the editor provides the makeup, lash, brow, dental and eye previews',async()=>{
   const makeup=Object.values(makeupTypes).flat().filter(id=>id!=='None')
   const lashes=lashTypes.filter(id=>id!=='none')
-  const previews=[...makeup,...lashes,'teeth'].map(id=>'thumbs/features/'+id+'.webp')
+  const previews=[...makeup,...lashes,'brows-natural','lashes-natural','teeth'].map(id=>'thumbs/features/'+id+'.webp')
   const assets=(await readFile('services/web-assets.txt','utf8')).trim().split(/\r?\n/)
   for(let i=1;i<=12;i++)previews.push('thumbs/features/eye-'+String(i).padStart(2,'0')+'.webp')
-  assert.equal(previews.length,34)
+  assert.equal(previews.length,36)
   assert.deepEqual(assets.filter(key=>key.startsWith('thumbs/features/')).sort(),previews.sort())
   for(const path of previews){
     const bytes=await readFile('public/'+path)

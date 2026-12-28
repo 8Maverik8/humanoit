@@ -3,10 +3,12 @@ import {sampleLashCells,lashNormals} from '../character/lash-surface.js'
 import {normals} from '../math/mesh.js'
 import {applyLashSlot} from '../studio/material-slots.js'
 import {dentition} from './dentition.js'
+import {lookMouthMaps} from './native-mouth.js'
 import {hasHeadMaps,lashTint,lashCards,showLashCards} from './head-material.js'
 import {lashStrands} from './lash-fibers.js'
 import {movingLids} from './lash-attachment.js'
 import {globeUV} from './iris.js'
+import {lookEyeLayout} from './eye-atlas.js'
 import {lashRoot,projectEyeMargins} from './cornea.js'
 import * as T from 'three'
 import {random,smooth} from './surface.js'
@@ -38,7 +40,8 @@ function globe(obj,key,layout){
   const points=layout[key+'Base'],triangles=layout[key]
   const planar=globeUV(points,backup,false)
   const g=geometry(points,triangles,planar.slice())
-  let curved,fidelity=false
+  const side=key==='eyeRight'?'right':'left'
+  let curved,fidelity=false,authored
   function reset(){
     obj.geometry=original
     obj.position.copy(backup)
@@ -47,10 +50,14 @@ function globe(obj,key,layout){
     update(head,opts,rim){
       if(!head){reset();return}
       const active=opts?.faceFidelity===true
-      if(fidelity!==active){
+      // A project's own layout replaces both projections.
+      const found=lookEyeLayout(opts)?.[side]
+      const own=found?.length===planar.length?found:undefined
+      if(fidelity!==active||authored!==own){
         fidelity=active
+        authored=own
         const uv=g.attributes.uv
-        uv.array.set(fidelity?(curved??=globeUV(points,backup,true)):planar)
+        uv.array.set(own??(fidelity?(curved??=globeUV(points,backup,true)):planar))
         uv.needsUpdate=true
       }
       if(fidelity)projectEyeMargins(obj.material,rim)
@@ -271,7 +278,7 @@ export function lashFibres(group,head,data){
 }
 
 export function articulation(group,data){
-  let last,parts,lastDental,lastLashes,lastFidelity,poseLids,hadMaterials=false
+  let last,parts,lastDental,lastMouth,lastEyes,lastLashes,lastFidelity,poseLids,hadMaterials=false
   return {
     update(head,opts,positions){
       if(!head&&!parts)return
@@ -282,14 +289,18 @@ export function articulation(group,data){
       ]
       if(parts.length===4&&head?.layout.lashAtlas?.vertex&&hasHeadMaps())parts.push(lashCards(group.getObjectByName('Brows and lashes'),head,updatePositions,data))
       const fidelity=opts?.faceFidelity===true
-      if(fidelity||lastFidelity!==fidelity||
+      // The set object, not its ids: maps can finish loading after the look.
+      const mouth=lookMouthMaps(opts)
+      const eyes=lookEyeLayout(opts)
+      if(fidelity||lastFidelity!==fidelity||mouth!==lastMouth||eyes?.right!==lastEyes?.right||eyes?.left!==lastEyes?.left||
           last!==head||lastDental!==opts?.creatorDental||lastLashes!==opts?.creatorLashes||opts?.creatorLashes||opts?.creatorMaterials||hadMaterials){
+        lastEyes=eyes
         lastFidelity=fidelity
         hadMaterials=!!opts?.creatorMaterials
         const rim=fidelity&&positions&&head?
           (poseLids??=movingLids(data))(positions,group.parent.matrix):undefined
         for(const p of parts)p.update(head,opts,rim)
-        last=head;lastDental=opts?.creatorDental;lastLashes=opts?.creatorLashes
+        last=head;lastDental=opts?.creatorDental;lastMouth=mouth;lastLashes=opts?.creatorLashes
       }
       group.getObjectByName('Teeth').visible=!!head
     },

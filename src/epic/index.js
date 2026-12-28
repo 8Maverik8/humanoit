@@ -76,7 +76,7 @@ export async function loadEpic(options={}){
     // Release may repeat the last target. Reuse its exact native solve,
     // but rebuild the sculpt and pose without the temporary equilibrium.
     const preview=options.measurementPreview
-    const neckFit=options.head?.neckFit
+    const neckFit=(options.neckFit===undefined?options.head?.neckFit:options.neckFit)??undefined
     const {proportions,proportionVersion=1,localContours,...sculpt}=options.detail??{}
     const shapeKey=JSON.stringify([identity,sculpt,options.clean,!!preview,neckFit])
     if(anatomyKey!==shapeKey){

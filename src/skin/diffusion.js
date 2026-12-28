@@ -75,6 +75,24 @@ vec3 diffuseProfile(float cosine,vec3 curvature){
               texture2D(skinDiffusion,vec2(x,uv.g)).g,
               texture2D(skinDiffusion,vec2(x,uv.b)).b);
 }
+// Two GGX distributions under one Fresnel, as in Unreal's dual specular.
+// Visibility and energy compensation use the average roughness.
+uniform vec3 lobesFace,lobesBody;
+vec3 dualLobe(const in vec3 L,const in vec3 V,const in vec3 N,const in PhysicalMaterial mat,const in vec3 lobes){
+  // Close to the edge of the skin mask both lobes meet the single lobe of
+  // the uncovered path, so the highlight does not jump there.
+  vec2 scale=mix(vec2(1.),lobes.xy,saturate(10.*skinWeight));
+  float rough0=clamp(mat.roughness*scale.x,.0525,1.),rough1=clamp(mat.roughness*scale.y,.0525,1.);
+  PhysicalMaterial mean=mat;
+  mean.roughness=mix(rough0,rough1,lobes.z);
+  vec3 H=normalize(L+V);
+  float nh=saturate(dot(N,H)),vh=saturate(dot(V,H));
+  float D=mix(D_GGX(pow2(rough0),nh),D_GGX(pow2(rough1),nh),lobes.z);
+  float G=V_GGX_SmithCorrelated(pow2(mean.roughness),saturate(dot(N,L)),saturate(dot(N,V)));
+  vec3 F=F_Schlick(mean.specularColor,mean.specularF90,vh);
+  // Three adds its compensation to one lobe; keep that part only.
+  return BRDF_GGX_Multiscatter(L,V,N,mean)-BRDF_GGX(L,V,N,mean)+F*(G*D);
+}
 void RE_Direct_Dermal(const in IncidentLight light, const in vec3 pos, const in vec3 N,
  const in vec3 V, const in vec3 coatNormal, const in PhysicalMaterial mat,
  inout ReflectedLight sum) {
@@ -87,7 +105,8 @@ void RE_Direct_Dermal(const in IncidentLight light, const in vec3 pos, const in 
   // Mix two complete GGX lobes with a common Fresnel response.
   PhysicalMaterial oilMat=mat;
   oilMat.roughness=min(mat.roughness,skinFilmWidth);
-  vec3 base=BRDF_GGX_Multiscatter(L,V,N,mat);
+  vec3 lobes=vTileUV.x<.5?lobesFace:lobesBody;
+  vec3 base=lobes.x<0.?BRDF_GGX_Multiscatter(L,V,N,mat):dualLobe(L,V,N,mat,lobes);
   vec3 oil=BRDF_GGX(L,V,N,oilMat);
   vec3 sheen=mix(base,oil,skinWeight*skinOilWeight);
   // Leave the broad tissue response under a smoother mobile surface film.
