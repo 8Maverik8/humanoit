@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
-import {garmentUniforms,shaderOptions} from './shader.js'
+import {garmentUniforms,shaderOptions,preserveCutoutSampling} from './shader.js'
 import {bakeKnit} from './knit-export.js'
 import {weaveMaps} from './weave-export.js'
 
@@ -300,6 +300,7 @@ export function garmentMaterials(){
       maps.add(m.map)
     }else if(u.g_opacityMapSet.value)m.map=tiled(packMaps(color,u.g_opacityMap.value))
     else if(color)m.map=tiled(color.clone())
+    if(cutout&&m.map)preserveCutoutSampling(m.map)
     if(u.g_normalMapSet.value){
       m.normalMap=tiled(u.g_normalMap.value.clone())
       m.normalScale.setScalar(u.g_normalStrength.value)
