@@ -919,7 +919,7 @@ export async function start(choice,previousEntry=history.state){
       }catch(e){warning=e.message}
     }
     if(restoreWorkspace&&workspace?.file){
-      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice})
+      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice,source:ctx.files.projectsAccess?.source})
       if(!target)warning='Could not reopen '+workspace.file+'. Its original Projects folder is no longer selected. Choose that folder and open the project from the project menu.'
       else try{
         const opened=await readWorkspaceProject(target.file,data.library,target.folderId)
