@@ -18,7 +18,7 @@ function filename(file:unknown,suffix:RegExp):file is string{
 const valid=(file:unknown):file is string=>filename(file,extensions)
 export const validAsset=(file:unknown):file is string=>filename(file,/\.(glb|obj)$/i)
 export function validateGlb(file:unknown,bytes:unknown):asserts bytes is Uint8Array{
-  if(!validAsset(file)||!file.endsWith('.glb')||!(bytes instanceof Uint8Array)||bytes.byteLength<20)
+  if(!validAsset(file)||!file.toLowerCase().endsWith('.glb')||!(bytes instanceof Uint8Array)||bytes.byteLength<20)
     throw problem(400,'Choose a valid GLB export.')
   if(bytes.byteLength>limit)throw problem(413,'GLB exceeds the 256 MB limit. Reduce texture size.')
   const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
