@@ -6,6 +6,7 @@ import labels from '../../src/app/i18n/zh-CN.json' with {type:'json'}
 import indonesian from '../../src/app/i18n/id.json' with {type:'json'}
 import turkish from '../../src/app/i18n/tr.json' with {type:'json'}
 import german from '../../src/app/i18n/de.json' with {type:'json'}
+import vietnamese from '../../src/app/i18n/vi.json' with {type:'json'}
 
 test('English is the default and a language is used only when it is chosen',()=>{
   assert.equal(base,'en')
@@ -152,6 +153,29 @@ test('Indonesian has no stale phrases and puts the head noun first',async()=>{
     'Remove front reference':'Hapus referensi depan',
     'Focus distance value':'Nilai jarak fokus',
     'Loaded Body.glb':'Dimuat Body.glb'
+  })){
+    assert.equal(translate(key),value)
+    assert.equal(translate(value),value)
+  }
+  for(const text of ['Example.model.glb','pose_01','constructor','Remove My take','123.4 cm'])assert.equal(translate(text),text)
+})
+
+test('Vietnamese has no stale phrases and puts the head noun first',async()=>{
+  assert.equal(preferredLocale('VI'),'vi')
+  assert.equal(findLocale('vi').label,'Tiếng Việt')
+  useLocale(await loadLocale('vi'))
+  for(const [key,value] of Object.entries(vietnamese)){
+    assert.ok(Object.hasOwn(labels,key),key)
+    assert.ok(value.trim(),key)
+    assert.equal(translate(key),value)
+    assert.equal(translate(value),value)
+  }
+  for(const [key,value] of Object.entries({
+    '12 guides':'12 đường dẫn',
+    'Lock group':'Nhóm lọn tóc',
+    'Frame 3 / 25':'Khung hình 3 / 25',
+    'With sculpt 168.49 cm':'Với điêu khắc 168.49 cm',
+    'Export Body · Test':'Xuất Body · Test'
   })){
     assert.equal(translate(key),value)
     assert.equal(translate(value),value)
