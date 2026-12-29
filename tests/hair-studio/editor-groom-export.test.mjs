@@ -144,7 +144,41 @@ test('non-detailed editor output retains 24 render knots and authored identity',
   assert.deepEqual(ints(file.render.attr('humanoit_lock_id')),Array.from(studio.asset.renderLockId))
 })
 
+test('mesh-backed solves reject stale links or signed locks, even when the fitted view agrees',async()=>{
+  const {studio,groom,tint}=fixture(4,8,3)
+  const {src,fibers,links,guideLockId,renderLockId}=studio.asset
+  const asset=decodeAsset(encodeAsset({src,fibers,links,guideLockId,renderLockId,
+    positions:Float32Array.of(0,0,0,1,0,0,0,1,0),indices:Uint32Array.of(0,1,2)}))
+  const base={...asset,cut:'custom'}
+  studio.asset=asset
+  const fit=override=>{
+    studio.base={...base,...override}
+    studio.view.fibers=children(studio.base,studio.styled,groom)
+    return editorGroomData(studio,groom,tint)
+  }
+  const file=await abc(fit({}))
+  assert.deepEqual(ints(file.render.attr('humanoit_lock_id')),[3,-1,11])
+  assert.equal(file.render.has('humanoit_follicle_id'),false)
+  const stale=links.slice();stale[0]=1
+  assert.throws(()=>fit({links:stale}),/authored identity changed/)
+  assert.throws(()=>fit({renderLockId:new Int32Array(8)}),/authored identity changed/)
+  assert.throws(()=>fit({renderLockId:undefined,guideLockId:undefined}),/authored identity changed/)
+})
 
+test('folded-back detailed strands preserve the viewport tangent fallback through axis conversion',async()=>{
+  const {studio,groom,tint}=fixture(),out=studio.view.fibers.out
+  // At a turn the two neighbors can coincide. The viewport adds its
+  // epsilon before normalizing, in portrait-local coordinates.
+  out.set([.002,1.71,.004, .008,1.7,.006, .002,1.71,.004, .001,1.7,.013])
+  const file=await abc(editorGroomData(studio,groom,tint)),points=floats(file.render.field('P'))
+  const diff=(a,b,e=0)=>[0,1,2].map(k=>out[3*a+k]-out[3*b+k]+e)
+  for(const j of [0,1]){
+    const l=diff(j+1,Math.max(j-1,0),1e-9),r=diff(j+2,j,1e-9),d=Math.hypot(...diff(j+1,j))
+    const [x,y,z]=[0,1,2].map(k=>(out[3*j+k]+out[3*j+k+3])*.5+
+      .125*d*(l[k]/Math.hypot(...l)-r[k]/Math.hypot(...r)))
+    for(const [k,v] of [z,-x,y].entries())assert.ok(Math.abs(points[3*(2*j+1)+k]-100*v)<2e-5)
+  }
+})
 
 test('the editor ABC download uses fitted parity data and blocks a stale correspondence before download',async t=>{
   const {studio,groom}=fixture(4,8,3),downloads=[]
@@ -162,6 +196,9 @@ test('the editor ABC download uses fitted parity data and blocks a stale corresp
   const file=readCurves(new Uint8Array(await downloads[0].blob.arrayBuffer()))
   assert.deepEqual(ints(file.render.field('nVertices')),[47,47,47])
   assert.deepEqual(uints(file.render.attr('humanoit_source_id')),[0,2,5])
+  groom.density=2
+  await assert.rejects(()=>bake(ctx,'abc'),/follower count/)
+  groom.density=3
   studio.view.fibers.ids[0]=1
   await assert.rejects(()=>bake(ctx,'abc'),/follower guide identity/)
   assert.equal(downloads.length,1)

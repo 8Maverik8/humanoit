@@ -101,6 +101,8 @@ function abcData(data,name,out,s,tint,ids,widths){
 // buffers are deliberately testable before the actual Alembic writer runs.
 export function editorGroomData(studio,groom,tint){
   const data={},styled=studio.styled,fibers=studio.view.fibers
+  if(studio.base?.cut!==groom.cut||fibers.ids?.length!==groom.density)
+    throw Error('Invalid groom export fitted cut or follower count.')
   abcData(data,'guide',styled.out,groom,tint)
   abcData(data,'render',fibers.out,groom,tint,fibers.ids,fibers.widths)
   return attachEditorGroomIdentity(data,studio.base,styled,fibers,studio.asset,groom.strandDetail===true)

@@ -23,7 +23,9 @@ function sourceIdentity(base,styled,fibers,asset){
   if(base.strandOnly&&(!(follicles instanceof Uint32Array)||follicles.length!==sourceCount))fail('source follicles')
   if(follicles&&(!(follicles instanceof Uint32Array)||follicles.length!==sourceCount))fail('source follicles')
   // Fitting and scissors may alter positions, never the authored mapping.
-  if(asset?.strandOnly&&(!same(base.links,asset.links)||!same(follicles,asset.follicleIds)||
+  if(base.cut==='custom'&&(!asset||!imported||asset.src?.length!==base.src.length||
+      !!base.strandOnly!==!!asset.strandOnly||!same(base.links,asset.links)||
+      ((follicles||asset.follicleIds)&&!same(follicles,asset.follicleIds))||
       (locked&&(!same(base.guideLockId,asset.guideLockId)||!same(base.renderLockId,asset.renderLockId)))||
       (!locked&&(asset.guideLockId!==undefined||asset.renderLockId!==undefined))))fail('authored identity changed')
   const guideIds=Int32Array.from({length:count},(_,i)=>i),renderGuideIds=new Int32Array(render),renderSourceIds=new Uint32Array(render)
@@ -47,8 +49,10 @@ function sourceIdentity(base,styled,fibers,asset){
 export function midpoint(out,a,b,prev,next,dest,k){
   const dx=out[b]-out[a],dy=out[b+1]-out[a+1],dz=out[b+2]-out[a+2]
   const d=Math.hypot(dx,dy,dz)
-  const lx=out[b]-out[prev]+1e-9,ly=out[b+1]-out[prev+1]+1e-9,lz=out[b+2]-out[prev+2]+1e-9
-  const rx=out[next]-out[a]+1e-9,ry=out[next+1]-out[a+1]+1e-9,rz=out[next+2]-out[a+2]+1e-9
+  // abcData rotates portrait (x,y,z) to (x,-z,y). Rotate the shader's
+  // epsilon too so a folded curve has the same fallback tangent.
+  const lx=out[b]-out[prev]+1e-9,ly=out[b+1]-out[prev+1]-1e-9,lz=out[b+2]-out[prev+2]+1e-9
+  const rx=out[next]-out[a]+1e-9,ry=out[next+1]-out[a+1]-1e-9,rz=out[next+2]-out[a+2]+1e-9
   const l=d/(Math.hypot(lx,ly,lz)||1),r=d/(Math.hypot(rx,ry,rz)||1)
   // At t=.5, m/n are averaged and multiplied by .25; d cancels.
   dest[k]=.5*(out[a]+out[b])+.125*(l*lx-r*rx)
