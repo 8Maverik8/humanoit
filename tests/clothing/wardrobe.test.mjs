@@ -8,6 +8,7 @@ import {
   syncRegions,resetRegion,resetGarment,defaultRegion,normalizeWardrobe,packWardrobe
 } from '../../src/clothing/wardrobe.js'
 import {mirrorPanel} from '../../src/clothing/pattern.js'
+import {decodedTextureBudget,rgbaMipBytes,maxDecodedMaps,garmentTextureRole,rigidShoeMaterial} from '../../src/clothing/texture-budget.js'
 
 test('legacy projects stay unchanged; each template survives JSON and packed project round trips',()=>{
   assert.equal(normalizeWardrobe(),undefined)
@@ -243,24 +244,45 @@ test('finger bands can reach the anatomical base crease without extending toe or
   assert.equal(resetGarment(w,item.id).regions.whole.fit.height,0)
 })
 
-test('real compressed 4K texture round-trips but distinct decoded mip chains are bounded',()=>{
+test('real compressed 4K mixed-role material set round-trips; aggregate and side caps stay bounded',()=>{
  const w=createWardrobe(),item=addGarment(w,'stocking')
- const uri=pngTexture(4096,4096,10)
- item.regions.leg.material.colorMap=uri
- item.regions.leg.material.normalMap=uri
+ const a=pngTexture(4096,4096,10),b=pngTexture(4096,4096,20),c=pngTexture(4096,4096,30),d=pngTexture(4096,4096,40)
+ Object.assign(item.regions.leg.material,{colorMap:a,normalMap:a,roughnessMap:b,occlusionMap:c,opacityMap:d,opacity:1,opacityCutout:true})
  const packed=packWardrobe(w)
- assert.equal(packed.maps.length,1)
+ assert.equal(packed.maps.length,4)
  assert.deepEqual(normalizeWardrobe(JSON.parse(JSON.stringify(packed))),w)
- item.regions.leg.material.roughnessMap=pngTexture(4096,4096,20)
- item.regions.leg.material.occlusionMap=pngTexture(4096,4096,30)
+ const budget=decodedTextureBudget()
+ budget.material(item.regions.leg.material,{type:item.type,region:'leg'})
+ assert.equal(budget.bytes,4*rgbaMipBytes(4096,4096)+4*4096*4096)
+ assert.ok(budget.bytes<maxDecodedMaps)
+ // Hidden layers still count: they can become visible without reimport.
+ const other=addGarment(w,'stocking')
+ other.visible=false
+ other.regions.leg.material.colorMap=pngTexture(4096,4096,50)
+ other.regions.leg.material.normalMap=pngTexture(4096,4096,60)
  assert.throws(()=>packWardrobe(w),/decoded project budget/)
- const over=structuredClone(packed)
- over.items[0].regions.leg.material.roughnessMap=pngTexture(4096,4096,20)
- over.items[0].regions.leg.material.occlusionMap=pngTexture(4096,4096,30)
- assert.throws(()=>normalizeWardrobe(over),/decoded project budget/)
- item.regions.leg.material.occlusionMap=''
+ assert.throws(()=>normalizeWardrobe(structuredClone(w)),/decoded project budget/)
+ other.regions.leg.material.normalMap=''
  assert.doesNotThrow(()=>packWardrobe(w))
  const rejected=structuredClone(packed)
  rejected.maps.push(pngTexture(4097,1))
  assert.throws(()=>normalizeWardrobe(rejected),/4096/)
+})
+
+test('texture estimator matches color/data/cutout cache roles and counts shared resources once',()=>{
+ const uri=pngTexture(32,32,10),m={colorMap:uri,normalMap:uri,opacityMap:uri,opacity:1,shader:'leather'}
+ const budget=decodedTextureBudget()
+ assert.equal(garmentTextureRole('opacityMap',m,rigidShoeMaterial('projectProp','shoe')),'cutout')
+ budget.material(m,{type:'projectProp',region:'shoe'})
+ const expected=2*rgbaMipBytes(32,32)+4*32*32
+ assert.equal(budget.bytes,expected)
+ budget.material(m,{type:'projectShoes',region:'left'})
+ budget.material({...m,opacity:.5},{type:'projectProp',region:'shoe'})
+ assert.equal(budget.bytes,expected) // data role already exists
+ const blendOnly=decodedTextureBudget()
+ blendOnly.material({opacityMap:uri,opacity:.5})
+ assert.equal(blendOnly.bytes,rgbaMipBytes(32,32))
+ const cutoutOnly=decodedTextureBudget()
+ cutoutOnly.material({opacityMap:uri,opacity:1,opacityCutout:true})
+ assert.equal(cutoutOnly.bytes,4*32*32)
 })

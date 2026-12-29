@@ -474,7 +474,7 @@ export function packWardrobe(wardrobe){
     const regions={}
     for(const [key,region] of Object.entries(item.regions)){
       const material={...region.material}
-      decoded.material(material)
+      decoded.material(material,{type:item.type,region:key})
       for(const [id,val] of Object.entries(material)){
         if(typeof val==='string'&&val.startsWith('data:image/'))material[id]=intern(val)
       }
@@ -510,8 +510,8 @@ export function normalizeWardrobe(input){
     const whole=garment.regions.whole
     if(item.type==='stocking'&&item.fitVersion==null&&whole.fabric==='hosiery'&&whole.fit.offset===.7)
       whole.fit.offset=stockingClearance
-    for(const r of Object.values(garment.regions)){
-      decoded.material(r.material)
+    for(const [region,r] of Object.entries(garment.regions)){
+      decoded.material(r.material,{type:garment.type,region})
       for(const value of Object.values(r.material)){
         if(typeof value==='string'&&value.startsWith('data:image/'))intern(value)
       }

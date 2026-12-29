@@ -199,6 +199,12 @@ Humanoit keeps up to 512 MiB of assembled standing previews and 160 MiB of nativ
 
 </details>
 
+### Garment texture limits
+
+Imported garment maps support PNG, JPEG and WebP up to 4096 pixels on either side. Image headers are checked before decode; malformed or oversized input is rejected. Projects also retain the encoded-map limit of 24 million characters and a 512 MiB decoded RGBA texture-level budget. A complete 4K material can use five independent maps (about 427 MiB with mipmaps), so the aggregate limit allows that ordinary use without shrinking the images.
+
+The editor counts distinct texture-cache roles (color, linear data, and opaque cutout) per exact image URI, including hidden saved garment regions. Cutouts use only the full-resolution base level; other roles include their mip chain. A map used in more than one role counts for each resource, while identical URI/role pairs share one resource. This is the estimated garment texture allocation, not a GPU-memory guarantee: browser decoding, other editor resources, and in-flight replacements may add transient memory. For a constrained device, **Safe graphics** remains a way to preview without full textured rendering; it does not change the project admission limit. Save and reopen checks still enforce the aggregate cap after material role changes.
+
 ### Sew sleeves around posed arms
 
 In **Clothing → Outfit → Pattern**, select a whole panel with **Edit** and change **Panel placement** to **Left arm** (`leftArm`) or **Right arm** (`rightArm`). These are the wearer's sides. Use a shirt, dress or custom cut. **Mirror** puts the copy on the opposite arm. The draft positions are in millimetres, with Y pointing down the page.

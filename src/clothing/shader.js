@@ -12,6 +12,7 @@ import {installFabric,knitShadowShader} from './shader-glsl.js'
 import {bindTwill} from './shader-twill.js'
 import {bindWool} from './shader-wool.js'
 import {bindTextile} from './shader-textile.js'
+import {garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 
 export * from './shader-settings.js'
 
@@ -209,10 +210,9 @@ export function preserveCutoutSampling(texture){
 function assignImage(state,key,uri){
   // A compile-only material needs the map defines, never the image bytes.
   if(state.precompile)return
-  const srgb=key==='colorMap'||key==='emissionMap'
-  const cutoutOpacity=key==='opacityMap'&&state.settings?.opacity===1&&
-    (state.settings.opacityCutout===true||state.rigidShoe&&state.settings.shader==='leather')
-  const id=(srgb?'color:':cutoutOpacity?'cutout:':'data:')+uri
+  const role=garmentTextureRole(key,state.settings,state.rigidShoe)
+  const srgb=role==='color',cutoutOpacity=role==='cutout'
+  const id=role+':'+uri
   if(uri===state.images.get(key)?.uri&&id===state.images.get(key)?.resource.id)return
   releaseImage(state,key)
   if(!uri||typeof Image==='undefined')return
@@ -417,7 +417,7 @@ export function createGarmentMaterial(input,options={}){
   material.defaultAttributeValues={tearSupport:[0,0,0],occlusion:[0],ankleRest:[0,0,0],waleStrain:[0],knitMagnitude:[0],strain:[0],contact:[0],lift:[0],damage:[0],foot:[0],footBlend:[-1],edgeDistance:[1],toeClearance:[0],uv:[0,0]}
   const couture=['suntunic','sunveil','sandTop','sandShorts'].includes(options.type)&&!['gold','jewel','snaps'].includes(options.region)
   const interlock=couture&&['sandTop','sandShorts'].includes(options.type)
-  const rigidShoe=options.type==='projectShoes'||options.type==='projectProp'&&options.region==='shoe'
+  const rigidShoe=rigidShoeMaterial(options.type,options.region)
   const state={couture,interlock,rigidShoe,pleated:!!options.pleated,precompile:options.precompile,uniforms:newUniforms(),images:new Map()}
   const profile=surfaceProfile(options.type,options.region,design)
   if(profile&&textileURL(profile.name)){
