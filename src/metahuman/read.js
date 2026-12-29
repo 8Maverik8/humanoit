@@ -23,6 +23,8 @@ export const noBodyColour="The file has no finished body color. Humanoit's own b
 const replaced='The file also holds a generated version of this map. The texture it names is used instead.'
 const unusable='The file names another texture for this slot, which could not be used.'
 const groomSlots=['Hair','Eyebrows','Eyelashes','Beard','Mustache','Peachfuzz']
+// The most items of clothing which are listed for reading.
+const maxGarments=16
 const groups=[['EFaceTextureType',faceSlots,'Face'],['EBodyTextureType',bodySlots,'Body']]
 // The order of the texture records, after those of the states and the DNA.
 const textureOrder=[...faceSlots,...bodySlots]
@@ -107,7 +109,7 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
   // textures is keyed by the path in the archive, as slots[slot].texture is.
   // slots has only the slots with a synthesized picture or an override to use.
   const result={name:archive.name,engineVersion:archive.engineVersion,settings,cannotAssemble:null,
-    states:{face:null,body:null},synthesized:{},textures:Object.create(null),slots:{},report,warnings}
+    states:{face:null,body:null},synthesized:{},textures:Object.create(null),slots:{},garmentItems:[],report,warnings}
 
   let held=0
   const room=size=>check(held+size<=budget,'the result would pass '+Math.round(budget/2**20)+' MiB')
@@ -283,10 +285,19 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
       }
     }catch(e){partial=true;add('slot selections','unread','not-applied',source,e.message)}
   }
-  // One entry for every item selected in a slot.
+  // One entry for every item selected in a slot. garmentItems lists the items of
+  // clothing which are not Epic's, for later reading, see readCharacterClothing.
+  // The report does not count them as read.
   for(const slot of new Set([...groomSlots,...selected.keys()])){
     if(!selected.has(slot))add(slot,partial?'unread':'absent','not-applied','character')
-    else for(const path of selected.get(slot))add(slot,'unread','not-applied',path,notCarried)
+    else for(const path of selected.get(slot)){
+      let reason=notCarried
+      if(!groomSlots.includes(slot)&&!epic(path)){
+        if(result.garmentItems.length<maxGarments)result.garmentItems.push({slot,item:path})
+        else reason='Only '+maxGarments+' items of clothing are read.'
+      }
+      add(slot,'unread','not-applied',path,reason)
+    }
   }
   if(archive.grooms)add('packaged hair','unread','not-applied','package','Hair inside the package is not read.')
   if(archive.clothing)add('packaged clothing','unread','not-applied','package','Clothing inside the package is not read.')
