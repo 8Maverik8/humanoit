@@ -1,5 +1,7 @@
 import {Quaternion,Vector3} from 'three'
 import {readShoe,shoeParts} from './shoe-sections.js'
+import {readWearer} from './garment-wearer.js'
+import {readSkin} from './own-skin.js'
 
 // Local geometry is inert project data. It never names a file, shader,
 // external buffer or script. Author one shoe and fit each side separately.
@@ -44,17 +46,33 @@ function meshParts({shoe,parts}){
   return built.concat(parts)
 }
 
+// A refused geometry version, skin or wearer record. Its message says what is
+// wrong and may be shown to whoever sent the garment.
+export class SkinRecordError extends Error{}
+const refuse=message=>{throw new SkinRecordError(message)}
+function skinRecord(read){
+  try{return read()}
+  catch(error){return refuse(error.message)}
+}
+
 export function readProjectGeometry(type,input){
-  if(!record(input)||input.version!==1)throw Error('Use version 1 project geometry.')
+  if(record(input)&&input.version===2)refuse('Version 2 project geometry is not supported. Use version 1, or version 3 with a skin record.')
+  // A skin record is what version 3 adds to version 1.
+  const skinned=record(input)&&input.skin!==undefined
+  if(record(input)&&!skinned&&input.wearer!==undefined)refuse('A wearer record takes a skin record.')
+  if(!record(input)||input.version!==(skinned?3:1))refuse('Use version 1 project geometry, or version 3 with a skin record.')
   const shoes=type==='projectShoes'
   const flexible=type==='projectGarment'
+  if(skinned&&(!flexible||input.parts?.length!==1))
+    refuse('Version 3 geometry is one projectGarment part with a skin record.')
   if(!shoes&&!flexible&&!anchors.has(input.anchor))throw Error('Choose a supported object joint.')
   if(!shoes&&(input.shoe!==undefined||input.closed!==undefined)||(shoes||flexible)&&input.anchor!==undefined)
     throw Error('Only projectProp takes an anchor. Only projectShoes takes shoe sections or closed.')
   if(input.closed!==undefined&&typeof input.closed!=='boolean')throw Error('Use a boolean for closed footwear.')
   const raw=input.parts===undefined?[]:input.parts
   if(!Array.isArray(raw)||raw.length>24)throw Error('Use at most 24 project mesh parts.')
-  const geometry={version:1,parts:[]}
+  const geometry={version:input.version,parts:[]}
+  if(input.wearer!==undefined)geometry.wearer=skinRecord(()=>readWearer(input.wearer))
   if(shoes){
     geometry.closed=input.closed===true
     if(input.shoe!==undefined){
@@ -72,6 +90,7 @@ export function readProjectGeometry(type,input){
     if(vertices>40000||triangles>80000)throw Error('Limit a project mesh to 40,000 vertices and 80,000 triangles before mirroring.')
   }
   geometry.parts=raw.map(readPart)
+  if(skinned)geometry.skin=skinRecord(()=>readSkin(input.skin,geometry.parts[0].positions.length/3))
   return geometry
 }
 
@@ -142,7 +161,8 @@ export function cutProjectGeometry(builder,body,frame,item){
   const shoes=item.type==='projectShoes',p=new Vector3()
   const parts=meshParts(geometry)
   for(const sign of shoes?[1,-1]:[1]){
-    // Authored in the wearer's spread-arm frame, in absolute millimetres.
+    // Garments are absolute millimetres, in the spread-arm fitting pose or,
+    // with a skin, in its bind space.
     const fitPoint=item.type==='projectGarment'?(out,x,y,z)=>out.set(x,y,z).multiplyScalar(.001):
       shoes?shoeFit(body,frame,sign,fit):objectFit(body,frame,geometry.anchor,fit)
     for(const {positions,uv,indices,region} of parts){

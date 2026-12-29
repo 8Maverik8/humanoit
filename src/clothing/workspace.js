@@ -20,6 +20,7 @@ import {createLayer,underLayer} from './layers.js'
 import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
+import {checkPortable} from './garment-wearer.js'
 import {addGarment,createWardrobe,editRegion,normalizeWardrobe,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
 import {attr,button,div,download,h,icon,pressed,readFile,slug,span} from '../app/ui.js'
 import {bindGarmentGestures} from './gestures.js'
@@ -745,6 +746,7 @@ export function clothingWorkspace(ctx){
     const item=selected()
     if(!item)return
     try{
+      checkPortable([item])
       const data=packWardrobe({items:[item],selected:item.id})
       const blob=new Blob([JSON.stringify(data)],{type:'application/json'})
       if(blob.size>maxFile)throw Error('Reduce the garment image size before saving.')

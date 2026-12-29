@@ -7,7 +7,7 @@ import {installMetal} from './metal.js'
 import * as T from 'three'
 import {stockingDetail} from './stocking-pack.js'
 import {receiveSoftbox} from '../studio/softbox.js'
-import {shaderOptions,materialFields,normalizeMaterial,stockingFoldSlot} from './shader-settings.js'
+import {shaderOptions,materialFields,normalizeMaterial,stockingFoldSlot,isSheer} from './shader-settings.js'
 import {installFabric,knitShadowShader} from './shader-glsl.js'
 import {bindTwill} from './shader-twill.js'
 import {bindWool} from './shader-wool.js'
@@ -372,7 +372,7 @@ export function updateGarmentMaterial(material,input,options={}){
     material.defines.CLOTH_HOSIERY_SURFACE=hosiery
     material.needsUpdate=true
   }
-  const sheer=!!hosiery||settings.shader==='lace'
+  const sheer=isSheer(settings.shader)
   // A rigid opaque leather shoe uses its opacity map as a cutout, not as
   // blended transparent leather; otherwise a sheer stocking can draw over it.
   const cutout=!mode&&settings.opacity===1&&!!settings.opacityMap&&(settings.opacityCutout===true||state.rigidShoe&&settings.shader==='leather')

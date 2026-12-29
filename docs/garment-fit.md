@@ -36,6 +36,45 @@ half-open vertex intervals `[start,end)` covering the crown and hat band.
 Keep these bindings and tapes plain so fitting and motion workers can
 receive them by structured clone.
 
+## Garments with their own skin
+
+A `projectGarment` may carry its own bone weights. It then moves by those
+weights instead of by the nearest body surface.
+
+The geometry is `version: 3` with exactly one part, a `skin` record and an
+optional `wearer` record. `skin` names joints, their bind positions and the
+weights of each vertex. It may name body vertices which the cloth covers.
+They are not drawn while every region is opaque and none uses a sheer fabric
+(sheer knit, silk hosiery or lace). Where the author sank the cloth into skin
+which it covers, that skin shows once the cloth is made transparent. `wearer`
+is the body its author made it on. With it the garment is refitted to a
+character with the same vertices and skeleton. A wearer without a skin is
+refused, and so is version 2. Version 1 is stored as before.
+
+The refit moves cloth with the skin around it. Beside skin of another part of
+the body, such as a wide skirt by the hands, cloth follows the nearest skin of
+its own part. With none of that in reach, or far from all skin, it follows its
+joints: it moves by the average movement of the skin on them, shifted, not
+turned. Cloth farther than about 10 cm from the skin follows its joints more
+than the skin near it. A narrow skirt can still fold or bunch visibly below the
+hips on a body of another build, where the cloth passes from the skin of the
+trunk to that of the thighs. Check such a garment on the target body.
+
+A character which lacks a joint, or has another vertex count or skeleton than
+the wearer, leaves the layer out and the panel names the reason.
+
+The `wearer` record is the shape of a body. A `.garment.json` with one cannot
+be saved, and the website keeps no outfit with one. Community presets take
+neither record. Model exports stop while the project holds a garment with a
+skin, hidden or not.
+
+The refit clears the skin in the rest pose only. A posed garment follows its
+joints and nothing collides it with the body, so skin can show in wide poses
+and layers can cross. The fitting room neither poses nor refits these
+garments.
+
+Humanoit 1.5.0 and older cannot open a project with such a garment.
+
 ## Missing data
 
 Call `garmentSupport(body,model,item,engine)` before fitting a layer.

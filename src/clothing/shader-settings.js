@@ -24,6 +24,8 @@ const textiles={
   washedTwill:{pitch:.62,relief:.56,contrast:.31,variation:.53,sheen:.16,nap:.21}
 }
 export const isTextile=shader=>Object.hasOwn(textiles,shader)
+// Fabrics drawn so that light passes, whatever their opacity says.
+export const isSheer=shader=>['hosiery','silk','lace'].includes(shader)
 export const shaderOptions=Object.entries(presets).map(([key,[label]])=>[key,label])
 const num=(key,label,value,max=1,step=.001,min=0,unit='')=>({key,label,default:value,min,max,step,type:'number',unit})
 const color=(key,label,value)=>({key,label,type:'color',default:value})
