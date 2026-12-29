@@ -114,6 +114,43 @@ test('rigid clearance samples edge midpoints and face centres even when every ve
   }
 })
 
+test('clearance names the intersected region on both mirrored multi-part shoes after reopen',async()=>{
+  const {bodyColliders}=await import('../../src/clothing/cloth-contact.js')
+  const {body,frame}=synthetic()
+  const part=(region,y)=>({region,positions:[-50,y,0,50,y,0,0,y,60],indices:[0,1,2]})
+  const geometry={version:1,closed:false,rigid:{offset:[0,0,0],rotation:[0,0,0]},
+    parts:[part('lining',16),part('sole',3)]}
+  const shoes=createGarment('projectShoes',{name:'Court shoes',geometry})
+  const saved=roundtrip({items:[shoes],selected:shoes.id}).items[0]
+  const {positions,regions,indices}=cutPanels(body,frame,saved)
+  assert.equal(indices.length,12)
+  // Triangles are local to one part. A midpoint has an unambiguous region
+  // even when adjacent parts overlap in plan, independent of winding.
+  const facesByRegion=[]
+  for(let t=0;t<indices.length;t+=3){
+    const names=Array.from(indices.slice(t,t+3),i=>regions[i])
+    assert.deepEqual(names,Array(3).fill(names[0]))
+    facesByRegion.push(names[0])
+  }
+  assert.deepEqual(facesByRegion.sort(),['lining','lining','sole','sole'])
+  const before=positions.slice()
+  for(const side of [-1,1]){
+    const points=[],faces=[],axis=[-.07,-.012,-.005,.005,.012,.07],n=axis.length
+    for(const z of axis)for(const x of axis){
+      const i=points.length/3
+      points.push(side*.125+x,Math.max(Math.abs(x),Math.abs(z))<=.005?.007:0,z)
+      if(i>=n&&i%n)faces.push(i-n-1,i-1,i-n,i-n,i-1,i)
+    }
+    const tree=bodyColliders({triangles:Uint32Array.from(faces)},{positions:Float32Array.from(points)})[0].tree
+    assert.deepEqual(rigidClearance(tree,positions,regions),[])
+    const issues=rigidClearance(tree,positions,regions,.002,indices)
+    assert.deepEqual(issues.map(i=>i.region),['sole'])
+    approx(issues[0].gap,-.004)
+    assert.match(rigidClearanceMessage(saved.name,issues),/Court shoes - sole \(-4 mm gap\)/)
+    assert.deepEqual(positions,before)
+  }
+})
+
 test('mirrored footwear keeps triangle orientation and default cut unchanged',()=>{
  const {body,frame}=synthetic()
  const geometry={version:1,closed:false,parts:[{region:'sole',positions:[0,0,0,20,0,0,0,0,40],indices:[0,1,2]}]}

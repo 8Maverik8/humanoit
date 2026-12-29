@@ -121,6 +121,7 @@ export function rigidClearance(tree,positions,regions,clearance=.002,indices){
     // most two thirds of the longest edge from any corner. Compare squared distances.
     const ab=span(a,b),bc=span(b,c),ca=span(c,a)
     const ra=margins[a/3],rb=margins[b/3],rc=margins[c/3]
+    // cutProjectGeometry emits each triangle from one part, also after mirroring.
     const region=regions[a/3]
     if(ab>=4*Math.max(ra,rb))midpoint(region,a,b)
     if(bc>=4*Math.max(rb,rc))midpoint(region,b,c)
