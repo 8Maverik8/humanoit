@@ -8,7 +8,7 @@ import {noBodyColour} from '../../src/metahuman/read.js'
 import {installCompanion} from '../../src/platform/companion.js'
 import {companionDecompressor,decoderMessages,decoderHelp} from '../../src/platform/metahuman-decoder.js'
 import {vertices,bones} from '../../src/state/binary.js'
-import {character,body5,face,png,decompress,rawHash} from './fixture.mjs'
+import {character,manifest,body5,face,png,decompress,rawHash} from './fixture.mjs'
 
 // The character runtime, the store, the map layout and the browser are not here.
 // These stand in for them.
@@ -30,13 +30,13 @@ const good=()=>character({states:{body:body5(),face:face(1)},
 const file=(bytes,name='Hero.mhpkg')=>new File([bytes],name)
 
 // A Worker which runs the reader on this thread.
-function worker(){
+function worker(options){
   const w={terminated:false,terminate(){w.terminated=true}}
   const handle=createReader((message,transfer)=>{
     const data=structuredClone(message,{transfer:transfer??[]})
     setImmediate(()=>{if(!w.terminated)w.onmessage({data})})
     // The synthetic packages name their buffers by SHA-256.
-  },{hash:rawHash})
+  },{hash:rawHash,...options})
   w.postMessage=(message,transfer)=>{
     const data=message.file?message:structuredClone(message,{transfer:transfer??[]})
     setImmediate(()=>handle(data))
@@ -290,7 +290,7 @@ test('the import opens a new project and says what was not carried over',async()
   assert.ok(dialogs[0].x.disabled)
   assert.equal(ctx.importingMetaHuman,false)
   const text=dialogs[1].main.textContent
-  assert.match(text,/Eyes, mouth and skin materials, hair, brows, lashes and clothing are not part of this import/)
+  assert.match(text,/Eyes, mouth and skin materials, hair, brows and lashes are not part of this import/)
   assert.match(text,/Carried over.*Face color map/)
   assert.match(text,/Not carried over/)
   assert.ok(text.includes(noBodyColour))
@@ -460,4 +460,150 @@ test('Import file accepts .mhpkg and gives it to the importer up to 256 MB',asyn
   await ctx.importAny({name:'Large.mhpkg',size:256e6+1})
   assert.deepEqual(calls,['Hero.MHPKG'])
   assert.deepEqual(notices,['Choose a file under 256 MB'])
+})
+
+const shirtPath='/Game/Clothing/WI_PlainShirt.WI_PlainShirt'
+const clad=()=>character({states:{body:body5(),face:face(1)},selections:{Outfits:shirtPath},
+  info:manifest({},{bContainsClothing:true}),
+  files:{'Cloth.bin':new Uint8Array(1),'Other.bin':new Uint8Array(1)}})
+
+// An import of a character with clothing. add stands for the step of the page
+// which wears it. answers: whether the second Worker gets to answer.
+function dressed(add,{answers=true,clothes}={}){
+  const view=editor(),sent=[],made=[]
+  const {deps,workers}=setup({
+    createWorker:()=>{
+      const second=workers.length>0,w=worker(second?{encode:async()=>assert.fail('encode'),...clothes&&{clothes}}:undefined)
+      const post=w.postMessage
+      w.postMessage=(message,transfer)=>{
+        if(message.file)sent.push({message,opened:view.replaced.length})
+        if(!second||answers)post(message,transfer)
+      }
+      workers.push(w)
+      return w
+    },
+    decompressor:options=>{made.push(options.signal);return decompress},
+    addClothing:add
+  })
+  const source=file(clad())
+  const done=importMetaHuman(view.ctx,view.modal,source,{deps})
+  const summary=()=>view.dialogs[1].main.textContent
+  return {...view,done,deps,workers,sent,made,source,summary}
+}
+const wearing=async(ctx,items,{read})=>{
+  await read(()=>{})
+  return {rows:[{part:'Plain shirt',read:'read',use:'applied',reason:'Worn.'}],used:['Cloth.bin']}
+}
+
+test('the clothing is read by a second Worker once the character is open, and its rows take their place',async()=>{
+  let given
+  const view=dressed((ctx,items,options)=>{
+    given=items
+    return wearing(ctx,items,options)
+  })
+  assert.equal(await view.done,true)
+  assert.deepEqual(given,[{slot:'Outfits',item:shirtPath}])
+  assert.deepEqual(view.sent.map(x=>x.opened),[0,1])
+  assert.deepEqual(view.sent[1].message,{file:view.source,garments:given,decompress:true})
+  assert.ok(view.workers.length===2&&view.workers.every(w=>w.terminated))
+  // Each request has a decompressor of its own, ended by its own signal.
+  assert.ok(view.made.length===2&&view.made[0]!==view.made[1])
+  assert.deepEqual(titles(view.dialogs),[['Import MetaHuman',false],['MetaHuman imported',true]])
+  const text=view.summary()
+  assert.match(text,/Carried over.*Plain shirt: Worn\./)
+  assert.match(text,/Other\.bin/)
+  assert.doesNotMatch(text,/Cloth\.bin|Outfits/)
+  // The manifest says that there is clothing, and it was read.
+  assert.doesNotMatch(text,/Clothing inside the package is not read/)
+})
+
+test('without clothing one Worker does the import and nothing is added',async()=>{
+  const view=editor()
+  const {deps,workers}=setup({addClothing:async()=>assert.fail('There is nothing to add.')})
+  assert.equal(await importMetaHuman(view.ctx,view.modal,file(good()),{decompress,deps}),true)
+  assert.equal(workers.length,1)
+})
+
+for(const [name,stop] of [
+  ['Skip clothing',dialog=>press(dialog,'Skip clothing').onclick()],
+  ['X',dialog=>dialog.close()],
+  ['Esc',dialog=>{
+    assert.equal(dialog.dialog.emit('cancel').prevented,false)
+    dialog.dialog.emit('close')
+  }]
+])test(name+' ends the second Worker and the summary is still shown',async()=>{
+  const view=dressed(async(ctx,items,{read,signal,onProgress})=>{
+    onProgress('Reading the clothing…')
+    const [dialog]=view.dialogs
+    assert.equal(press(dialog,'Skip clothing').disabled,false)
+    assert.equal(dialog.x.disabled,false)
+    assert.match(dialog.main.textContent,/Reading the clothing…/)
+    setImmediate(()=>stop(dialog))
+    await assert.rejects(read(()=>{}),{name:'AbortError'})
+    assert.ok(signal.aborted)
+    return {rows:[{part:'Plain shirt',read:'unread',use:'not-applied',reason:'The clothing was skipped.'}],used:[]}
+  },{answers:false})
+  assert.equal(await view.done,true)
+  assert.ok(view.workers.length===2&&view.workers[1].terminated)
+  assert.equal(view.ctx.s.name,'Hero')
+  assert.match(view.summary(),/Plain shirt: The clothing was skipped\./)
+})
+
+test('the window cannot be closed while the character opens or the clothing is put on',async()=>{
+  const closed=dialog=>{
+    assert.equal(press(dialog,dialog.label).disabled,true)
+    assert.equal(dialog.x.disabled,true)
+    assert.equal(dialog.dialog.emit('cancel').prevented,true)
+  }
+  let applied=false
+  const view=dressed(async(ctx,items,{signal,onApply})=>{
+    const [dialog]=view.dialogs
+    onApply()
+    dialog.label='Skip clothing'
+    closed(dialog)
+    assert.ok(!signal.aborted)
+    applied=true
+    return {rows:[],used:[]}
+  })
+  const replace=view.ctx.replace
+  view.ctx.replace=async(...args)=>{
+    const [dialog]=view.dialogs
+    dialog.label='Cancel'
+    closed(dialog)
+    return replace(...args)
+  }
+  assert.equal(await view.done,true)
+  assert.ok(applied)
+})
+
+test('a decompressor which fails for the clothing keeps the character and names the items',async()=>{
+  const library=Object.assign(Error(decoderMessages.library),{code:'decompressor'})
+  let received
+  const view=dressed(async(ctx,items,{read})=>{
+    await read(()=>{}).catch(e=>{received=e})
+    return {rows:[{part:'Plain shirt',read:'unread',use:'not-applied',reason:received.message}],used:[]}
+  },{clothes:async(pkg,items,{decompress})=>
+    decompress({method:3,compressor:8,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})})
+  // The second Worker needs a way to prepare maps, and the second decompressor
+  // fails as the service does without its library.
+  const decompressor=view.deps.decompressor
+  view.deps.decompressor=options=>{
+    const real=decompressor(options)
+    return view.made.length>1?async()=>{throw library}:real
+  }
+  assert.equal(await view.done,true)
+  assert.equal(received,library)
+  assert.equal(view.ctx.s.name,'Hero')
+  assert.ok(view.workers[1].terminated)
+  assert.ok(view.summary().includes('Plain shirt: '+decoderMessages.library))
+})
+
+test('a step of clothing which does not load names every item and keeps the character',async t=>{
+  t.mock.method(console,'error',()=>{})
+  const view=dressed(async()=>{throw Error('Failed to fetch a module.')})
+  assert.equal(await view.done,true)
+  assert.equal(view.ctx.s.name,'Hero')
+  assert.deepEqual(titles(view.dialogs),[['Import MetaHuman',false],['MetaHuman imported',true]])
+  assert.match(view.summary(),/Plain shirt: The garment could not be worn: Failed to fetch a module\./)
+  assert.doesNotMatch(view.summary(),/Outfits/)
 })

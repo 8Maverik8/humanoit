@@ -10,7 +10,7 @@ const plain=records=>records.forEach(record=>{if(record)record.method=0})
 const file=bytes=>({name:'Hero.mhpkg',arrayBuffer:async()=>bytes.slice().buffer})
 
 // The page side of the protocol, with the given decompressor.
-async function run(bytes,{unpack,options}={}){
+async function run(bytes,{unpack,options,garments}={}){
   const messages=[]
   let handle
   const done=new Promise(resolve=>{
@@ -24,10 +24,10 @@ async function run(bytes,{unpack,options}={}){
         try{handle({id:sent.id,data:await unpack({...sent,blocks}),hashChecked:false})}
         catch(e){handle({id:sent.id,error:e.message,code:e.code})}
       })
-      else if(sent.result||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+      else if(sent.result||sent.garments||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
     },options)
   })
-  handle({file:file(bytes),decompress:!!unpack})
+  handle({file:file(bytes),decompress:!!unpack,...garments&&{garments}})
   return {final:await done,messages}
 }
 
@@ -192,4 +192,50 @@ test('a PNG above 40 MB is made at half the size',async()=>{
   const out=await canvasMap(image(64,64),fakeCanvas(20000))
   assert.deepEqual([out.width,out.height],[32,32])
   assert.match(out.deviation,/^reduced from 64×64 to 32×32 to keep the file under 40 MB$/)
+})
+
+const garments=[{slot:'Outfits',item:'/Game/Clothing/WI_Shirt.WI_Shirt'}]
+const encode=async()=>({bytes:new Uint8Array(2),width:1,height:1})
+const noCharacter=()=>assert.fail('The character is not read again.')
+
+test('the clothing is read on its own request and its arrays are moved to the page',async()=>{
+  const wide=new Float32Array([9,1,2,9]),whole=new Uint8Array([1,2])
+  let asked
+  const clothes=async(pkg,items,tools)=>{
+    asked={pkg,items,tools}
+    await tools.encode({})
+    return [{...items[0],used:[],clothing:{positions:wide.subarray(1,3),maps:{orm:{bytes:whole}}}}]
+  }
+  const {final,messages}=await run(character({states}),{garments,unpack:decompress,
+    options:{read:noCharacter,clothes,encode}})
+  assert.deepEqual(asked.items,garments)
+  assert.ok(asked.pkg.read&&asked.tools.hash&&asked.tools.decompress)
+  assert.deepEqual(messages.filter(message=>message.progress!==undefined).map(message=>message.progress),[0,1])
+  const [{clothing}]=final.garments
+  assert.deepEqual([...clothing.positions],[1,2])
+  // A view of a larger buffer is sent as its own copy.
+  assert.equal(clothing.positions.buffer.byteLength,8)
+  assert.equal(final.transferred.length,2)
+  assert.equal(wide.buffer.byteLength,16)
+})
+
+test('a clothing request which fails says why, and the reader gets the code of the decompressor',async()=>{
+  const failing=async(clothes,options={encode},unpack=decompress)=>
+    (await run(character({states}),{garments,unpack,options:{read:noCharacter,clothes,...options}})).final
+  assert.equal((await failing(async()=>[],{encode:undefined})).error,'This browser cannot prepare the garment maps.')
+  const memory=async()=>{throw new RangeError('Array buffer allocation failed')}
+  assert.equal((await failing(memory)).error,'Could not read this package. Close other projects and try again.')
+  const gone=()=>{throw Object.assign(Error('no library'),{code:'decompressor'})}
+  // The page ends the request on this code. The reader stops asking on it too.
+  const asks=async(pkg,items,{decompress})=>{
+    try{await decompress({method:3,compressor:8,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})}
+    catch(e){return [{...items[0],reason:e.message+', '+e.code}]}
+  }
+  assert.equal((await failing(asks,{encode},gone)).garments[0].reason,'no library, decompressor')
+})
+
+test('the first request lists the clothing and reads none of it',async()=>{
+  const read=async()=>({result:{report:[],warnings:[],cannotAssemble:null,slots:{},garmentItems:garments},images:{}})
+  const {final}=await run(new Uint8Array(1),{options:{read,clothes:()=>assert.fail('Read with the character.')}})
+  assert.deepEqual(final.result.garmentItems,garments)
 })

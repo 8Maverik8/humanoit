@@ -34,6 +34,9 @@ export function fillGutters(data,size){
   return data
 }
 
+// The layout in which maps without a chart are drawn, Unreal's among them.
+export const sourceTemplate=async()=>nativeTemplates?converted('layout-combined'):layout('combined')
+
 // Keep original assets and project files intact. Publish new attachment
 // references together only when every image has been saved successfully.
 // fill: paint the gutters of the skin colour maps.
@@ -44,7 +47,7 @@ export async function migrateTextureMaps(body,state,read,save,{fill=false,least=
   if(!pending.length)return
   // Old paint is indexed by its original chart. Current OBJ templates
   // already use the destination tiles and may split quads along UV seams.
-  const template=nativeTemplates?await converted('layout-combined'):await layout('combined')
+  const template=await sourceTemplate()
   const updates={}
   for(const tile of [0,1]){
     let plan,previous

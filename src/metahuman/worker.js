@@ -4,13 +4,34 @@
 // to the page as {id, method, compressor, rawSize, rawHash, data, sizes} and
 // comes back as {id, data, hashChecked} or {id, error, code}. A buffer which
 // comes with rawHash is verified here.
+// A second job reads the clothing of the package, so that the character does
+// not wait for it. In: {file, decompress, garments}, garments being the
+// garmentItems of the result. Out: {progress}, then {garments} as
+// readCharacterClothing gives them, or {error}. Buffers are unpacked as above.
 import {blake3} from './blake3.js'
+import {openPackage} from './package.js'
+import {readCharacterClothing} from './clothing-source.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
 const noDecompressor='No decompressor is available.'
 const unreadable='Could not read this package. Close other projects and try again.'
 const mismatch='The unpacked data does not match its checksum.'
+
+// The buffers of all typed arrays in a value, to move them to the page. A view
+// of a part of a buffer is first replaced by its own copy.
+function buffers(value,found=new Set()){
+  if(!value||typeof value!=='object')return found
+  for(const [key,item] of Object.entries(value)){
+    if(!ArrayBuffer.isView(item)){
+      buffers(item,found)
+      continue
+    }
+    const own=item.byteLength===item.buffer.byteLength?item:(value[key]=item.slice())
+    found.add(own.buffer)
+  }
+  return found
+}
 
 // Decoded RGBA pixels as an opaque PNG of at most 4K and 40 MB. The pixels are
 // changed in place.
@@ -45,7 +66,7 @@ export async function canvasMap({data,width,height},{Canvas=OffscreenCanvas,Pixe
 
 // Returns the handler of the messages from the page.
 export function createReader(post,{read=readMetaHumanProject,
-  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3}={}){
+  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3,clothes=readCharacterClothing}={}){
   const waiting=new Map()
   let next=0
 
@@ -83,6 +104,11 @@ export function createReader(post,{read=readMetaHumanProject,
         post({progress:++prepared})
         return encode(image)
       })
+      if(message.garments){
+        if(!counted)throw Error('This browser cannot prepare the garment maps.')
+        const garments=await clothes(openPackage(bytes),message.garments,{decompress,hash,encode:counted})
+        return post({garments},[...buffers(garments)])
+      }
       const {result,images}=await read(bytes,{decompress,...counted&&{encode:counted}})
       // A package without compressed data opens without a decompressor.
       if(missing)return post({error:noDecompressor,code:'decompressor'})
