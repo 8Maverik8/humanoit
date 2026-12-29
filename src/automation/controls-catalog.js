@@ -28,6 +28,7 @@ import {accents} from '../portrait/accents.js'
 import {creatorEyesOn,editedPair,eyeLimits,eyeSide} from '../portrait/creator-eyes.js'
 import {eyeFields,eyeLook,paintEye} from '../portrait/eye-settings.js'
 import {skinGroups} from '../skin/parameters.js'
+import {channels} from '../studio/overrides.js'
 import {isRigged} from '../rig/modes.js'
 import {CommandError} from './errors.js'
 
@@ -285,10 +286,14 @@ export function controlCatalog(ctx,changes=[]){
   if(b.head){
     const h=s.head
     lashControls(add,s,changes,fidelity)
-    if(['BaseColor','Normal'].some(k=>s.attachments?.['mapFace'+k]))fields('appearance','Face maps',[
-      {id:'mapFaceStrength',label:'Face map strength',min:0,max:100,unit:'%',step:1,default:100},
-      {id:'mapFaceDetail',label:'Skin detail over maps',min:0,max:100,unit:'%',step:1,default:0}
-    ],s.look)
+    if(channels.some(k=>s.attachments?.['mapFace'+k])){
+      fields('appearance','Face maps',[
+        {id:'mapFaceStrength',label:'Face map strength',min:0,max:100,unit:'%',step:1,default:100}
+      ],s.look)
+      if(['BaseColor','Normal'].some(k=>s.attachments?.['mapFace'+k]))fields('appearance','Face maps',[
+        {id:'mapFaceDetail',label:'Skin detail over maps',min:0,max:100,unit:'%',step:1,default:0}
+      ],s.look)
+    }
     fields('head','Head parameters',fidelity?headFields.map(c=>c.id==='detailScale'?{...c,label:'Fit correction'}:c):headFields,h)
     if(fidelity&&b.head.reliefCount){
       fields('head','Surface relief',[
