@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {registerHooks} from 'node:module'
+import {Quaternion,Vector3} from 'three'
+// Public synthetic fixture; no private body/solver packages are necessary.
+registerHooks({load(url,context,next){
+ if(url.endsWith('/src/epic/tables.js'))return {format:'module',shortCircuit:true,source:'export default {}'}
+ if(url.endsWith('/src/posing/solver-data.js'))return {format:'module',shortCircuit:true,source:'export const drivers=[],twists={},count=0,rows=[],columns=[],basis=[],packed=null,predictor=null'}
+ return next(url,context)
+}})
+const {cutPanels,refitStretch}=await import('../../src/clothing/stretch-fit.js')
+const {createTailored}=await import('../../src/clothing/tailored.js')
+const {poseProjectGeometry,rigidClearance,rigidClearanceMessage}=await import('../../src/clothing/project-geometry.js')
+const {createGarment,normalizeWardrobe,packWardrobe}=await import('../../src/clothing/wardrobe.js')
+const approx=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<tol,a+' ? '+b)
+const roundtrip=wardrobe=>normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(wardrobe))))
+function synthetic(){
+  const jointNames=['foot_l','ball_l','foot_r','ball_r','head']
+  const positions=[],joints=[],triangles=[]
+  for(const sign of [1,-1]){
+    joints.push(sign*.125,.077,0,sign*.125,.04,.122)
+    const start=positions.length/3
+    for(const [x,y,z] of [[-.0455,0,.12],[.0455,0,.12],[0,.04,-.045],[0,.012,.176]])
+      positions.push((.125+x)*sign,y,z)
+    for(const [a,b,c] of [[0,1,2],[1,0,3],[2,1,3],[0,2,3]])triangles.push(start+a,start+b,start+c)
+  }
+  joints.push(0,1.55,0)
+  return {
+    body:{jointNames,triangles:Uint32Array.from(triangles)},
+    frame:{positions:Float32Array.from(positions),stature:169,joints:Float32Array.from(joints),
+      rotations:Float32Array.from(jointNames.flatMap(()=>[0,0,0,1]))}
+  }
+}
+
+test('opt-in rigid parts preserve all source edges and placement through archive and pose',()=>{
+  const {body,frame}=synthetic()
+  const source={region:'sole',positions:[0,-4,0,24,8,0,0,11,32,-7,6,-10],indices:[0,1,2,0,2,3,0,3,1,1,3,2]}
+  const rigid={offset:[2,4,-3],rotation:[12,-20,30]}
+  for(const type of ['projectProp','projectShoes']){
+    const geometry={version:1,parts:[source],...(type==='projectProp'?{anchor:'head'}:{closed:false})}
+    const control=createGarment(type,{geometry}),baseline=cutPanels(body,frame,control)
+    const item=createGarment(type,{geometry:{...geometry,rigid}})
+    const saved=roundtrip({items:[item],selected:item.id}).items[0]
+    assert.deepEqual(saved.geometry,item.geometry)
+    assert.deepEqual(roundtrip({items:[control],selected:control.id}).items[0].geometry,control.geometry)
+    const cut=cutPanels(body,frame,saved),next=structuredClone(frame),posed=cut.positions.slice()
+    new Quaternion().setFromAxisAngle(new Vector3(0,0,1),.5).toArray(next.rotations,(type==='projectProp'?4:0)*4)
+    poseProjectGeometry(cut,frame,next,body,posed,saved)
+    const distance=(arr,a,b)=>new Vector3().fromArray(arr,3*a).distanceTo(new Vector3().fromArray(arr,3*b))
+    for(const points of [cut.positions,posed])for(let side=0;side<points.length/12;side++)
+      for(let a=0;a<4;a++)for(let b=a+1;b<4;b++)
+        approx(distance(points,4*side+a,4*side+b),distance(source.positions,a,b)*.001)
+    assert.deepEqual(cutPanels(body,frame,control).positions,baseline.positions)
+    const worker=refitStretch(body,frame,saved)
+    assert.deepEqual(worker.base,worker.positions)
+  }
+})
+test('rigid clearance reports intersecting and clear regions without deforming the mesh',async()=>{
+  const {bodyColliders}=await import('../../src/clothing/cloth-contact.js')
+  const triangles=Uint32Array.from([0,1,2])
+  const frame={positions:Float32Array.from([-1,0,-1,0,0,1,1,0,-1])}
+  const tree=bodyColliders({triangles},frame)[0].tree
+  const points=Float32Array.from([0,-.004,0,.1,.003,0])
+  const original=points.slice()
+  const warnings=rigidClearance(tree,points,['buckle','clear sole'])
+  assert.equal(warnings.length,1)
+  assert.equal(warnings[0].region,'buckle')
+  approx(warnings[0].gap,-.004)
+  assert.deepEqual(points,original)
+  assert.deepEqual(rigidClearance(tree,Float32Array.from([0,.003,0]),['clear']),[])
+})
+
+test('mirrored footwear keeps triangle orientation and default cut unchanged',()=>{
+ const {body,frame}=synthetic()
+ const geometry={version:1,closed:false,parts:[{region:'sole',positions:[0,0,0,20,0,0,0,0,40],indices:[0,1,2]}]}
+ const normal=createGarment('projectShoes',{geometry})
+ const baseline=cutPanels(body,frame,normal)
+ const restored=roundtrip({items:[normal],selected:normal.id}).items[0]
+ assert.deepEqual(cutPanels(body,frame,restored).positions,baseline.positions)
+ const item=createGarment('projectShoes',{geometry:{...geometry,rigid:{offset:[0,0,0],rotation:[0,0,0]}}})
+ const cut=cutPanels(body,frame,item)
+ assert.deepEqual(Array.from(cut.indices),[0,1,2,3,5,4])
+ const n=(a,b,c)=>new Vector3().fromArray(cut.positions,b*3).sub(new Vector3().fromArray(cut.positions,a*3)).cross(new Vector3().fromArray(cut.positions,c*3).sub(new Vector3().fromArray(cut.positions,a*3))).normalize()
+ approx(n(0,1,2).y,n(3,5,4).y)
+})
+
+test('running tailored fitter names intersection and rejects deformation, preserves reopened part',()=>{
+ const {body,frame}=synthetic()
+ body.jointNames.push('hand_l','upperarm_l')
+ frame.joints=Float32Array.from([...frame.joints,.7,1,0,.2,1,0])
+ frame.rotations=Float32Array.from(body.jointNames.flatMap(()=>[0,0,0,1]))
+ frame.restPositions=frame.positions
+ // Use a flat +Y normal surface at the head's joint height.
+ frame.positions=Float32Array.from([-1,1.55,-1,0,1.55,1,1,1.55,-1])
+ body.triangles=Uint32Array.from([0,1,2])
+ frame.restPositions=frame.positions
+ const geometry={version:1,anchor:'head',parts:[{region:'buckle',positions:[0,-4,0,24,8,0,0,11,32,-7,6,-10],indices:[0,1,2,0,2,3,0,3,1,1,3,2]}]}
+ const rigid={offset:[0,0,0],rotation:[0,0,0]}
+ const item=createGarment('projectProp',{geometry:{...geometry,rigid}})
+ const layer=createTailored(body,item,{identity:()=>frame})
+ layer.update(frame,item,0)
+ const before=layer.positions.slice()
+ assert.equal(layer.diagnostics().rigidClearance[0].region,'buckle')
+ assert.match(rigidClearanceMessage('Rigid belt',layer.diagnostics().rigidClearance),/Rigid belt.*buckle.*-4 mm/)
+ approx(layer.diagnostics().rigidClearance[0].gap,-.004)
+ assert.equal(layer.pull(0,[0,2,0]),false)
+ assert.equal(layer.pin(0,true),false)
+ layer.update(frame,item,0)
+ assert.deepEqual(layer.positions,before)
+ const saved=roundtrip({items:[item],selected:item.id}).items[0]
+ const reopened=createTailored(body,saved,{identity:()=>frame})
+ reopened.update(frame,saved,0)
+ assert.deepEqual(reopened.positions,before)
+ const adjusted=createGarment('projectProp',{geometry:{...geometry,rigid:{...rigid,offset:[0,10,0]}}})
+ reopened.update(frame,adjusted,0)
+ assert.deepEqual(reopened.diagnostics().rigidClearance,[])
+ const control=createGarment('projectProp',{geometry})
+ const normal=createTailored(body,control,{identity:()=>frame})
+ normal.update(frame,control,0)
+ approx(normal.positions[1],1.552)
+ assert.ok(normal.positions[1]>before[1])
+ layer.dispose();reopened.dispose();normal.dispose()
+})
+
+test('default unmarked footwear still independently refits length on each foot',()=>{
+ const {body,frame}=synthetic()
+ const geometry={version:1,parts:[{region:'sole',positions:[0,0,0,20,0,0,0,0,176],indices:[0,1,2]}]}
+ const item=createGarment('projectShoes',{geometry})
+ const normal=cutPanels(body,frame,item)
+ approx(normal.positions[8],.176)
+ const changed=structuredClone(frame)
+ changed.positions[11]=.2112
+ const fit=cutPanels(body,changed,item)
+ approx(fit.positions[8],.2112)
+ approx(fit.positions[17],normal.positions[17])
+ const rigid=createGarment('projectShoes',{geometry:{...geometry,rigid:{offset:[0,0,0],rotation:[0,0,0]}}})
+ const fixed=cutPanels(body,changed,rigid)
+ approx(fixed.positions[8],.176)
+})

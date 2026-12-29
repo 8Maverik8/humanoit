@@ -1,5 +1,5 @@
 import {previewSurfaceMesh} from './preview-geometry.js'
-import {poseProjectGeometry} from './project-geometry.js'
+import {poseProjectGeometry,preservesProjectShape,rigidClearance} from './project-geometry.js'
 import {nightDesigns} from './night.js'
 import {templates,usesPulloverGrid} from './definitions.js'
 import {contactPanels,supportsPullover} from './pullover-contact.js'
@@ -90,7 +90,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   const group=new Group(),pins=new Map()
   let key,geometry,rest,ref,mesh,cut,pose,collar,base,positions,strain,cloth,last,drag,peak=0,dirty=false
   const support={triangles:body.triangles}
-  let contacts,previewPositions,previewNormals,worker
+  let contacts,previewPositions,previewNormals,worker,clearanceIssues=[]
   function cancelFit(){
     worker?.terminate()
     worker=null
@@ -162,7 +162,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     // edited pose can still have horizontal arms, so always pose from rest
     // and avoid cached library cuts and the current-frame refit shortcut.
     const canonical=item.type==='projectGarment'
-    const initial=canonical?null:prepared?.(body,model,frame,item)
+    const initial=canonical||preservesProjectShape(item)?null:prepared?.(body,model,frame,item)
     prepared=null
     ref=initial?.ref??fittingPose(body,model,canonical)
     const next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
@@ -179,7 +179,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     original=applied=delta=null
     collar=item.type==='sweater'?bindSweaterCollar(body,ref,item,cut):null
     positions=cut.positions.slice()
-    contacts=initial?.contacts??(!still&&!body.dynamicPreview?new Float32Array(positions.length):null)
+    contacts=preservesProjectShape(item)?null:initial?.contacts??(!still&&!body.dynamicPreview?new Float32Array(positions.length):null)
     previewPositions=previewNormals=null
     base=initial?.base??positions.slice()
     strain=new Float32Array(cut.regions.length)
@@ -252,7 +252,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const changed=key!==signature||geometry!==item.geometry
     if(changed||rest!==model.restPositions){
       const fit=fitKey(model.restPositions,body,item)
-      if(item.type!=='projectGarment'&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
+      if(item.type!=='projectGarment'&&!preservesProjectShape(item)&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
         !pins.size&&!drag&&spreadArms(body,model)&&typeof Worker!=='undefined'){
         return finishStretch(model,fit)
       }
@@ -270,7 +270,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     if(usesPulloverGrid(item.type))supports=layers.filter(layer=>layer.contactSurface)
     settings=currentKey()
     let current
-    if(!still)current=null
+    if(!still||preservesProjectShape(item))current=null
     else if(body.dynamicPreview){
       const match=drape&&(drape.key===settings||drape.key===legacyFit+settings.slice(8))
       current=match&&drape.offsets.length===base.length/3*8&&drape.rotations.length===rotations.length?drape:null
@@ -308,7 +308,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
       const tree=bodyColliders(support,{positions:p})[0].tree
-      project(tree,base,contacts,nightDesigns[item.type]?.clearance)
+      if(preservesProjectShape(item))clearanceIssues=rigidClearance(tree,base,cut.regions)
+      else{clearanceIssues=[];project(tree,base,contacts,nightDesigns[item.type]?.clearance)}
       if(applied){
         original.set(base)
         if(rotations.every((v,i)=>Math.abs(v-applied.rotations[i])<1e-6)){
@@ -334,9 +335,12 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         peak=Math.max(peak,strain[i/3])
       }
     }
-    for(const [i,target] of pins)lift(i,target)
-    if(drag)lift(drag.index,drag.target)
-    if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
+    if(preservesProjectShape(item)){pins.clear();drag=null}
+    else{
+      for(const [i,target] of pins)lift(i,target)
+      if(drag)lift(drag.index,drag.target)
+      if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
+    }
     publish()
   }
   function publish(){
@@ -351,16 +355,17 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     dirty=false
   }
   return {group,update,previewSurface:still?undefined:previewSurface,bakeInput:still?bakeInput:undefined,rest:still,get baked(){return !!applied&&applied===item.drape&&applied.key===settings},dispose:clear,get cloth(){return cloth},get positions(){return positions},
-    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0}),
+    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0,rigidClearance:clearanceIssues}),
     pick(hit){
       if(hit.object!==mesh||!hit.face)return
       const {a,b,c,materialIndex}=hit.face,local=group.worldToLocal(hit.point.clone()),v=new Vector3()
       const dist=i=>v.fromArray(positions,i*3).distanceToSquared(local)
       return {index:[a,b,c].sort((i,j)=>dist(i)-dist(j))[0],region:cut.groups[materialIndex].name}
     },
-    pull(index,target){drag={index,target};dirty=true},
+    pull(index,target){if(preservesProjectShape(item))return false;drag={index,target};dirty=true},
     release(){drag=null;dirty=true},
     pin(index,enabled){
+      if(preservesProjectShape(item))return false
       const set=enabled??!pins.has(index)
       if(set)pins.set(index,positions.slice(index*3,index*3+3))
       else pins.delete(index)

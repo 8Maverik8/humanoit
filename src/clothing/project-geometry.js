@@ -1,4 +1,4 @@
-import {Quaternion,Vector3} from 'three'
+import {Euler,Quaternion,Vector3} from 'three'
 import {readShoe,shoeParts} from './shoe-sections.js'
 
 // Local geometry is inert project data. It never names a file, shader,
@@ -72,7 +72,35 @@ export function readProjectGeometry(type,input){
     if(vertices>40000||triangles>80000)throw Error('Limit a project mesh to 40,000 vertices and 80,000 triangles before mirroring.')
   }
   geometry.parts=raw.map(readPart)
+  if(input.rigid!==undefined){
+    const r=input.rigid,vector=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=limit)
+    if(flexible||!record(r)||!vector(r.offset,100)||!vector(r.rotation,180))
+      throw Error('Rigid placement requires a project prop or shoes, with bounded offset and rotation.')
+    geometry.rigid={offset:r.offset.slice(),rotation:r.rotation.slice()}
+  }
   return geometry
+}
+
+export const preservesProjectShape=item=>['projectProp','projectShoes'].includes(item.type)&&!!item.geometry?.rigid
+
+// Inspect the same body surface used by the default fitter without writing any vertex.
+export function rigidClearance(tree,positions,regions,clearance=.002){
+  const issues=new Map()
+  for(let i=0;i<positions.length;i+=3){
+    const x=positions[i],y=positions[i+1],z=positions[i+2]
+    if(!tree.closest(x,y,z,.032,null)){
+      if(!tree.encloses?.(x,y,z)||!tree.closest(x,y,z,Infinity,null))continue
+    }
+    const gap=tree.dx*tree.nx+tree.dy*tree.ny+tree.dz*tree.nz
+    if(gap>=clearance)continue
+    const region=regions[i/3],previous=issues.get(region)
+    if(previous===undefined||gap<previous)issues.set(region,gap)
+  }
+  return Array.from(issues,([region,gap])=>({region,gap}))
+}
+
+export function rigidClearanceMessage(name,issues){
+  return issues.length?'Insufficient clearance: '+name+' - '+issues.map(({region,gap})=>region+' ('+Math.round(gap*1000*10)/10+' mm gap)').join(', ')+'. Adjust rigid placement.':''
 }
 
 export function meshRegions({shoe,parts}){
@@ -102,7 +130,7 @@ function joint(body,name){
   return id
 }
 
-function shoeFit(body,frame,sign,{ease,scale,length}){
+function shoeFit(body,frame,sign,{ease,scale,length},rigid){
   const point=key=>new Vector3().fromArray(frame.joints,3*joint(body,key+(sign===1?'_l':'_r')))
   const ankle=point('foot'),forward=point('ball').sub(ankle)
   forward.y=0
@@ -122,6 +150,15 @@ function shoeFit(body,frame,sign,{ease,scale,length}){
     toe=Math.max(toe,z);heel=Math.max(heel,-z)
   }
   const mm=scale/100000
+  if(rigid){
+    const q=new Quaternion().setFromEuler(new Euler(...rigid.rotation.map(x=>x*Math.PI/180)))
+    const offset=new Vector3(...rigid.offset)
+    return(out,x,y,z)=>{
+      out.set(x,y,z).applyQuaternion(q).multiplyScalar(mm).addScaledVector(offset,.001)
+      const {x:a,y:b,z:c}=out
+      return out.set(ankle.x,floor+b,ankle.z).addScaledVector(forward,c).addScaledVector(outside,a)
+    }
+  }
   const width=Math.max(.5*bodyScale,(right-left)/.091)*mm*(1+ease*.01)
   const height=Math.max(.5*bodyScale,(ankle.y-floor)/.077)*mm
   const front=Math.max(.5*bodyScale,toe/.176)*mm*length*.01
@@ -130,10 +167,15 @@ function shoeFit(body,frame,sign,{ease,scale,length}){
     .addScaledVector(forward,z*(z<0?rear:front)).addScaledVector(outside,x*width)
 }
 
-function objectFit(body,frame,anchor,{turn,scale}){
+function objectFit(body,frame,anchor,{turn,scale},rigid){
   const centre=new Vector3().fromArray(frame.joints,3*joint(body,anchor))
   const angle=turn*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle)
   const mm=scale/100000*(frame.stature||169)/169
+  if(rigid){
+    const q=new Quaternion().setFromEuler(new Euler(...rigid.rotation.map(x=>x*Math.PI/180)))
+    const yaw=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),angle),offset=new Vector3(...rigid.offset)
+    return(out,x,y,z)=>out.set(x,y,z).applyQuaternion(q).multiplyScalar(mm).addScaledVector(offset,.001).applyQuaternion(yaw).add(centre)
+  }
   return (out,x,y,z)=>out.set(c*x+s*z,y,c*z-s*x).multiplyScalar(mm).add(centre)
 }
 
@@ -144,7 +186,7 @@ export function cutProjectGeometry(builder,body,frame,item){
   for(const sign of shoes?[1,-1]:[1]){
     // Authored in the wearer's spread-arm frame, in absolute millimetres.
     const fitPoint=item.type==='projectGarment'?(out,x,y,z)=>out.set(x,y,z).multiplyScalar(.001):
-      shoes?shoeFit(body,frame,sign,fit):objectFit(body,frame,geometry.anchor,fit)
+      shoes?shoeFit(body,frame,sign,fit,geometry.rigid):objectFit(body,frame,geometry.anchor,fit,geometry.rigid)
     for(const {positions,uv,indices,region} of parts){
       const offset=builder.regions.length
       for(let i=0;i<positions.length/3;i++){

@@ -218,6 +218,23 @@ export function garmentFields(ctx,item,key,active){
   }else if(item.type==='projectGarment'){
     contents.push(info('This garment follows the fitted body surface. Edit its cut in the original mesh.'))
     studioBase()
+  }else if(['projectProp','projectShoes'].includes(item.type)&&key==='whole'){
+    const rigid=item.geometry.rigid
+    contents.push(group('Shape',[
+      toggle('Preserve source shape',!!rigid,value=>edit(target=>{
+        const geometry={...target.geometry}
+        if(value)geometry.rigid={offset:[0,0,0],rotation:[0,0,0]}
+        else delete geometry.rigid
+        target.geometry=geometry
+      },'commit',true)),
+      ...fields('fit',[field('scale','Scale',rigid?20:85,rigid?220:115),...(!rigid?(item.type==='projectShoes'?[field('ease','Ease',-5,16),field('length','Length',85,115)]:[field('turn','Rotation',-180,180,1,'°')]):[])]),
+      ...(rigid?[info('The original dimensions are preserved. Adjust placement if the clearance warning appears. Pull and pin are disabled.'),
+        ...['offset','rotation'].flatMap(kind=>['X','Y','Z'].map((axis,i)=>number(ctx,
+          field('rigid-'+kind+axis,kind+' '+axis,kind==='offset'?-100:-180,kind==='offset'?100:180,1,kind==='offset'?'mm':'°'),
+          s=>find(s,id)?.geometry?.rigid?.[kind][i]??0,(v,phase)=>edit(target=>{
+            target.geometry={...target.geometry,rigid:{...target.geometry.rigid,[kind]:target.geometry.rigid[kind].map((x,j)=>j===i?v:x)}}
+          },phase)) ))]:[])
+    ]))
   }else if(templates[item.type]?.slot){
     const dimensions={
       ease:item.type==='cargo'?['Ease',-8,36]:['Ease',-5,16],height:[item.type==='knitCrew'?'Front tuck':'Height',0,100],
