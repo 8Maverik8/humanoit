@@ -95,7 +95,9 @@ async function readBody(req,limit){
 // No keys or settings of this process reach the library.
 function environment(dir){
   const env={HOME:dir,TMPDIR:dir,LANG:'en_US.UTF-8'}
-  if(process.platform==='win32')Object.assign(env,{SystemRoot:process.env.SystemRoot,USERPROFILE:dir,TEMP:dir,TMP:dir})
+  // On Windows an omitted PATH is inherited by the child process. Python is
+  // an absolute executable path and the library is loaded by absolute path.
+  if(process.platform==='win32')Object.assign(env,{SystemRoot:process.env.SystemRoot,USERPROFILE:dir,TEMP:dir,TMP:dir,PATH:''})
   return env
 }
 

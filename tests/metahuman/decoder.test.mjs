@@ -2,10 +2,10 @@
 // library built from standin.c. Epic's Oodle library is never needed here.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {execFileSync,spawn,spawnSync} from 'node:child_process'
+import childProcess,{execFileSync,spawn,spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {EventEmitter,once} from 'node:events'
-import {existsSync,mkdirSync,mkdtempSync,promises,readFileSync,readdirSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,promises,readFileSync,readdirSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
 import {createServer,request as httpRequest} from 'node:http'
 import {syncBuiltinESMExports} from 'node:module'
 import {tmpdir} from 'node:os'
@@ -20,24 +20,34 @@ import {readCompressed} from '../../src/metahuman/compressed.js'
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const work=mkdtempSync(join(tmpdir(),'humanoit-standin-'))
+const windows=process.platform==='win32'
+const libraryName=windows?'decoder.dll':'decoder'
 test.after(()=>rmSync(work,{recursive:true,force:true}))
 process.env.HUMANOIT_TEST_KEY='must not reach the library'
 
 function compile(name,...flags){
-  const out=join(work,name)
+  const out=join(work,name+(windows?'.dll':''))
   const source=fileURLToPath(new URL('./standin.c',import.meta.url))
-  execFileSync('cc',['-shared','-fPIC',...flags,'-o',out,source],{stdio:'pipe'})
+  // On Windows run from an x64 MSVC developer shell (vcvars64.bat).
+  if(windows)execFileSync('cl',['/nologo','/LD','/MT',...flags,source,
+    '/Fo'+join(work,name+'.obj'),'/Fe'+out,'/link','/IMPLIB:'+join(work,name+'.lib')],
+    {cwd:work,stdio:'pipe',windowsHide:true})
+  else execFileSync('cc',['-shared','-fPIC',...flags,'-o',out,source],{stdio:'pipe'})
   return readFileSync(out)
 }
 let library,broken,python,skip=false
-if(process.platform==='win32')skip='The stand-in is built with cc on macOS and Linux only.'
-else try{
+try{
+  python=execFileSync(windows?'python':'python3',['-c','import sys;print(sys.executable)'],
+    {encoding:'utf8',windowsHide:true}).trim()
+  const compiler=spawnSync(windows?'cl':'cc',windows?[]:['--version'],{windowsHide:true})
+  if(compiler.error)throw compiler.error
+}catch(error){skip='A C compiler (MSVC on Windows) and Python are needed for the stand-in · '+error.message.split('\n')[0]}
+if(!skip){
   library=compile('standin')
   broken=compile('broken','-DBROKEN')
-  python=execFileSync('python3',['-c','import sys;print(sys.executable)'],{encoding:'utf8'}).trim()
-}catch(error){skip='cc and python3 are needed for the stand-in · '+error.message.split('\n')[0]}
+}
 
-const pin=bytes=>({darwin:{bytes:bytes.length,sha256:digest(bytes)}})
+const pin=bytes=>({[process.platform]:{bytes:bytes.length,sha256:digest(bytes)}})
 
 // The stand-in's packing: (length, value) pairs.
 function pack(raw,first){
@@ -57,16 +67,29 @@ const good=request([block(first),block(second)])
 const failing=code=>request([block(Buffer.alloc(100,1),code)])
 
 // A decoder over HTTP with its own library folder and temporary folder. The
-// interpreter is a script which logs the mode of every process.
-async function fixture(t,{files={decoder:library},before='',...options}={}){
-  const root=mkdtempSync(join(work,'case-')),folder=join(root,'Oodle'),temp=join(root,'temp'),log=join(root,'log')
+// interpreter is the real Python executable on every platform. Observe only
+// this fixture's execFile calls; the process and native library remain real.
+async function fixture(t,{files={decoder:library},before=()=>{},...options}={}){
+  const root=mkdtempSync(join(work,'case-')),folder=join(root,'Oodle'),temp=join(root,'temp'),calls=[]
   mkdirSync(folder)
   mkdirSync(temp)
   for(const [name,bytes] of Object.entries(files))if(bytes)writeFileSync(join(folder,name),bytes)
-  const wrapper=join(root,'python')
-  writeFileSync(wrapper,`#!/bin/sh\necho "$4" >> '${log}'\n${before}\nexec '${python}' "$@"\n`,{mode:0o700})
-  const decoder=metahumanDecoder({folder,temp,inputs:library?pin(library):{},platform:'darwin',arch:'arm64',
-    python:async()=>wrapper,...options})
+  const execute=childProcess.execFile
+  t.mock.method(childProcess,'execFile',(program,args,settings,callback)=>{
+    if(settings?.cwd?.startsWith(join(temp,'humanoit-decoder-'))){
+      program=before({program,args,settings})??program
+      const job=execute(program,args,settings,callback)
+      if(job.pid)calls.push(args[3])
+      return job
+    }
+    return execute(program,args,settings,callback)
+  })
+  // A test can own several fixtures. Restore their stacked spies together
+  // before synchronizing the service's named import.
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports()})
+  syncBuiltinESMExports()
+  const decoder=metahumanDecoder({folder,temp,inputs:library?pin(library):{},
+    python:async()=>python,...options})
   const server=createServer((req,res)=>decoder(req,res,()=>res.writeHead(418).end()))
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
@@ -75,7 +98,7 @@ async function fixture(t,{files={decoder:library},before='',...options}={}){
   const post=(body,headers={},init={})=>fetch(origin+decompressRoute,{method:'POST',body,
     headers:{origin,'content-type':'application/octet-stream',...headers},...init})
   const state=async()=>(await fetch(origin+decoderRoute)).json()
-  const runs=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n'):[]
+  const runs=()=>calls
   const left=()=>readdirSync(temp)
   return {root,folder,temp,origin,post,state,runs,left,decoder}
 }
@@ -106,8 +129,13 @@ function direct(decoder,{url=decoderRoute,method='GET',body,address='127.0.0.1'}
 const upload={url:decompressRoute,method:'POST',body:good}
 
 test('unpacks blocks with a known library, tests it once and leaves nothing behind',{skip},async t=>{
-  const args=join(mkdtempSync(join(work,'args-')),'log')
-  const {post,state,runs,left}=await fixture(t,{before:`echo "$*" >> '${args}'`})
+  const args=[]
+  const {post,state,runs,left}=await fixture(t,{before:call=>{
+    assert.equal(call.program,python)
+    assert.equal(call.settings.env.HUMANOIT_TEST_KEY,undefined)
+    if(windows)assert.equal(call.settings.env.PATH,'')
+    args.push([...call.args])
+  }})
   assert.deepEqual(await state(),{available:true,version:production.version})
   for(let i=0;i<2;i++){
     const response=await post(good)
@@ -117,25 +145,22 @@ test('unpacks blocks with a known library, tests it once and leaves nothing behi
   }
   assert.deepEqual(runs(),['check','decompress','decompress'])
   // Isolated mode keeps the folder and the user's settings out of Python.
-  assert.deepEqual(readFileSync(args,'utf8').trim().split('\n'),
-    ['check','decompress','decompress'].map(mode=>`-I -B ${script} ${mode}`))
+  assert.deepEqual(args,['check','decompress','decompress'].map(mode=>['-I','-B',script,mode]))
   assert.deepEqual(left(),[])
 })
 
-test('loads the library from a folder which only its owner can open',{skip},async t=>{
-  const mode=join(mkdtempSync(join(work,'mode-')),'log')
-  const {post}=await fixture(t,{before:`ls -ld . decoder | cut -c1-10 >> '${mode}'`})
+test('loads the library from a folder which only its owner can open',
+  {skip:skip||(windows?'POSIX modes do not establish Windows ACLs.':false)},async t=>{
+  const modes=[]
+  const {post}=await fixture(t,{before:({settings:{cwd}})=>{
+    modes.push(statSync(cwd).mode&0o777,statSync(join(cwd,libraryName)).mode&0o777)
+  }})
   assert.equal((await post(good)).status,200)
-  // Folder names sort differently between systems, so compare them sorted.
-  assert.deepEqual(readFileSync(mode,'utf8').trim().split('\n').sort(),
-    ['-rw-------','-rw-------','drwx------','drwx------'])
+  assert.deepEqual(modes,[0o700,0o600,0o700,0o600])
 })
 
 test('a file swapped between the check and the start of the process is not loaded',{skip},async t=>{
-  const root=mkdtempSync(join(work,'late-'))
-  const target=join(root,'target')
-  const {post,folder,runs}=await fixture(t,{before:`[ -f '${target}' ] && echo damaged > "$(cat '${target}')"`})
-  writeFileSync(target,join(folder,'decoder'))
+  const {post,folder,runs}=await fixture(t,{before:()=>writeFileSync(join(folder,'decoder'),'damaged\n')})
   const response=await post(good)
   assert.equal(response.status,200)
   assert.deepEqual(await bytes(response),Buffer.concat([first,second]))
@@ -201,7 +226,11 @@ test('a short result, an error, a crash and a hang fail without details',{skip,t
 
 test('an answer of another length is refused, even after a clean exit',{skip},async t=>{
   // Something writes to the output besides the unpacked bytes.
-  const {post,left}=await fixture(t,{before:'[ "$4" = decompress ] && printf x'})
+  const {post,left}=await fixture(t,{before:({args})=>{
+    if(args[3]==='decompress')args.splice(2,2,'-c',
+      'import runpy,sys; sys.stdout.buffer.write(b"x"); sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name="__main__")',
+      script,'decompress')
+  }})
   assert.equal((await post(good)).status,422)
   assert.deepEqual(left(),[])
 })
@@ -251,20 +280,20 @@ test('a request which ends while its folder is made starts no process',{skip},as
 })
 
 test('a Python which has gone is asked for again, and the reason is python',{skip},async t=>{
-  const program=join(mkdtempSync(join(work,'gone-')),'python')
-  const install=()=>writeFileSync(program,`#!/bin/sh\nexec '${python}' "$@"\n`,{mode:0o700})
-  let asked=0
-  const {post,state,left}=await fixture(t,{python:async()=>{asked++;return program}})
-  install()
+  const missing=join(work,'missing-python')
+  let asked=0,installed=true
+  // Exercise a real ENOENT without moving or copying the installed Python.
+  const {post,state,left}=await fixture(t,{python:async()=>{asked++;return python},
+    before:()=>installed?python:missing})
   assert.equal((await post(good)).status,200)
-  rmSync(program)
+  installed=false
   const response=await post(good)
   assert.equal(response.status,503)
   assert.deepEqual(await response.json(),{reason:'python'})
   assert.deepEqual(await state(),{available:false,reason:'python'})
   assert.equal(asked,2)
   assert.deepEqual(left(),[])
-  install()
+  installed=true
   assert.equal((await post(good)).status,200)
 })
 
@@ -288,16 +317,17 @@ test('one Python check is shared, and a request which ends stops waiting for it'
 })
 
 // The parent stands for Companion. SIGKILL leaves it no chance to stop Python.
-test('a hung process ends by itself when its parent was killed',{skip,timeout:20000},async t=>{
+test('a hung process ends when its parent was killed',{skip,timeout:20000},async t=>{
   const dir=mkdtempSync(join(work,'orphan-'))
-  writeFileSync(join(dir,'decoder'),library)
+  writeFileSync(join(dir,libraryName),library)
   const parent=spawn(process.execPath,['-e',`
     const [python,script,cwd,body]=process.argv.slice(1)
     // The stand-in refuses a process which sees the settings of its host.
-    const job=require('node:child_process').execFile(python,['-I','-B',script,'decompress','2'],{cwd,env:{}},()=>{})
+    const env=process.platform==='win32'?{SystemRoot:process.env.SystemRoot,PATH:''}:{}
+    const job=require('node:child_process').execFile(python,['-I','-B',script,'decompress','2'],{cwd,env,windowsHide:true},()=>{})
     job.stdin.end(Buffer.from(body,'base64'))
     process.stdout.write(String(job.pid))
-  `,python,script,dir,failing(0xf4).toString('base64')],{stdio:['ignore','pipe','inherit']})
+  `,python,script,dir,failing(0xf4).toString('base64')],{stdio:['ignore','pipe','inherit'],windowsHide:true})
   const [output]=await once(parent.stdout,'data')
   const child=Number(output)
   const alive=()=>{
@@ -309,9 +339,16 @@ test('a hung process ends by itself when its parent was killed',{skip,timeout:20
     if(alive())process.kill(child,'SIGKILL')
   })
   assert(child>0)
+  await until(()=>existsSync(join(dir,'standin-hung')))
   const gone=once(parent,'exit')
   parent.kill('SIGKILL')
   await gone
+  // Windows terminates the child with its parent. On Unix the child's own
+  // alarm must stop a native call even after the parent can no longer do so.
+  if(windows){
+    await until(()=>!alive())
+    return
+  }
   await wait(500)
   assert(alive(),'the process hangs without its parent')
   await until(()=>!alive())
