@@ -236,7 +236,7 @@ export function createStrandShadows(group,studio,surface){
     strandDensity:{value:null}
   }
   const variants=materialVariants((shader,key)=>shadowShader(shader,uniforms,key))
-  let moving,lastFit,lastVersion,lastOffsets,offsetVersion,lastSlots,textureLimit,separateSamplerBudget
+  let moving,lastFit,lastVersion,lastOffsets,offsetVersion,lastSlots,textureLimit,separateSamplerBudget,lastCapabilities
   function density(view){
     const {mesh,motion}=view,u=mesh.material.uniforms
     const mode=u.offsetMode.value
@@ -294,9 +294,13 @@ export function createStrandShadows(group,studio,surface){
     // strandDensity is sampled only by the vertex shader. The clothing mask,
     // makeup and skin layers are fragment samplers; do not count a vertex
     // sampler against the fragment-only limit.
-    const gl=renderer.getContext?.()
-    separateSamplerBudget=renderer.capabilities.maxVertexTextures>=16&&
-      gl?.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)>=32
+    // Three replaces capabilities when the WebGL context is restored.
+    // Avoid a synchronous GPU query for every frame and temporal sample.
+    if(lastCapabilities!==renderer.capabilities){
+      lastCapabilities=renderer.capabilities
+      const gl=textureLimit<=16&&lastCapabilities.maxVertexTextures>=16&&renderer.getContext?.()
+      separateSamplerBudget=!!gl&&gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)>=32
+    }
     uniforms.viewToStrand.value.copy(mesh.matrixWorld).invert().multiply(camera.matrixWorld)
     density(view)
     group.traverseVisible(bind)

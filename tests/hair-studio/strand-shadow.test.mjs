@@ -157,7 +157,8 @@ test('clothing jewelry keeps strand shadows with full skin and makeup when verte
   material.onBeforeCompile=shader=>{shader.fragmentShader='uniform float customBlend;\nuniform bool makeupOn;\n'+shader.fragmentShader}
   renderer.capabilities.maxTextures=16
   renderer.capabilities.maxVertexTextures=16
-  renderer.getContext=()=>({MAX_COMBINED_TEXTURE_IMAGE_UNITS:0x8b4d,getParameter:()=>32})
+  let queries=0
+  renderer.getContext=()=>({MAX_COMBINED_TEXTURE_IMAGE_UNITS:0x8b4d,getParameter:()=>{queries++;return 32}})
   prepare()
   assert.notEqual(body.material,material)
   const shader=compile()
@@ -167,6 +168,11 @@ test('clothing jewelry keeps strand shadows with full skin and makeup when verte
   assert.equal(surface.uniforms.customBlend.value,1)
   assert.equal(surface.uniforms.makeupOn.value,true)
   shadows.restore()
+  prepare();shadows.restore()
+  assert.equal(queries,1)
+  renderer.capabilities={...renderer.capabilities}
+  prepare();shadows.restore()
+  assert.equal(queries,2)
 })
 
 function center({strandDensity,strandGrid}){
