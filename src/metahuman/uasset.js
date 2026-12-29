@@ -12,9 +12,10 @@ const hex=bytes=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('')
 // elements of one array, set or map, values decoded from one asset, unread
 // properties named in one asset, the length of the path naming a property, and
 // the bytes of all byte arrays kept from one asset. Also the nodes of one
-// property type, of which real types have a handful.
+// property type, of which real types have a handful. With links also the
+// imported objects which properties of one asset name.
 export const maxName=1024,maxSoftPath=4096,maxTypeNodes=32
-export const maxItems=65536,maxValues=2**19,maxNamed=256,maxPath=512,maxBlobBytes=4*2**20
+export const maxItems=65536,maxValues=2**19,maxNamed=256,maxPath=512,maxBlobBytes=4*2**20,maxRefs=65536
 
 class Cursor{
   constructor(bytes,pos=0,end=bytes.length){
@@ -84,7 +85,9 @@ function softName(pkg,c){
   return asset+'.'+object+(sub?':'+sub:'')
 }
 
-export function readPackage(a){
+// links: also keep the whole import entries and, for every property which names
+// an imported object, its package index. Only then can objectPath follow them.
+export function readPackage(a,{links=false}={}){
   const c=new Cursor(a)
   check(c.u32()===packageTag,'not an asset package')
   const legacy=c.i32()
@@ -115,11 +118,20 @@ export function readPackage(a){
   t=new Cursor(a,soft[0]?soft[1]:0)
   pkg.softPaths=Array.from({length:soft[0]},()=>softName(pkg,t))
   t=new Cursor(a,imports[1])
-  // Only the object name of an import is used.
+  // imports has the object names. With links, importTable has the class, outer
+  // and name of each: outer is negative for another import, positive for an
+  // export and 0 for a package. linked counts the refs stored so far.
+  if(links){pkg.importTable=[];pkg.linked=0}
   pkg.imports=Array.from({length:imports[0]},()=>{
     const e=t.sub(40)
-    e.at(20)
-    return name(pkg,e)
+    e.at(8)
+    if(!links){
+      e.at(12)
+      return name(pkg,e)
+    }
+    const item={className:name(pkg,e),outer:e.i32(),name:name(pkg,e)}
+    pkg.importTable.push(item)
+    return item.name
   })
   t=new Cursor(a,exports[1])
   pkg.exports=Array.from({length:exports[0]},()=>{
@@ -138,6 +150,23 @@ export function readPackage(a){
     check(item.cls!==undefined,'export class')
   }
   return pkg
+}
+
+// The full path of an imported object, /Mount/Folder/Asset.Asset, by its
+// negative package index, for a package read with links. Undefined when an outer
+// of it is not an import.
+export function objectPath(pkg,index){
+  const parts=[]
+  for(let k=index;k!==0;){
+    const item=k<0?pkg.importTable[-1-k]:undefined
+    // The length also ends a loop of outers.
+    if(!item||parts.length>=16)return
+    parts.unshift(item.name)
+    k=item.outer
+  }
+  // The package, its object, then one ':' before what is inside the object.
+  const [asset,object,...inner]=parts
+  if(asset)return asset+(object?'.'+object:'')+(inner.length?':'+inner.join('.'):'')
 }
 
 // tree counts the nodes of the whole type. Without that limit the children of
@@ -177,6 +206,39 @@ function items(pkg,n){
   return n
 }
 
+// A connection between material expressions, which the engine stores natively:
+// the export and its output, the input name and a channel mask. An input of a
+// material also has a constant which counts only when its flag is set.
+function wire(pkg,c,constant){
+  const k=c.i32()
+  check(k>=-pkg.imports.length&&k<=pkg.exports.length,'expression index')
+  const out={node:k>0?k:0,output:c.i32()}
+  c.at(8)
+  const masked=c.i32(),channels=[c.i32(),c.i32(),c.i32(),c.i32()]
+  if(masked)out.mask=[0,1,2,3].filter(i=>channels[i])
+  if(constant){
+    const used=c.i32(),value=constant(c)
+    if(used)out.constant=value
+  }
+  return out
+}
+const vector=n=>c=>Array.from({length:n},()=>c.f32())
+const fromSrgb=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4
+// The colour constant is four linear floats, or one sRGB FColor where the value
+// has only four bytes. Either way three linear numbers come out.
+function colourConstant(c){
+  if(c.left>=16)return vector(4)(c).slice(0,3)
+  const [B,G,R]=c.bytes(4)
+  return [R,G,B].map(x=>fromSrgb(x/255))
+}
+const wireStructs={
+  ExpressionInput:(pkg,c)=>wire(pkg,c),
+  ScalarMaterialInput:(pkg,c)=>wire(pkg,c,vector(1)),
+  Vector2MaterialInput:(pkg,c)=>wire(pkg,c,vector(2)),
+  VectorMaterialInput:(pkg,c)=>wire(pkg,c,vector(3)),
+  ColorMaterialInput:(pkg,c)=>wire(pkg,c,colourConstant)
+}
+
 // Returns undefined for property types this reader does not need. at is the
 // full name of the property.
 function decode(pkg,type,c,native,depth,at){
@@ -189,12 +251,18 @@ function decode(pkg,type,c,native,depth,at){
   if(kind==='StrProperty')return c.string()
   if(kind==='ObjectProperty'){
     const k=c.i32()
+    if(k<0&&pkg.log.refs){
+      check(pkg.linked<maxRefs,'more than '+maxRefs+' references')
+      pkg.linked++
+      pkg.log.refs.set(at,k)
+    }
     return k<0?pkg.imports[-1-k]:k>0?pkg.exports[k-1]?.name:null
   }
   if(kind==='SoftObjectProperty')return softPath(pkg,c)
   if(kind==='StructProperty'){
     const struct=type.inner[0]?.name
     if(struct==='SoftObjectPath')return softPath(pkg,c)
+    if(pkg.wired&&Object.hasOwn(wireStructs,struct))return wireStructs[struct](pkg,c)
     if(Object.hasOwn(structs,struct))return structs[struct](c)
     // The reference of a wardrobe item is tagged although its type says native.
     return native&&struct!=='EditorOnlyAssetReference'?undefined:tagged(pkg,c,depth+1,at)
@@ -268,7 +336,9 @@ function tagged(pkg,c,depth,path){
 
 // Properties of an export, the position where its native data starts, and the
 // properties that were not read: unread names them up to maxNamed in the asset,
-// more counts the others.
+// more counts the others. With links, refs has the package index of every
+// imported object a property names, by the full name of the property, see
+// objectPath.
 export function readProperties(pkg,item){
   let out=pkg.read.get(item)
   if(out)return out
@@ -276,10 +346,21 @@ export function readProperties(pkg,item){
   const control=c.u8()
   check(!(control&~2),'serialization control')
   if(control&2)c.u8()
-  const log=pkg.log={unread:[],more:0}
+  const log=pkg.log={unread:[],more:0,...pkg.importTable&&{refs:new Map()}}
   const values=tagged(pkg,c,0,'')
   pkg.read.set(item,out={values,end:c.pos,...log})
   return out
+}
+
+const wiredViews=new WeakMap()
+// Like readProperties, with the connections between material expressions as
+// {node, output, mask, constant}, node being the number of an export, counted
+// from 1, or 0. It has its own cache and limits, so that ordinary reading of the
+// same package is unchanged.
+export function readWired(pkg,item){
+  let view=wiredViews.get(pkg)
+  if(!view)wiredViews.set(pkg,view={...pkg,spent:0,copied:0,named:0,linked:0,read:new Map(),wired:true})
+  return readProperties(view,item)
 }
 
 // Native data of an object: an optional object id, then the records in the

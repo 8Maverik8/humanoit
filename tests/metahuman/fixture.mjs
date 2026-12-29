@@ -77,6 +77,18 @@ export const enumValue=(type,value)=>[['ByteProperty',[type]],0,(w,p)=>p.name(w,
 export const struct=(type,props)=>[['StructProperty',[type]],0,(w,p)=>p.props(w,props)]
 export const nameValue=value=>[['NameProperty'],0,(w,p)=>p.name(w,value)]
 export const soft=path=>[['SoftObjectProperty'],0,(w,p)=>w.i32(p.soft(path))]
+// A hard reference to an object of another package, '/Mount/Asset.Asset'.
+export const object=path=>[['ObjectProperty'],0,(w,p)=>w.i32(path?p.object(path):0)]
+export const color=(R,G,B,A=1)=>[['StructProperty',['LinearColor']],8,w=>{for(const n of [R,G,B,A])w.f32(n)}]
+// id: 32 hex digits.
+export const guid=id=>[['StructProperty',['Guid']],8,w=>w.raw(Uint8Array.from(Buffer.from(id,'hex')))]
+// A native connection to an export, counted from 1, or 0. A material input also
+// has a constant, written by value, and the flag which says whether it counts.
+export const wire=(node,{type='ExpressionInput',output=0,mask,value,used=false}={})=>[['StructProperty',[type]],8,w=>{
+  w.i32(node).i32(output).raw(new Uint8Array(8)).i32(mask?1:0)
+  for(let i=0;i<4;i++)w.i32(mask?.includes(i)?1:0)
+  if(value){w.i32(used?1:0);value(w)}
+}]
 export const list=items=>[['ArrayProperty',[items[0]?.[0]??['StructProperty',['None']]]],0,(w,p)=>{
   w.i32(items.length)
   for(const item of items)item[2](w,p)
@@ -94,7 +106,18 @@ export const itemStruct=item=>struct('EditorOnlyAssetReference',{Asset:soft(item
 export function asset({exports,custom=[],ue5=1017,flags=0,extraPayloads=[],trailerVersion=2}){
   const names=[],softPaths=[],payloads=[...extraPayloads]
   const classes=[...new Set(exports.map(e=>e.cls))]
+  // Imports after those of the classes: [class, name, outer].
+  const linked=[]
+  const link=(cls,name,outer)=>{
+    let i=linked.findIndex(x=>x[1]===name&&x[2]===outer)
+    if(i<0)i=linked.push([cls,name,outer])-1
+    return -1-classes.length-i
+  }
   const p={
+    object(path){
+      const [folder,name]=path.split('.')
+      return link('Object',name,link('Package',folder,0))
+    },
     index(s){if(!names.includes(s))names.push(s);return names.indexOf(s)},
     name(w,s){const [base,number]=Array.isArray(s)?s:[s,0];w.i32(p.index(base)).i32(number)},
     soft(path){if(!softPaths.includes(path))softPaths.push(path);return softPaths.indexOf(path)},
@@ -140,8 +163,8 @@ export function asset({exports,custom=[],ue5=1017,flags=0,extraPayloads=[],trail
     return {bytes:w.done(),scriptStart,scriptEnd}
   })
   const imports=new Out()
-  for(const cls of classes){
-    p.name(imports,'/Script/CoreUObject');p.name(imports,'Class');imports.i32(0);p.name(imports,cls)
+  for(const [cls,name,outer] of [...classes.map(cls=>['Class',cls,0]),...linked]){
+    p.name(imports,'/Script/CoreUObject');p.name(imports,cls);imports.i32(outer);p.name(imports,name)
     p.name(imports,'None');imports.i32(0)
   }
   const exportNames=exports.map(e=>p.index(e.name))
@@ -161,7 +184,7 @@ export function asset({exports,custom=[],ue5=1017,flags=0,extraPayloads=[],trail
     if(ue5<1016)w.i32(0)
     w.string('/Game/Fixture').u32(flags)
     w.i32(names.length).i32(offsets[0]).i32(softPaths.length).i32(offsets[1]).string('').i32(0).i32(0)
-    return w.i32(exports.length).i32(offsets[3]).i32(classes.length).i32(offsets[2]).done()
+    return w.i32(exports.length).i32(offsets[3]).i32(classes.length+linked.length).i32(offsets[2]).done()
   }
   const start=summary([0,0,0,0]).length
   const at=[start,start+nameTable.length]
@@ -241,13 +264,13 @@ export const faceSlots=['Basecolor','Basecolor_Animated_CM1','Basecolor_Animated
   'Normal','Normal_Animated_WM1','Normal_Animated_WM2','Normal_Animated_WM3','Cavity']
 
 export function textureAsset({width=4,height=4,stored=new Uint8Array(width*height*4),compression='TSCF_None',format='TSF_BGRA8',settings,payload={},
-  source={},props:extra={},spare=[]}={}){
+  source={},props:extra={},spare=[],name='Map'}={}){
   const Source={SizeX:int(width),SizeY:int(height),Format:enumValue('ETextureSourceFormat',format),
     CompressionFormat:enumValue('ETextureSourceCompressionFormat',compression),...source}
   const props={Source:struct('TextureSource',Source),...extra}
   if(settings)props.CompressionSettings=enumValue('TextureCompressionSettings',settings)
   const payloads=[stored,...spare].map(raw=>({id:rawHash(raw).subarray(0,20),data:container(raw,payload),size:raw.length}))
-  return asset({exports:[{cls:'Texture2D',name:'Map',props}],extraPayloads:payloads})
+  return asset({exports:[{cls:'Texture2D',name,props}],extraPayloads:payloads})
 }
 
 export const path=name=>'/Game/Characters/Hero/Hero/'+name+'.'+name

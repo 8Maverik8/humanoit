@@ -6,7 +6,7 @@ import {openPackage} from './package.js'
 import {readPackage,readProperties,readRecords,readPayload} from './uasset.js'
 import {readCompressed,maxRawSize} from './compressed.js'
 import {readState} from './states.js'
-import {textureInfo,checkTexture,decodeTexture} from './texture.js'
+import {textureInfo,checkTexture,decodeTexture,sourceField} from './texture.js'
 import {blake3} from './blake3.js'
 
 export const faceSlots=['Basecolor','Basecolor_Animated_CM1','Basecolor_Animated_CM2','Basecolor_Animated_CM3',
@@ -35,8 +35,6 @@ const png=[137,80,78,71,13,10,26,10]
 // Bytes kept for one result, and the largest payloads: a synthesized PNG and a
 // Creator state, whose readers refuse anything above this.
 const maxResult=512*2**20,maxPng=64*2**20,maxState=6e6
-// Texture properties without which the pixels cannot be understood.
-const sourceField=/^Source(\.(SizeX|SizeY|NumSlices|NumMips|Blocks|Format|CompressionFormat)\b.*)?$/
 const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&!ArrayBuffer.isView(v)
 const object=v=>plain(v)?v:{}
 const filled=v=>Array.isArray(v)?v.length>0:plain(v)?Object.values(v).some(filled):![undefined,null,'None','None.None'].includes(v)
