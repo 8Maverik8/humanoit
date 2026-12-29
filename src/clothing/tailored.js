@@ -245,7 +245,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     previewPositions=null
     last=null
   }
-  let contacted=false,contactNormals
+  let contactLayers,contactNormals
   function update(frame,next,dt,diagnostic='',layers=[],highlight,bands,registry){
     cancelFit()
     item=next
@@ -299,8 +299,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     // Rebuild from the body fit whenever a lower garment changed, even
     // for a stationary wearer. Never write the corrected result into base.
     const receive=registry?.size&&!applied&&!['feet','object','eyes','hat'].includes(garmentSlot(item.type))
-    if(!moved&&!dirty&&!contacted&&!receive)return
-    contacted=false
+    if(!moved&&!dirty&&(registry?registry.matches(contactLayers):contactLayers===null))return
+    contactLayers=registry?.snapshot()??null
     if(moved){
       if(!last)last=p.slice()
       else last.set(p)
@@ -355,7 +355,6 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
           if(drag)target.mobility[drag.index]=0
         }
         solveLayerContact(target,colliders)
-        contacted=true
       }
     }
     publish()

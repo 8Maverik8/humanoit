@@ -1,5 +1,6 @@
 import {layerTree} from './cloth-contact.js'
 import {advanceContact,radialEnvelope,resetContactHistory} from './garment-motion-contact.js'
+import {contactConstraints} from './garment-contact-constraints.js'
 
 const versions=new WeakMap(),buffers=new WeakMap()
 function contactTree(surface){
@@ -29,6 +30,7 @@ export function solveLayerContact(target,colliders,options={}){
     buffers.set(target,work)
   }
   const {lift,temp}=work
+  const {share,apply}=contactConstraints(target,work)
   function probe(px,py,pz,x,y,z,range=reach,targets=trees){
     const length=Math.hypot(x,y,z)
     if(length<.25)return 0
@@ -53,7 +55,11 @@ export function solveLayerContact(target,colliders,options={}){
       const d=probe((p[a]+p[b]+p[c])/3,(p[a+1]+p[b+1]+p[c+1])/3,(p[a+2]+p[b+2]+p[c+2])/3,
         (normal[a]+normal[b]+normal[c])/3,(normal[a+1]+normal[b+1]+normal[c+1])/3,
         (normal[a+2]+normal[b+2]+normal[c+2])/3)
-      if(d>0)for(let j=k;j<k+3;j++)lift[t[j]]=Math.max(lift[t[j]],d)
+      if(d>0)for(let j=k;j<k+3;j++){
+        const v=3*t[j]
+        if(normal[v]*(normal[a]+normal[b]+normal[c])+normal[v+1]*(normal[a+1]+normal[b+1]+normal[c+1])+
+          normal[v+2]*(normal[a+2]+normal[b+2]+normal[c+2])>0)lift[t[j]]=Math.max(lift[t[j]],d)
+      }
     }
   }
   lift.fill(0)
@@ -67,6 +73,7 @@ export function solveLayerContact(target,colliders,options={}){
     }
     if(mobility)for(let i=0;i<count;i++)if(!mobility[i])lift[i]=0
     if(!lift.some(d=>d>1e-7))break
+    share(lift)
     // Smooth only the displacement. Reapply the measured lower bound on
     // every pass so smoothing cannot pull the surface back through a seam.
     for(let pass=0;pass<passes;pass++){
@@ -75,17 +82,17 @@ export function solveLayerContact(target,colliders,options={}){
         const lo=offsets[i],hi=offsets[i+1]
         let sum=0,peak=0
         for(let k=lo;k<hi;k+=2){
-          const d=from[neighbors[k]]
+          const other=neighbors[k],a=3*i,b=3*other
+          if(normal[a]*normal[b]+normal[a+1]*normal[b+1]+normal[a+2]*normal[b+2]<=0)continue
+          const d=from[other]
           sum+=d
           peak=Math.max(peak,d)
         }
         to[i]=mobility&&!mobility[i]?0:hi===lo?from[i]:Math.max(from[i],.5*peak+sum/(hi-lo))
       }
+      share(to)
     }
     if(passes%2)lift.set(temp)
-    for(let i=0;i<count;i++){
-      if(!lift[i])continue
-      for(let j=3*i;j<3*i+3;j++)p[j]+=normal[j]*lift[i]
-    }
+    apply(lift)
   }
 }

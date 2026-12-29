@@ -47,8 +47,19 @@ export function createGarmentSurface(mesh,options={}){
 
 export function createLayerRegistry(){
   const panels=[]
+  // Snapshot values, not the mutable surface objects alone. A receiver owns
+  // its snapshot because each receiver sees a different prefix of the stack.
+  const state=()=>panels.flatMap(s=>[s,s.positions,s.indices,s.geometryVersion,s.layerVersion,
+    s.visible,s.provides,s.ownerId,s.regions,s.halfThickness])
   return {
     get size(){return panels.length},
+    snapshot:state,
+    matches(previous){
+      const current=state()
+      // Unversioned providers cannot promise that reused arrays are unchanged.
+      return panels.every(s=>s.geometryVersion!=null)&&previous?.length===current.length&&
+        current.every((value,i)=>value===previous[i])
+    },
     beginFrame(){panels.length=0},
     register(surfaces){
       for(const s of surfaces)if(s.visible&&s.provides&&s.indices.length>=3)panels.push(s)
