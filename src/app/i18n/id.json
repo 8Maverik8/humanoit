@@ -6017,5 +6017,8 @@
   "Community character": "Karakter komunitas",
   "Preset file to propose for the Humanoit library": "File preset untuk diusulkan ke pustaka Humanoit",
   "No community presets yet.": "Belum ada preset komunitas.",
-  "Add yours": "Tambahkan milik Anda"
+  "Add yours": "Tambahkan milik Anda",
+  "Arm side": "Sisi lengan",
+  "Only arm controls follow the side selection.": "Pilihan sisi hanya berlaku untuk kontrol lengan.",
+  "Positive values extend the chosen edge.": "Nilai positif memperluas tepi yang dipilih."
 }

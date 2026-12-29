@@ -6017,5 +6017,8 @@
   "Community character": "Topluluk karakteri",
   "Preset file to propose for the Humanoit library": "Humanoit kitaplığına önerilecek hazır ayar dosyası",
   "No community presets yet.": "Henüz topluluk hazır ayarı yok.",
-  "Add yours": "Kendininkini ekle"
+  "Add yours": "Kendininkini ekle",
+  "Arm side": "Kol tarafı",
+  "Only arm controls follow the side selection.": "Taraf seçimi yalnızca kol ayarlarını etkiler.",
+  "Positive values extend the chosen edge.": "Pozitif değerler seçilen kenarı dışa doğru uzatır."
 }

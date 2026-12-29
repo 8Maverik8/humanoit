@@ -6345,5 +6345,8 @@
   "Four skinned or rigid GLBs including a detailed close-up. No custom player required. Uses the three-second Shake test, even if a Dynamic loop is available.": "四个蒙皮或刚性 GLB，含精细特写。无需自定义播放器。使用三秒抖动测试，即使有动态循环也如此。",
   "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Uses the matching Dynamic loop if available. Otherwise exports the three-second shake.": "三个轻量 GLB。近景最多 3,000 个顶点，中景 1,500，远景 500。使用匹配的动态循环（如有）。否则导出三秒抖动。",
   "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Requires a finished Dynamic loop for this cut and outfit. No sample animation.": "三个轻量 GLB。近景最多 3,000 个顶点，中景 1,500，远景 500。需要此发型和服装已完成的动态循环。没有示例动画。",
-  "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Uses the three-second Shake test, even if a Dynamic loop is available.": "三个轻量 GLB。近景最多 3,000 个顶点，中景 1,500，远景 500。使用三秒抖动测试，即使有动态循环也如此。"
+  "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Uses the three-second Shake test, even if a Dynamic loop is available.": "三个轻量 GLB。近景最多 3,000 个顶点，中景 1,500，远景 500。使用三秒抖动测试，即使有动态循环也如此。",
+  "Arm side": "手臂侧别",
+  "Only arm controls follow the side selection.": "侧别选择仅影响手臂控件。",
+  "Positive values extend the chosen edge.": "正值会向外延伸所选边缘。"
 }

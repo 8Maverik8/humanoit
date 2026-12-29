@@ -6319,5 +6319,8 @@
   "Four skinned or rigid GLBs including a detailed close-up. No custom player required. Uses the three-second Shake test, even if a Dynamic loop is available.": "Vier geskinnte oder starre GLBs inklusive detaillierter Nahaufnahme. Kein eigener Player nötig. Verwendet den dreisekündigen Schütteltest, auch wenn eine Dynamikschleife verfügbar ist.",
   "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Uses the matching Dynamic loop if available. Otherwise exports the three-second shake.": "Drei leichte GLBs. Nah nutzt bis zu 3.000 Vertices, Mittel 1.500 und Menge 500. Nutzt die passende Dynamikschleife, falls vorhanden. Sonst wird das dreisekündige Schütteln exportiert.",
   "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Requires a finished Dynamic loop for this cut and outfit. No sample animation.": "Drei leichte GLBs. Nah nutzt bis zu 3.000 Vertices, Mittel 1.500 und Menge 500. Braucht eine fertige Dynamikschleife für diesen Schnitt und dieses Outfit. Keine Beispielanimation.",
-  "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Uses the three-second Shake test, even if a Dynamic loop is available.": "Drei leichte GLBs. Nah nutzt bis zu 3.000 Vertices, Mittel 1.500 und Menge 500. Verwendet den dreisekündigen Schütteltest, auch wenn eine Dynamikschleife verfügbar ist."
+  "Three lightweight GLBs. Near uses up to 3,000 vertices, Mid 1,500 and Crowd 500. Uses the three-second Shake test, even if a Dynamic loop is available.": "Drei leichte GLBs. Nah nutzt bis zu 3.000 Vertices, Mittel 1.500 und Menge 500. Verwendet den dreisekündigen Schütteltest, auch wenn eine Dynamikschleife verfügbar ist.",
+  "Arm side": "Armseite",
+  "Only arm controls follow the side selection.": "Die Seitenwahl gilt nur für die Armregler.",
+  "Positive values extend the chosen edge.": "Positive Werte verschieben den gewählten Rand nach außen."
 }

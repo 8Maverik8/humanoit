@@ -71,6 +71,16 @@ With **Face fidelity** on, the standard head aims each eye separately so the eye
 
 **Release** keeps the expression. Editing gaze manually, undoing or loading a project releases the point. The project saves the eye pose. Idle and cursor motion remain independent preview effects.
 
+## Change one arm
+
+Open **Body → Params → Proportions**. Under **Arm side**, choose **Left** or **Right** from the character’s perspective. Adjust **Arm length**, **Upper arm width**, **Forearm width**, **Underarm fullness** or **Hand size**. The other arm keeps its shape.
+
+To lengthen just the forearm, open **Local contours → Joint placement**. Check the selected side, then increase **Forearm length** in millimetres. The same selection applies to arm contours. Shoulder span and other shared body controls still affect both sides.
+
+**Both** is the default. Switching back to **Both** preserves the difference. **Mixed** shows where the two sides differ and the number shows their average. Moving that slider sets both sides to the new value. To restore just one side, select it and click the reset arrow on that slider.
+
+In MCP, use `proportion.left.arm` for left arm length in percent or `contour.right.forearmLength` for right forearm length in millimetres. Use `proportion.arm` to set both arms together.
+
 ## Adjust chest volume independently
 
 In **Body → Params → Upper Torso → Breasts**, raise **Flat chest** to reduce volume without changing **Masculine/Feminine**. Try 50% first and check the side view. At 100% the surface follows the rib cage and the soft tissue motion fades out. If the chest is already flatter, it stays as it is. Choose **Left** or **Right** for an asymmetric edit. Return to 0% to recover the other shape settings.
