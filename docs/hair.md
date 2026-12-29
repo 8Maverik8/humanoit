@@ -86,6 +86,12 @@ A standalone `.hair` also works. Its optional JPEG must be at most 512,000 bytes
 
 Use a current editor for files with saved groups and newer brush operations. Keep private or restricted hairstyles and thumbnails in your own workspace and follow the terms of the source assets.
 
+## Export scalp groom curves
+
+The editor's static **Alembic** export uses the fitted and trimmed hairstyle, not the original imported guide file. Guides keep their 24 editable knots. With **Detailed strands** enabled, every rendered follower has 47 samples: the 24 original knots and one Hermite midpoint on each of the 23 chords, using the same rest-curve formula as the editor viewport. This is a deterministic export sampling of that curve; the adaptive viewport may use a different draw subdivision count. Non-detailed exports retain 24 follower knots. The `.hair` source, guide motion, trim and contact data retain their original knot layout.
+
+The Alembic file keeps `groom_guide`, `groom_group_id`, `groom_id`, root UV, widths and colors. It also records the original correspondence in uniform curve properties: `humanoit_guide_id` links each follower to its exported guide, `humanoit_source_id` identifies its source row, `humanoit_follicle_id` preserves the authored follicle ID where one exists (IDs may repeat), and `humanoit_lock_id` preserves signed source lock labels when supplied. These are static data, not a replacement for groom simulation or a new character-specific binding. If a receiving importer drops custom attributes, preserve the original source and correspondence separately before converting or regrouping. The editor refuses mismatched curve counts, station lengths or fitted source identities rather than downloading a groom that has silently lost its linkage.
+
 ## Export facial hair
 
 Enable **Face fidelity** in **Hair → Brows & lashes**. Under **Hair output**, choose the representation for your destination. Keep a project save for the editable styling, strokes and pose.
