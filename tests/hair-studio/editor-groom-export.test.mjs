@@ -71,7 +71,10 @@ test('Humanoit editor exports 24 guide knots, 47 detailed render stations and lo
   assert.deepEqual(uints(file.render.attr('humanoit_follicle_id')),source.map(i=>studio.asset.follicleIds[i]))
   assert.deepEqual(ints(file.render.attr('humanoit_lock_id')),lock)
   assert.deepEqual(ints(file.guide.attr('humanoit_lock_id')),Array.from(studio.asset.guideLockId))
-  assert.deepEqual(ints(file.render.attr('groom_group_id')),lock.map(i=>Math.max(i,0)))
+  assert.deepEqual({
+    render:ints(file.render.attr('groom_group_id')),
+    guide:ints(file.guide.attr('groom_group_id'))
+  },{render:[0,0,0],guide:[0,0,0,0]})
   const out=studio.view.fibers.out,P=floats(file.render.field('P'))
   const transform=(x,y,z)=>[z*100,-x*100,y*100]
   // Every even render sample is the exact editor knot, transformed to file space.
@@ -86,6 +89,19 @@ test('Humanoit editor exports 24 guide knots, 47 detailed render stations and lo
   const want=transform(...midpoint),sample=P.slice(3*(2*j+1),3*(2*j+2))
   for(let k=0;k<3;k++)assert.ok(Math.abs(sample[k]-want[k])<2e-5)
   assert.ok(sample.some((v,k)=>Math.abs(v-(P[6*j+k]+P[6*j+6+k])*.5)>1e-4),'curve midpoint is not a linear resample')
+})
+
+test('generic Alembic keeps lock-based groups without editor identity',async()=>{
+  const {studio,groom,tint}=fixture(4,8,3),data=editorGroomData(studio,groom,tint)
+  const generic=await abc({...data,identity:undefined}),editor=await abc(data)
+  assert.deepEqual(ints(generic.guide.attr('groom_group_id')),[3,11,0,3])
+  assert.deepEqual(ints(generic.render.attr('groom_group_id')),[3,0,11])
+  for(const key of ['guide','render']){
+    assert.equal(generic[key].has('humanoit_lock_id'),false)
+    assert.deepEqual(editor[key].field('P'),generic[key].field('P'))
+    for(const name of ['groom_guide','groom_id','groom_root_uv','groom_width','groom_color'])
+      assert.deepEqual(editor[key].attr(name),generic[key].attr(name))
+  }
 })
 
 test('full synthetic HAI5 round-trip exports all 480 guides and 20,000 followers with 940,000 actual render points',async()=>{

@@ -266,7 +266,7 @@ function buildPayload(
   radius: Float32Array,
   rgba: Float32Array,
   rootUv: Float32Array,
-  lockId: Int32Array,
+  groupIds: Int32Array | undefined,
   isGuide: boolean,
 ): StrandPayload {
   const nCurves = offsets.length - 1;
@@ -277,7 +277,7 @@ function buildPayload(
   const guideFlags = new Int32Array(nCurves);
   for (let c = 0; c < nCurves; c++) {
     cv[c] = offsets[c + 1] - offsets[c];
-    groups[c] = Math.max(0, lockId[c]);
+    if (groupIds) groups[c] = Math.max(0, groupIds[c]);
     ids[c] = c;
     guideFlags[c] = isGuide ? 1 : 0;
   }
@@ -382,16 +382,17 @@ export function exportGroomAlembic(groom: GroomBuffers, guidesOnly = false): Blo
       throw Error('Invalid Alembic follower identity.');
   }
   const w = new OgawaWriter();
+  // Editor locks are signed author labels. Only generic grooms use locks as group IDs.
   const guides = buildPayload(
     groom.guideOffsets, groom.guidePositions, groom.guideRadius,
-    groom.guideColor, groom.guideRootUv, groom.guideLockId, true,
+    groom.guideColor, groom.guideRootUv, identity ? undefined : groom.guideLockId, true,
   );
   if (identity) { guides.guideIds = identity.guideIds; if (identity.locked) guides.lockIds = groom.guideLockId; }
   const children = [writeCurveObject(w, 'Guides', guides)];
   if (!guidesOnly && groom.renderCount > 0) {
     const render = buildPayload(
       groom.renderOffsets, groom.renderPositions, groom.renderRadius,
-      groom.renderColor, groom.renderRootUv, groom.renderLockId, false,
+      groom.renderColor, groom.renderRootUv, identity ? undefined : groom.renderLockId, false,
     );
     if (identity) {
       render.guideIds = identity.renderGuideIds; render.sourceIds = identity.renderSourceIds; render.follicleIds = identity.renderFollicleIds;
