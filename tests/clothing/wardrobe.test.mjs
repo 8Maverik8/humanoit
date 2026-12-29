@@ -1,9 +1,10 @@
+import {pngTexture} from './texture-fixture.mjs'
 import test from 'node:test'
 import {templateOptions} from './project-geometry-fixture.mjs'
 import assert from 'node:assert/strict'
 import {
   templates,fabrics,createWardrobe,createGarment,addGarment,duplicateGarment,
-  selectedGarment,moveGarment,removeGarment,setFabric,editRegion,
+  selectedGarment,moveGarment,removeGarment,setFabric,editRegion,setBandDigit,
   syncRegions,resetRegion,resetGarment,defaultRegion,normalizeWardrobe,packWardrobe
 } from '../../src/clothing/wardrobe.js'
 import {mirrorPanel} from '../../src/clothing/pattern.js'
@@ -129,7 +130,7 @@ test('panel edits track stable IDs and inherit the master cloth while preserving
 
 test('shared images are stored once in the archive, restored to each material, and never written back to the live item',()=>{
   const w=createWardrobe(),item=addGarment(w,'dress')
-  const image='data:image/png;base64,'+'AAAB'.repeat(4096)
+  const image=pngTexture(64,64)
   editRegion(item,'whole','material','normalMap',image)
   editRegion(item,'front','material','colorMap',image)
   duplicateGarment(w)
@@ -222,14 +223,44 @@ test('an archived woven garment retains its saved sheen value',()=>{
   assert.equal(reopened.items[0].regions.whole.material.specularStrength,.3)
 })
 
-test('multi-megabyte encoded garment maps survive project round trips within the aggregate texture budget',()=>{
-  const w=createWardrobe(),item=addGarment(w,'stocking')
-  // This tests URI serialization and admission, not image decoding or rendering.
-  const uri='data:image/png;base64,'+'A'.repeat(2_000_000)
-  item.regions.leg.material.colorMap=uri
-  const packed=packWardrobe(w)
-  assert.equal(packed.maps.length,1)
-  assert.equal(normalizeWardrobe(packed).items[0].regions.leg.material.colorMap,uri)
-  const make=char=>'data:image/png;base64,'+char.repeat(12_000_000)
-  assert.throws(()=>normalizeWardrobe({...packed,maps:[make('A'),make('B')]}),/project budget/)
+test('finger bands can reach the anatomical base crease without extending toe or ankle limits',()=>{
+  const w=createWardrobe(),item=addGarment(w,'accessory')
+  assert.equal(item.digit,'ring')
+  editRegion(item,'whole','fit','height',-44.5)
+  editRegion(item,'whole','fit','turn',-90)
+  assert.equal(item.regions.whole.fit.height,-44.5)
+  assert.equal(normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(w)))).items[0].regions.whole.fit.height,-44.5)
+  editRegion(item,'whole','fit','height',-100)
+  assert.equal(item.regions.whole.fit.height,-50)
+  setBandDigit(item,'bigtoe')
+  assert.equal(item.regions.whole.fit.height,0)
+  assert.deepEqual(normalizeWardrobe(packWardrobe(w)),w)
+  editRegion(item,'whole','fit','height',-44.5)
+  assert.equal(item.regions.whole.fit.height,0)
+  item.accessory.design.fit.height=-24
+  resetRegion(item,'whole')
+  assert.equal(item.regions.whole.fit.height,0)
+  assert.equal(resetGarment(w,item.id).regions.whole.fit.height,0)
+})
+
+test('real compressed 4K texture round-trips but distinct decoded mip chains are bounded',()=>{
+ const w=createWardrobe(),item=addGarment(w,'stocking')
+ const uri=pngTexture(4096,4096,10)
+ item.regions.leg.material.colorMap=uri
+ item.regions.leg.material.normalMap=uri
+ const packed=packWardrobe(w)
+ assert.equal(packed.maps.length,1)
+ assert.deepEqual(normalizeWardrobe(JSON.parse(JSON.stringify(packed))),w)
+ item.regions.leg.material.roughnessMap=pngTexture(4096,4096,20)
+ item.regions.leg.material.occlusionMap=pngTexture(4096,4096,30)
+ assert.throws(()=>packWardrobe(w),/decoded project budget/)
+ const over=structuredClone(packed)
+ over.items[0].regions.leg.material.roughnessMap=pngTexture(4096,4096,20)
+ over.items[0].regions.leg.material.occlusionMap=pngTexture(4096,4096,30)
+ assert.throws(()=>normalizeWardrobe(over),/decoded project budget/)
+ item.regions.leg.material.occlusionMap=''
+ assert.doesNotThrow(()=>packWardrobe(w))
+ const rejected=structuredClone(packed)
+ rejected.maps.push(pngTexture(4097,1))
+ assert.throws(()=>normalizeWardrobe(rejected),/4096/)
 })

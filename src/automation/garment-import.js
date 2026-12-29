@@ -1,3 +1,4 @@
+import {encodeMapPixels} from '../clothing/image-map.js'
 import {RigidClothingError} from '../clothing/project-geometry.js'
 import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
@@ -44,16 +45,18 @@ function byteArray(binary){
   return bytes
 }
 
-export async function decodeMap(raw,header){
+export async function decodeMap(raw,header,options){
   const mime=raw.startsWith('\x89PNG\r\n\x1a\n')?'png':raw.startsWith('\xff\xd8\xff')?'jpeg':
     raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP'?'webp':null
   if(!mime||header!==undefined&&header!=='data:image/'+mime+';base64')throw new CommandError('Invalid garment image format.')
   const buffer=byteArray(raw)
-  const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/'+mime})).catch(()=>null)
+  const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/'+mime}),{colorSpaceConversion:'none'}).catch(()=>null)
   if(!bitmap)throw new CommandError('Could not decode a garment texture.')
   const {width,height}=bitmap
-  bitmap.close()
-  return {width,height,mime}
+  try{
+    if(options&&Math.max(width,height)>options.maxSide)throw new CommandError('Use a map up to '+options.maxSide+' px per side.')
+    return {width,height,mime,...(options&&{uri:encodeMapPixels(bitmap,options)})}
+  }finally{bitmap.close()}
 }
 
 async function readGarment(bytes,signal){
@@ -75,15 +78,20 @@ async function readGarment(bytes,signal){
   const {maps=[]}=packWardrobe(wardrobe)
   if(maps.length>64)throw new CommandError('Use up to 64 distinct garment maps.')
   let pixels=0
+  const sanitized=new Map()
   for(const map of maps){
     signal.throwIfAborted()
     const [header,payload]=map.split(',')
     const raw=atob(payload)
-    const {width,height}=await decodeMap(raw,header)
+    const {width,height,uri}=await decodeMap(raw,header,{maxSide:4096,maxEncoded:24e6,resize:false})
+    sanitized.set(map,uri)
     pixels+=width*height
     if(Math.max(width,height)>4096||pixels>32e6)
       throw new CommandError('Use garment maps up to 4096 px and 32 megapixels total.')
   }
+  for(const {material} of Object.values(item.regions))for(const [key,value] of Object.entries(material))
+    if(sanitized.has(value))material[key]=sanitized.get(value)
+  packWardrobe(wardrobe)
   return item
 }
 

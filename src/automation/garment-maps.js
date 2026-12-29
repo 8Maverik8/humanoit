@@ -148,13 +148,10 @@ export async function run(ctx,name,args,{guard,signal,transfer=ctx}){
     }
     const upload=collect(transfer,ctx,args,key)
     if(upload.nextOffset)return upload
-    const {width,height,mime}=await decodeMap(upload.binary)
+    const {uri}=await decodeMap(upload.binary,undefined,{maxSide:512,maxEncoded:1_500_000,resize:false})
     guard()
     if(ctx.s!==s||ctx.origin!==origin)throw new CommandError('The project changed during garment map import.')
     ready(ctx,version)
-    const uri='data:image/'+mime+';base64,'+upload.encoded
-    if(Math.max(width,height)>512||uri.length>1_500_000)
-      throw new CommandError('Use a map up to 512 px per side and 1.5 million encoded characters.')
     return commit(ctx,target(ctx,args),args,{[key]:uri})
   }catch(error){
     discardUpload(transfer)

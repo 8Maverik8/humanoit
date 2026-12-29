@@ -1,3 +1,4 @@
+import {imageMap} from './image-map.js'
 import {stockingDetail} from './stocking-pack.js'
 import {presetRegions} from './atelier.js'
 import {setPleats} from './pleated-skirt.js'
@@ -10,37 +11,12 @@ import {defaultRegion,editRegion,maxBandHeight,maxIndentation,packWardrobe,setBa
 import {materialControls,shaderOptions,stockingFoldSlot} from './shader-settings.js'
 import {damageHold,damageRegions,surfaceFamily,templates} from './definitions.js'
 import {canUpgradeSheerKnit,upgradeSheerKnit} from './stocking-material.js'
-import {isBandStack} from '../content/accessories.js'
-import {toes} from '../extremities/controls.js'
+import {bandHeightFloor,isBandStack} from '../content/accessories.js'
 
 const find=(state,id)=>state?.wardrobe?.items.find(item=>item.id===id)
 const field=(key,label,min,max,step=1,unit='%',initial=0)=>({key,label,min,max,step,unit,default:initial})
 const swatches=['#211f29','#494857','#384761','#406b63','#7f354a','#bd8d70','#ece3d8']
 
-async function imageMap(file){
-  if(!['image/png','image/webp','image/jpeg'].includes(file.type))throw Error('Choose a PNG, JPEG or WebP image.')
-  if(file.size>24*1024*1024)throw Error('Choose a texture smaller than 24 MB.')
-  const bitmap=await createImageBitmap(file,{colorSpaceConversion:'none'})
-  try{
-    const scale=Math.min(1,4096/Math.max(bitmap.width,bitmap.height))
-    if(scale===1&&Math.ceil(file.size/3)*4+64<=24e6){
-      return await new Promise((resolve,reject)=>{
-        const reader=new FileReader()
-        reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error)
-        reader.readAsDataURL(file)
-      })
-    }
-    const canvas=document.createElement('canvas')
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale))
-    canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-    const context=canvas.getContext('2d')
-    context.imageSmoothingQuality='high'
-    context.drawImage(bitmap,0,0,canvas.width,canvas.height)
-    const src=canvas.toDataURL('image/png')
-    if(src.length>24e6)throw Error('This texture exceeds the map limit. Try a smaller image.')
-    return src
-  }finally{bitmap.close()}
-}
 
 function texture(ctx,label,value,write,builtIn){
   const image=h('img','garment-map')
@@ -155,13 +131,13 @@ export function garmentFields(ctx,item,key,active){
       {key:'color',type:'color',label:'Tint'},field('roughness','Roughness',0,1,.01,''),
       field('metalness','Metalness',0,1,.01,'')
     ]))]
-    const fit=[field('height',item.digit?'Along digit':'Ankle height',0,100),
+    const fit=[field('height',item.digit?'Along digit':'Ankle height',bandHeightFloor(item.digit),100,.1),
       field('scale',item.digit?'Band width':'Cuff height',40,150),
       field('thickness','Metal thickness',.5,4,.05,'mm'),
       field('roundness','Roundness',0,100),
       field('clearance','Clearance',0,5,.01,'mm')]
     if(isBandStack(item.accessory.design))fit.push(field('bandShadow','Band shadow',0,100))
-    if(toes.includes(item.digit))fit.push(field('inclination','Band tilt',-15,15,.5,'°'))
+    if(item.digit)fit.push(field('inclination','Band tilt',-15,15,.5,'°'))
     if(!item.digit||item.accessory.design.paths.length)fit.push(field('turn','Rotation',-180,180,1,'°'))
     return [group('Placement',fields('fit',fit))]
   }
