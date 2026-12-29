@@ -1,0 +1,106 @@
+// Reads a MetaHuman package off the main thread.
+// In: {file, decompress}. Out: {progress} with the number of maps prepared, then
+// {result, images} or {error, code}. With decompress, each compressed buffer goes
+// to the page as {id, method, compressor, rawSize, rawHash, data, sizes} and
+// comes back as {id, data, hashChecked} or {id, error, code}. A buffer which
+// comes with rawHash is verified here.
+import {blake3} from './blake3.js'
+import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
+
+const maxSide=4096,maxBytes=40e6
+const noDecompressor='No decompressor is available.'
+const unreadable='Could not read this package. Close other projects and try again.'
+const mismatch='The unpacked data does not match its checksum.'
+
+// Decoded RGBA pixels as an opaque PNG of at most 4K and 40 MB. The pixels are
+// changed in place.
+export async function canvasMap({data,width,height},{Canvas=OffscreenCanvas,Pixels=ImageData}={}){
+  let alpha=false
+  for(let i=3;i<data.length;i+=4)if(data[i]!==255){alpha=true;data[i]=255}
+  // Transparent pixels would lose their color in a canvas.
+  const source=new Canvas(width,height)
+  source.getContext('2d').putImageData(new Pixels(new Uint8ClampedArray(data.buffer,data.byteOffset,data.length),width,height),0,0)
+  let scale=Math.min(1,maxSide/Math.max(width,height)),large=false
+  try{
+    for(;;){
+      const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale))
+      let target=source
+      if(scale<1){
+        target=new Canvas(w,h)
+        const context=target.getContext('2d')
+        context.imageSmoothingQuality='high'
+        context.drawImage(source,0,0,w,h)
+      }
+      const blob=await target.convertToBlob({type:'image/png'})
+      if(target!==source)target.width=target.height=1
+      if(blob.size<=maxBytes||w<=1||h<=1){
+        const deviation=scale<1?'reduced from '+width+'×'+height+' to '+w+'×'+h+(large?' to keep the file under 40 MB':''):undefined
+        return {bytes:new Uint8Array(await blob.arrayBuffer()),width:w,height:h,alpha,deviation}
+      }
+      large=true
+      scale/=2
+    }
+  }finally{source.width=source.height=1}
+}
+
+// Returns the handler of the messages from the page.
+export function createReader(post,{read=readMetaHumanProject,
+  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3}={}){
+  const waiting=new Map()
+  let next=0
+
+  const request=({method,compressor,blocks,rawSize,rawHash})=>new Promise((resolve,reject)=>{
+    const data=new Uint8Array(blocks.reduce((n,b)=>n+b.data.length,0))
+    let p=0
+    const sizes=blocks.map(b=>{
+      data.set(b.data,p);p+=b.data.length
+      return [b.data.length,b.rawSize]
+    })
+    const id=++next
+    waiting.set(id,{resolve,reject,rawHash})
+    post({id,method,compressor,rawSize,rawHash,data,sizes},[data.buffer])
+  })
+
+  return async message=>{
+    if(message.id!==undefined){
+      const pending=waiting.get(message.id)
+      waiting.delete(message.id)
+      if(!pending)return
+      const {resolve,reject,rawHash}=pending,{data,error}=message
+      if(error!==undefined)return reject(Object.assign(Error(error),{code:message.code}))
+      if(!rawHash)return resolve({data,hashChecked:message.hashChecked})
+      const digest=hash(data)
+      if(rawHash.every((x,i)=>x===digest[i]))resolve({data,hashChecked:true})
+      else reject(Error(mismatch))
+      return
+    }
+    let missing=false,prepared=0
+    const decompress=message.decompress?request:()=>{missing=true;throw Error(noDecompressor)}
+    try{
+      post({progress:0})
+      const bytes=new Uint8Array(await message.file.arrayBuffer())
+      const counted=encode&&(image=>{
+        post({progress:++prepared})
+        return encode(image)
+      })
+      const {result,images}=await read(bytes,{decompress,...counted&&{encode:counted}})
+      // A package without compressed data opens without a decompressor.
+      if(missing)return post({error:noDecompressor,code:'decompressor'})
+      result.report=capRows(result.report)
+      result.warnings=capWarnings(result.warnings)
+      result.cannotAssemble=shortText(result.cannotAssemble)
+      // Only the maps of the project go back to the page.
+      const used=new Set(Object.values(result.slots).map(slot=>slot.texture))
+      const kept=Object.fromEntries(Object.entries(images).filter(([entry])=>used.has(entry)))
+      const transfer=new Set(Object.values(kept).flatMap(image=>image?.bytes?[image.bytes.buffer]:[]))
+      post({result,images:kept},[...transfer])
+    }catch(e){
+      post({error:e instanceof RangeError?unreadable:shortText(String(e?.message??e))})
+    }
+  }
+}
+
+if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
+  const handle=createReader((message,transfer)=>self.postMessage(message,transfer))
+  self.onmessage=({data})=>handle(data)
+}

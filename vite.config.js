@@ -1,5 +1,6 @@
 import {editorPreload} from './services/editor-preload.mjs'
 import {localPackages} from './services/package-service.mjs'
+import {localDecoder} from './services/metahuman-decoder.mjs'
 import {localCharacter} from './services/epic-local.mjs'
 import {localMotion} from './services/motion-local.mjs'
 import {motionPrompt} from './services/motion-prompt.mjs'
@@ -58,7 +59,7 @@ export default defineConfig(async ({mode,command})=>{
     esbuild:{jsx:'automatic'},
     cacheDir:'node_modules/.vite-humanoit-'+cacheKey,
     base:web?'/':'./',worker:{format:'es',plugins:()=>[previewVersionPlugin(web)]},
-    plugins:[previewVersionPlugin(web),...(command==='serve'?[motionPrompt]:[]),...plugins,...(!web?[webAssets(false)]:[]),
+    plugins:[previewVersionPlugin(web),...(command==='serve'?[motionPrompt]:[]),...plugins,...(!web?[webAssets(false),localDecoder()]:[]),
       {name:'humanoit-coffee',configureServer:coffeeServer,configurePreviewServer:coffeeServer}],
     // Prebundle the lazy wizard’s development JSX runtime so the first open
     // cannot trigger a second Vite optimization and reload the active editor.

@@ -1,0 +1,195 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createReader,canvasMap} from '../../src/metahuman/worker.js'
+import {blake3} from '../../src/metahuman/blake3.js'
+import {character,characterAsset,archive,manifest,body5,face,png,path,decompress,rawHash} from './fixture.mjs'
+
+const states={body:body5(),face:face(1)}
+const solid=(size=32)=>({width:size,height:size,stored:new Uint8Array(4*size*size).fill(255)})
+const plain=records=>records.forEach(record=>{if(record)record.method=0})
+const file=bytes=>({name:'Hero.mhpkg',arrayBuffer:async()=>bytes.slice().buffer})
+
+// The page side of the protocol, with the given decompressor.
+async function run(bytes,{unpack,options}={}){
+  const messages=[]
+  let handle
+  const done=new Promise(resolve=>{
+    handle=createReader((message,transfer)=>{
+      // Fails like a real postMessage when the message cannot be sent.
+      const sent=structuredClone(message,{transfer:transfer??[]})
+      messages.push(sent)
+      if(sent.id!==undefined)queueMicrotask(async()=>{
+        let p=0
+        const blocks=sent.sizes.map(([length,rawSize])=>({data:sent.data.subarray(p,p+=length),rawSize}))
+        try{handle({id:sent.id,data:await unpack({...sent,blocks}),hashChecked:false})}
+        catch(e){handle({id:sent.id,error:e.message,code:e.code})}
+      })
+      else if(sent.result||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+    },options)
+  })
+  handle({file:file(bytes),decompress:!!unpack})
+  return {final:await done,messages}
+}
+
+test('a package without compressed data opens without a decompressor',async()=>{
+  const {final,messages}=await run(character({states,records:plain,overrides:{face:{Basecolor:path('T_D')}},
+    textures:{T_D:{...solid(),payload:{method:0}}}}))
+  assert.equal(final.result.states.face.version,1)
+  assert.equal(Object.keys(final.images).length,1)
+  assert.ok(messages.every(message=>message.id===undefined))
+  assert.deepEqual(messages[0],{progress:0})
+})
+
+test('compressed data without a decompressor gives its own code',async()=>{
+  const {final}=await run(character({states}))
+  assert.equal(final.code,'decompressor')
+  assert.equal(final.result,undefined)
+})
+
+test('compressed buffers are unpacked by the page one at a time',async()=>{
+  const {final,messages}=await run(character({states,synthesized:{Normal:png(32,32)}}),{unpack:decompress})
+  assert.ok(!final.result.cannotAssemble)
+  const requests=messages.filter(message=>message.id!==undefined)
+  assert.deepEqual(requests.map(r=>r.id),requests.map((_,i)=>i+1))
+  assert.ok(requests.length>=2&&requests.every(r=>r.method===3&&r.sizes.length&&r.rawHash.length===32))
+})
+
+test('a failing decompressor leaves a report and no character',async()=>{
+  const {final}=await run(character({states}),{unpack:()=>{throw Error('broken')}})
+  assert.match(final.result.cannotAssemble,/Decompression failed · broken/)
+  assert.ok(final.result.cannotAssemble.length<=300)
+})
+
+// One buffer through the Worker's request, with the answer of the page.
+async function verified(raw,expected,answer,options={}){
+  let handle,sent
+  const read=async(bytes,{decompress})=>{
+    const out=await decompress({method:3,compressor:8,rawSize:raw.length,rawHash:expected,
+      blocks:[{data:new Uint8Array(1),rawSize:raw.length}]})
+    return {result:{report:[],warnings:[],cannotAssemble:null,slots:{},checked:out.hashChecked},images:{}}
+  }
+  await new Promise(resolve=>{
+    handle=createReader(message=>{
+      if(message.id!==undefined)queueMicrotask(()=>handle({id:message.id,...answer}))
+      else if(message.progress===undefined){sent=message;resolve()}
+    },{read,...options})
+    handle({file:file(new Uint8Array(1)),decompress:true})
+  })
+  return sent
+}
+
+test('a whole buffer is verified with BLAKE3, all 32 bytes of it',async()=>{
+  const raw=Uint8Array.from({length:3000},(_,i)=>i%251),expected=blake3(raw)
+  assert.equal((await verified(raw,expected,{data:raw})).result.checked,true)
+  for(const i of [0,31]){
+    const other=expected.slice()
+    other[i]^=1
+    assert.equal((await verified(raw,other,{data:raw,hashChecked:true})).error,'The unpacked data does not match its checksum.')
+  }
+  const changed=raw.slice()
+  changed[2999]^=1
+  assert.match((await verified(raw,expected,{data:changed})).error,/does not match its checksum/)
+})
+
+test('a buffer without its hash keeps the answer of the page',async()=>{
+  const raw=new Uint8Array(8)
+  const options={hash:()=>assert.fail('There is nothing to compare with.')}
+  for(const hashChecked of [false,true])
+    assert.equal((await verified(raw,undefined,{data:raw,hashChecked},options)).result.checked,hashChecked)
+  assert.equal((await verified(raw,new Uint8Array(32),{error:'broken'},options)).error,'broken')
+})
+
+test('the report says which payloads were verified',async()=>{
+  const rows=async unpack=>(await run(character({states}),{unpack,options:{hash:raw=>unpack.hash(raw)}})).final.result.report
+  const state=list=>list.find(row=>row.part==='face state')
+  assert.equal(state(await rows(Object.assign(input=>decompress(input),{hash:rawHash}))).deviation,undefined)
+  const wrong=Object.assign(input=>decompress(input),{hash:()=>new Uint8Array(32)})
+  assert.match(state(await rows(wrong)).reason,/does not match its checksum/)
+})
+
+test('only the maps of the project are sent',async()=>{
+  const {final}=await run(character({states,
+    synthesized:{Normal:png(32,32),Cavity:png(32,32),Body_Basecolor:png(32,32),Chest_Basecolor:png(32,32)},
+    overrides:{face:{Basecolor:path('T_D'),Basecolor_Animated_CM1:path('T_N')}},
+    textures:{T_D:solid(),T_N:solid()}}),{unpack:decompress})
+  assert.deepEqual(Object.keys(final.images),[final.result.slots.Basecolor.texture])
+  assert.deepEqual(Object.keys(final.result.synthesized),['Normal'])
+  const off=await run(character({states,enabled:false,overrides:{face:{Basecolor:path('T_D')}},textures:{T_D:solid()}}),
+    {unpack:decompress})
+  assert.deepEqual(off.final.images,{})
+})
+
+test('the rows and warnings which go back are capped',async()=>{
+  const long='x'.repeat(5000)
+  const read=async()=>({result:{report:Array(500).fill({part:long}),warnings:Array(500).fill(long),
+    cannotAssemble:long,slots:{}},images:{}})
+  const {final}=await run(new Uint8Array(1),{options:{read}})
+  const {report,warnings,cannotAssemble}=final.result
+  assert.deepEqual([report.length,warnings.length],[200,200])
+  assert.deepEqual([report[0].part.length,warnings[0].length,cannotAssemble.length],[300,300,300])
+})
+
+test('a package of another kind keeps the words of the reader',async()=>{
+  const {final}=await run(character({info:{assetType:'Groom',details:{}}}),{unpack:decompress})
+  assert.equal(final.error,'Unsupported or damaged MetaHuman package · hair packages are not supported')
+  const outfit=archive({'Hero.uasset':characterAsset()},manifest({assetType:'OutfitClothing'}))
+  assert.equal((await run(outfit,{unpack:decompress})).final.error,
+    'Unsupported or damaged MetaHuman package · clothing packages are not supported')
+})
+
+test('the given encoder gets every map and the progress is counted',async()=>{
+  const read=async(bytes,{encode})=>{
+    const images={}
+    for(const entry of ['a','b'])images[entry]=await encode({entry})
+    return {result:{report:[],warnings:[],cannotAssemble:null,slots:{Basecolor:{texture:'b'}}},images}
+  }
+  const {final,messages}=await run(new Uint8Array(1),{options:{read,encode:async({entry})=>({bytes:new Uint8Array([entry.length])})}})
+  assert.deepEqual(messages.filter(m=>m.progress!==undefined).map(m=>m.progress),[0,1,2])
+  assert.deepEqual(Object.keys(final.images),['b'])
+})
+
+test('running out of memory asks to close other projects',async()=>{
+  const read=async()=>{throw new RangeError('Array buffer allocation failed')}
+  const {final}=await run(new Uint8Array(1),{options:{read}})
+  assert.equal(final.error,'Could not read this package. Close other projects and try again.')
+})
+
+// A canvas whose PNG size is bytesPerPixel for every pixel.
+function fakeCanvas(bytesPerPixel){
+  const made=[]
+  class Canvas{
+    constructor(width,height){this.width=width;this.height=height;made.push(this)}
+    getContext(){return {putImageData:image=>{this.put=image;this.drawn=true},
+      drawImage:(source,x,y,w,h)=>{this.drawn=source.drawn&&w===this.width&&h===this.height}}}
+    async convertToBlob(){
+      // An empty canvas would give a valid PNG of nothing.
+      assert.ok(this.drawn,'the canvas is empty')
+      const size=this.width*this.height*bytesPerPixel
+      return {size,arrayBuffer:async()=>new ArrayBuffer(4)}
+    }
+  }
+  class Pixels{constructor(data,width,height){Object.assign(this,{data,width,height})}}
+  return {Canvas,Pixels,made}
+}
+const image=(width,height,alpha=255)=>{
+  const data=new Uint8Array(4*width*height).fill(255)
+  data[3]=alpha
+  return {data,width,height}
+}
+
+test('a map is stored opaque and at most 4K',async()=>{
+  const canvas=fakeCanvas(1),input=image(8192,32,128)
+  const out=await canvasMap(input,canvas)
+  assert.deepEqual([out.width,out.height,out.alpha],[4096,16,true])
+  assert.equal(out.deviation,'reduced from 8192×32 to 4096×16')
+  assert.equal(input.data[3],255)
+  assert.ok(canvas.made.every(c=>c.width===1&&c.height===1))
+  const same=await canvasMap(image(32,32),fakeCanvas(1))
+  assert.deepEqual([same.width,same.alpha,same.deviation],[32,false,undefined])
+})
+
+test('a PNG above 40 MB is made at half the size',async()=>{
+  const out=await canvasMap(image(64,64),fakeCanvas(20000))
+  assert.deepEqual([out.width,out.height],[32,32])
+  assert.match(out.deviation,/^reduced from 64×64 to 32×32 to keep the file under 40 MB$/)
+})

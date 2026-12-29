@@ -121,6 +121,26 @@ Use `npm run packages:import -- "/path/to/pack"` for a complete source pack or `
 
 Companion installs to `~/Humanoit/PrivateAssets/Companion/Imported` and `~/Humanoit/PrivateAssets/Companion/Packages`. `HUMANOIT_HOME` moves both, along with everything else Companion installs. See [where Companion keeps files](companion.md#where-companion-keeps-files). The latter can be overridden with `HUMANOIT_PACKAGES_ROOT`. The verified input cache is `character-5.9/sources`. Each converter writes to private staging and verifies its results before replacing a group. Close the editor and Companion before moving installed data. The separate portrait hair folder is described in the [Companion guide](companion.md#optional-models-and-solvers).
 
+## Oodle library
+
+MetaHuman `.mhpkg` packages can hold data compressed with Oodle. Humanoit does not include Oodle. It uses the copy from your Unreal Engine installation. Your use of it is covered by the Unreal Engine EULA for that version. Epic Games has not reviewed or endorsed this feature. Packages without compressed data need no library. See [MetaHuman import](metahuman-import.md) for the import itself.
+
+Compressed packages have been opened with Epic's Oodle library 2.9.10 from Unreal Engine 5.8 on macOS with Apple silicon. Automated tests use a synthetic stand-in. Other platforms have not been tested.
+
+Humanoit loads these three builds of Oodle 2.9.10, from `Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/<platform>/native/` in the Unreal Engine 5.9 source. Which other engine versions and installations have the same files is not checked.
+
+| Computer | File |
+| --- | --- |
+| Mac, Apple silicon or Intel | `osx-arm64/native/liboo2core.dylib` |
+| Windows x64 | `win-x64/native/oo2core.dll` |
+| Linux x64 | `linux-x64/native/liboo2core.so` |
+
+Copy the file into `~/Humanoit/PrivateAssets/Oodle/` (inside `HUMANOIT_HOME` if set), then import the package again. To keep it elsewhere, set `HUMANOIT_OODLE` to the absolute path of its folder before starting Companion or the dev server. Humanoit reads up to 20 regular files of up to 4 MB there and ignores links. The SHA-256 in [pins.json](../services/metahuman-decoder/pins.json) decides which file is loaded, whatever its name. There is no option to load any other version, and nothing is downloaded or searched for.
+
+The editor sends compressed blocks to Companion on this computer, or to the local dev server, and receives bytes. Companion does this only for a connection which you gave the [permission](companion.md#permissions). Companion loads a private copy of the checked file in a short Python process, which it stops after 30 seconds. On macOS and Linux the process also ends by itself after 35 seconds, so it does not outlive a Companion or dev server which was killed. Windows has no such limit: there a hung process stays until you end it. The process keeps a crash of the library away from Companion. It is not a sandbox. Python comes from Companion's character tools.
+
+To see the state and the SHA-256 of the files in the folder, run `node services/metahuman-decoder.mjs --check`. It changes nothing.
+
 ## File inventory
 
 Bob Straight and Short Casual are retired. Older projects open without those styles and keep their saved settings. Choose another style in **Hair → Hairstyle**. Cached files can stay in place.

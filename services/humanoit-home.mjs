@@ -20,6 +20,7 @@ export function humanoitPaths({env=process.env,home=homedir(),platform=process.p
   const path=platform==='win32'?win32:posix
   if(env.HUMANOIT_HOME&&!absoluteRoot(env.HUMANOIT_HOME,platform))throw Error('HUMANOIT_HOME requires an absolute path.')
   if(env.HUMANOIT_PROJECTS&&!absoluteRoot(env.HUMANOIT_PROJECTS,platform))throw Error('HUMANOIT_PROJECTS requires an absolute path.')
+  if(env.HUMANOIT_OODLE&&!absoluteRoot(env.HUMANOIT_OODLE,platform))throw Error('HUMANOIT_OODLE requires an absolute path.')
   const root=path.resolve(env.HUMANOIT_HOME||path.join(home,'Humanoit'))
   const at=(...parts)=>path.join(root,...parts)
   // Earlier versions kept some state in per-platform folders. Keep using an
@@ -45,6 +46,8 @@ export function humanoitPaths({env=process.env,home=homedir(),platform=process.p
     // Developer pack used by the editor's dev server and package scripts.
     models:env.HUMANOIT_PACKAGES_ROOT||path.join(privateAssets,'Packages'),
     speech:path.join(privateAssets,'Speech'),
+    // The user's copy of the Oodle library from their Unreal Engine.
+    oodle:env.HUMANOIT_OODLE?path.resolve(env.HUMANOIT_OODLE):path.join(privateAssets,'Oodle'),
     motion:path.join(privateAssets,'Motion'),
     sourceModels:path.join(privateAssets,'Models'),
     connections:path.join(state,'connections.json'),

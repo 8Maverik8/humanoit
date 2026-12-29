@@ -78,7 +78,7 @@ export function bindDialogs(ctx){
   ctx.modal=modal
   ctx.importAny=async file=>{
     const state=ctx.s
-    file??=await readFile(projectTypes+',.json,.dna,.body,.face,.bin,.zip,.glb,.obj,.hair')
+    file??=await readFile(projectTypes+',.json,.dna,.body,.face,.bin,.zip,.glb,.obj,.hair,.mhpkg')
     if(!file)return
     if(/\.hair$/i.test(file.name)){
       if(ctx.loading||state!==ctx.s)return
@@ -91,6 +91,10 @@ export function bindDialogs(ctx){
     }
     if(/\.glb$/i.test(file.name)&&file.size>128e6&&ctx.s.engine==='epic')return ctx.customMesh(file)
     if(file.size>256e6)return ctx.notify('Choose a file under 256 MB',true)
+    if(/\.mhpkg$/i.test(file.name)){
+      const {importMetaHuman}=await import('./metahuman-import.js')
+      return importMetaHuman(ctx,modal,file)
+    }
     if(/\.obj$/i.test(file.name)){
       if(!profileOnly)return ctx.conformMesh(file)
       const record=templateFittingRecord(ctx.runtime.root)
