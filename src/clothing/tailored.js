@@ -1,5 +1,5 @@
 import {previewSurfaceMesh} from './preview-geometry.js'
-import {poseProjectGeometry,preservesProjectShape,rigidClearance} from './project-geometry.js'
+import {poseProjectGeometry,projectAnchorPose,preservesProjectShape,rigidClearance} from './project-geometry.js'
 import {nightDesigns} from './night.js'
 import {templates,usesPulloverGrid} from './definitions.js'
 import {contactPanels,supportsPullover} from './pullover-contact.js'
@@ -90,7 +90,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   const group=new Group(),pins=new Map()
   let key,geometry,rest,ref,mesh,cut,pose,collar,base,positions,strain,cloth,last,drag,peak=0,dirty=false
   const support={triangles:body.triangles}
-  let contacts,previewPositions,previewNormals,worker,clearanceIssues=[]
+  let contacts,previewPositions,previewNormals,worker,clearanceIssues=[],refAnchors,lastAnchors
   function cancelFit(){
     worker?.terminate()
     worker=null
@@ -165,6 +165,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const initial=canonical||preservesProjectShape(item)?null:prepared?.(body,model,frame,item)
     prepared=null
     ref=initial?.ref??fittingPose(body,model,canonical)
+    refAnchors=preservesProjectShape(item)?projectAnchorPose(body,ref,item):null
+    lastAnchors=null
     const next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
     const geo=new BufferGeometry()
     const materials=next.groups.map(({name,start,count},i)=>{
@@ -277,6 +279,13 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       if(usesPulloverGrid(item.type))mesh.userData.preSettled=!!current
     }else current=still.choose(drape,settings,rotations,base.length,rest)
     let moved=!last||current!==applied,same=true
+    const anchorPose=refAnchors&&projectAnchorPose(body,frame,item)
+    if(anchorPose){
+      // A joint can rotate or translate without changing any body sample.
+      // In that case neither the no-op nor the canonical-cut shortcut is valid.
+      moved||=!lastAnchors||anchorPose.some((v,i)=>v!==lastAnchors[i])
+      same=anchorPose.every((v,i)=>v===refAnchors[i])
+    }
     if(current!==applied){
       applied=current
       delta=applied?readDrape(applied):null
@@ -296,6 +305,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     previewPositions=null
     if(!moved&&!dirty)return
     if(moved){
+      lastAnchors=anchorPose
       if(!last)last=p.slice()
       else last.set(p)
       if(same)base.set(cut.positions)

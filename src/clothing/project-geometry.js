@@ -203,10 +203,21 @@ export function cutProjectGeometry(builder,body,frame,item){
   }
 }
 
+const projectAnchors=item=>item.type==='projectShoes'?['foot_l','foot_r']:[item.geometry.anchor]
+
+// Snapshot only the joints that actually drive rigid geometry. The solver
+// can reuse its arrays, so retaining the original frame cannot detect edits.
+export function projectAnchorPose(body,frame,item){
+  return projectAnchors(item).flatMap(name=>{
+    const id=joint(body,name)
+    return [...frame.joints.slice(id*3,id*3+3),...frame.rotations.slice(id*4,id*4+4)]
+  })
+}
+
 // Keep the sole, hardware and heel in the same joint frame even if the
 // closest triangles on the body would give them different skin weights.
 export function poseProjectGeometry(cut,ref,frame,body,positions,item){
-  const names=item.type==='projectShoes'?['foot_l','foot_r']:[item.geometry.anchor]
+  const names=projectAnchors(item)
   const n=positions.length/names.length,p=new Vector3()
   for(const [side,name] of names.entries()){
     const id=joint(body,name)

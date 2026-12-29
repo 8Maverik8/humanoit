@@ -137,3 +137,57 @@ test('default unmarked footwear still independently refits length on each foot',
  const fixed=cutPanels(body,changed,rigid)
  approx(fixed.positions[8],.176)
 })
+
+for(const [type,ids] of [['projectProp',[4]],['projectShoes',[0,2]]])test('running rigid fitter follows anchor-only transforms: '+type,()=>{
+  const {body,frame}=synthetic()
+  body.jointNames.push('hand_l','upperarm_l')
+  frame.joints=Float32Array.from([...frame.joints,.7,1,0,.2,1,0])
+  frame.rotations=Float32Array.from(body.jointNames.flatMap(()=>[0,0,0,1]))
+  frame.restPositions=frame.positions
+  const source={region:'buckle',positions:[0,0,0,24,8,0,0,11,32,-7,6,-10],indices:[0,1,2,0,2,3,0,3,1,1,3,2]}
+  const rigid={offset:[2,4,-3],rotation:[12,-20,30]}
+  const item=createGarment(type,{geometry:{version:1,parts:[source],rigid,
+    ...(type==='projectProp'?{anchor:'head'}:{closed:false})}})
+  const layer=createTailored(body,item,{identity:()=>frame})
+  layer.update(frame,item,0)
+  const before=layer.positions.slice()
+  const next={...frame,rotations:frame.rotations.slice(),joints:frame.joints.slice()}
+  const expected=before.slice(),n=before.length/ids.length
+  for(const [side,id] of ids.entries()){
+    const q=new Quaternion().setFromAxisAngle(new Vector3(0,0,1),side?-.72:.9)
+    q.toArray(next.rotations,id*4)
+    const centre=new Vector3().fromArray(frame.joints,id*3)
+    for(let i=side*n;i<(side+1)*n;i+=3)
+      new Vector3().fromArray(before,i).sub(centre).applyQuaternion(q).add(centre).toArray(expected,i)
+  }
+  // Identical body surface samples and joint centres; only anchor rotation changes.
+  assert.strictEqual(next.positions,frame.positions)
+  assert.deepEqual(next.joints,frame.joints)
+  assert.ok(expected.some((v,i)=>Math.abs(v-before[i])>.01))
+  layer.update(next,item,0)
+  for(let i=0;i<expected.length;i++)approx(layer.positions[i],expected[i])
+  const rotated=layer.positions.slice()
+  layer.update(next,item,0)
+  assert.deepEqual(layer.positions,rotated)
+  // Solver arrays can be reused in place: an anchor centre alone must also invalidate.
+  for(const [side,id] of ids.entries()){
+    next.joints[id*3]+=(side?-.012:.016)
+    for(let i=side*n;i<(side+1)*n;i+=3)expected[i]+=(side?-.012:.016)
+  }
+  layer.update(next,item,0)
+  for(let i=0;i<expected.length;i++)approx(layer.positions[i],expected[i])
+  // Reuse the rotation storage too; clearing only the changed quaternion
+  // must restore the authored pose while preserving the translated anchor.
+  for(const [side,id] of ids.entries()){
+    next.rotations.set(frame.rotations.slice(id*4,id*4+4),id*4)
+    for(let i=side*n;i<(side+1)*n;i+=3){
+      expected.set(before.slice(i,i+3),i)
+      expected[i]+=(side?-.012:.016)
+    }
+  }
+  layer.update(next,item,0)
+  for(let i=0;i<expected.length;i++)approx(layer.positions[i],expected[i])
+  layer.update(frame,item,0)
+  assert.deepEqual(layer.positions,before)
+  layer.dispose()
+})
