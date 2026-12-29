@@ -1,3 +1,4 @@
+import {dataImageHeader} from '../platform/image-header.js'
 // Keep the original compressed pixels and color profile when orientation is
 // already upright. Only a nontrivial/unknown EXIF orientation requires a
 // browser-decoded raster. Never fall back to transmitting the original photo.
@@ -105,11 +106,10 @@ function dataUrl(parts,type){
 
 export async function providerImage(src){
   if(!src)return src
-  const match=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(src)
-  if(!match)fail()
-  const type='image/'+match[1]
-  const bytes=Uint8Array.from(atob(match[2]),ch=>ch.charCodeAt(0))
-  const result=match[1]==='png'?png(bytes):jpeg(bytes)
+  const {format,type,encoded}=dataImageHeader(src,{maxEncoded:Math.ceil(limit/3)*4+23,maxBytes:limit,maxPixels:48e6})
+  if(format!=='png'&&format!=='jpeg')fail()
+  const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0))
+  const result=format==='png'?png(bytes):jpeg(bytes)
   let clean=src
   if(result.raster){
     const image=new Image()
@@ -117,18 +117,22 @@ export async function providerImage(src){
     await image.decode()
     // Browser decoding applies EXIF (including mirror orientations).
     // Encode those displayed pixels losslessly without copying metadata.
+    if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth>16384||image.naturalHeight>16384||image.naturalWidth>48e6/image.naturalHeight)throw Error('Choose a cloud reference up to 48 megapixels.')
     const canvas=document.createElement('canvas')
     canvas.width=image.naturalWidth;canvas.height=image.naturalHeight
-    if(canvas.width*canvas.height>48e6)throw Error('Choose a cloud reference up to 48 megapixels.')
-    const ctx=canvas.getContext('2d')
-    if(!ctx)fail()
-    ctx.drawImage(image,0,0)
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
-    if(!blob)fail()
-    const size=blob.size
-    if(size>limit)throw Error('The oriented reference is over 19 MB without photo metadata. Choose a smaller reference.')
-    clean=await dataUrl([blob],'image/png')
-  }else if(result.changed)clean=await dataUrl(result.parts,type)
+    try{
+      const ctx=canvas.getContext('2d')
+      if(!ctx)fail()
+      ctx.drawImage(image,0,0)
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+      if(!blob)fail()
+      if(blob.size>limit)throw Error('The oriented reference is over 19 MB without photo metadata. Choose a smaller reference.')
+      clean=await dataUrl([blob],'image/png')
+    }finally{canvas.width=canvas.height=0}
+  }else if(result.changed){
+    if(result.parts.reduce((size,part)=>size+part.byteLength,0)>limit)throw Error('Choose a cloud reference under 19 MB.')
+    clean=await dataUrl(result.parts,type)
+  }
   if(clean.length>Math.ceil(limit/3)*4+23)throw Error('Choose a cloud reference under 19 MB.')
   return clean
 }

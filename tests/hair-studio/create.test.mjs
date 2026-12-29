@@ -465,5 +465,24 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     await page.waitForFunction(()=>calls.length>=1)
     assert.equal((await calls())[0].body.image,photo.withExif)
   })
+  await t.test('oversized attached reference never reaches FileReader, Image.decode or provider',async()=>{
+    await page.evaluate(()=>{
+      calls.length=0;mount()
+      const originalReader=FileReader.prototype.readAsDataURL,originalDecode=Image.prototype.decode
+      window.preflightCalls={reader:0,decode:0}
+      FileReader.prototype.readAsDataURL=function(...args){preflightCalls.reader++;return originalReader.apply(this,args)}
+      Image.prototype.decode=function(...args){preflightCalls.decode++;return originalDecode.apply(this,args)}
+      window.restoreReferenceSpies=()=>{FileReader.prototype.readAsDataURL=originalReader;Image.prototype.decode=originalDecode}
+      const header=new Uint8Array(33),v=new DataView(header.buffer)
+      header.set([137,80,78,71,13,10,26,10]);v.setUint32(8,13);header.set([73,72,68,82],12)
+      v.setUint32(16,7000);v.setUint32(20,7000);header[24]=8;header[25]=2
+      attach('paste','data:image/png;base64,'+btoa(String.fromCharCode(...header)))
+    })
+    try{
+      await page.getByText('Could not load this image. Try a different PNG or JPEG.').waitFor()
+      assert.deepEqual(await page.evaluate(()=>preflightCalls),{reader:0,decode:0})
+      assert.deepEqual(await calls(),[])
+    }finally{await page.evaluate(()=>restoreReferenceSpies())}
+  })
   assert.deepEqual(errors,[])
 })

@@ -1,3 +1,4 @@
+import {blobImageHeader} from '../platform/image-header.js'
 import {preference} from '../app/preferences.js'
 import {web} from '../platform/host.js'
 import {companionEnabled,ensureCompanion} from '../platform/companion.js'
@@ -169,6 +170,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     }
     reading=true;draw()
     try{
+      await blobImageHeader(file,{type:file.type,maxBytes:19e6,maxPixels:48e6})
       const src=await new Promise((resolve,reject)=>{
         const reader=new FileReader()
         reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error)
@@ -177,6 +179,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
       const image=new Image()
       image.src=src
       await image.decode()
+      if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth>16384||image.naturalHeight>16384||image.naturalWidth>48e6/image.naturalHeight)throw Error('Choose a cloud reference up to 48 megapixels.')
       if(current())setReference(src)
     }catch{msg.textContent='Could not load this image. Try a different PNG or JPEG.'}
     finally{reading=false;if(current())draw()}
