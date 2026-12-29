@@ -154,6 +154,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  customDetail(tissue.pigment,cavity,mapped,collar);
  MakeupSample paint=applyMakeup(tissue.pigment,tissue.rough,cavity);
  lipstickFinish(tissue,paint,p);
+ paint.specular+=(mapped.specular.x-.5)*mapped.specular.y*(1.-paint.coverage);
  materialInstance(tissue,paint);
  float footRecess;
  footSkin(tissue,p,paint.specular,footRecess);
