@@ -75,6 +75,32 @@ garments.
 
 Humanoit 1.5.0 and older cannot open a project with such a garment.
 
+### Stored maps and the look of the author
+
+Besides embedded `data:` images, the maps of such a garment may stay in the
+project's assets. A material names one by the SHA-256 of its PNG bytes, in
+lowercase hex: `asset:<hash>` for the base colour and surface normal maps,
+`asset:<hash>:orm` for roughness and occlusion. An ORM image is linear.
+Occlusion is read from red, roughness from green, and metalness is not read.
+The two ORM slots are independent: replacing or clearing one leaves the other.
+No other slot takes a reference, and a malformed one is dropped. The panel
+shows `Imported map` instead of a picture.
+
+A garment uses up to 4 stored maps and a project up to 12, under 100 MB
+together. Each is a PNG of 1 to 4096 pixels a side. The bytes are not part of
+the wardrobe and do not count toward its budget. They are kept in the browser's
+store and travel in the project archive under `assets/`, for as long as a slot
+or the look of the author names them.
+
+`author` is the look its author gave the garment: a `material` which names
+stored maps only, and optionally a `baseCoverage`. Reset returns the garment or
+one region to that material, and Reset of the whole garment also returns that
+coverage.
+
+A wardrobe with a stored map or an `author` is written as version 3. A garment
+which names a stored map, in a slot or in its `author`, cannot be saved as a
+`.garment.json` or imported from one: save or open the project instead.
+
 ## Missing data
 
 Call `garmentSupport(body,model,item,engine)` before fitting a layer.

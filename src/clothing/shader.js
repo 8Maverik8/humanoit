@@ -8,7 +8,11 @@ import * as T from 'three'
 import {stockingDetail} from './stocking-pack.js'
 import {receiveSoftbox} from '../studio/softbox.js'
 import {shaderOptions,materialFields,normalizeMaterial,stockingFoldSlot,isSheer} from './shader-settings.js'
-import {installFabric,knitShadowShader} from './shader-glsl.js'
+import {installFabric,knitShadowShader,readOrmRoughness} from './shader-glsl.js'
+import {storedMap} from './stored-maps.js'
+// Read the store directly: storage.js would pull the whole editor into every
+// bundle which draws a garment.
+import {tx} from '../app/project-library.js'
 import {bindTwill} from './shader-twill.js'
 import {bindWool} from './shader-wool.js'
 import {bindTextile} from './shader-textile.js'
@@ -33,7 +37,8 @@ export function garmentMapStatus(material,key,expectedProjectMap){
   const binding=state?.images.get(key)
   const uri=binding?.uri??(allFields.get(key)?.type==='texture'&&state?.settings?.[key])
   const {ready=false,failed=false,texture}=binding?.resource??{}
-  const status={configured:!!uri,project:typeof uri==='string'&&uri.startsWith('data:'),ready,failed}
+  const project=typeof uri==='string'&&uri.startsWith('data:')||storedMap(key,uri)
+  const status={configured:!!uri,project,ready,failed}
   if(expectedProjectMap!==undefined)status.matches=uri===expectedProjectMap
   if(ready){
     status.width=texture.image.naturalWidth
@@ -216,6 +221,7 @@ function assignImage(state,key,uri){
   if(uri===state.images.get(key)?.uri&&id===state.images.get(key)?.resource.id)return
   releaseImage(state,key)
   if(!uri||typeof Image==='undefined')return
+  const stored=storedMap(key,uri)&&uri.slice(6,70)
   let resource=textures.get(id)
   if(!resource){
     const image=new Image(),texture=new T.Texture(image)
@@ -226,11 +232,17 @@ function assignImage(state,key,uri){
     resource={id,texture,listeners:new Set(),ready:false}
     textures.set(id,resource)
     resource.loaded=new Promise(resolve=>{
-      image.onerror=()=>{resource.failed=true;resolve()}
-      image.onload=()=>{
+      let url
+      const settle=()=>{
+        if(url)URL.revokeObjectURL(url)
         resolve()
+      }
+      image.onerror=()=>{resource.failed=true;settle()}
+      image.onload=()=>{
+        settle()
         if(!resource.listeners.size)return
-        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>512||image.naturalHeight>512)){
+        const limit=stored?4096:512
+        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>limit||image.naturalHeight>limit)){
           resource.failed=true
           return
         }
@@ -238,8 +250,15 @@ function assignImage(state,key,uri){
         texture.needsUpdate=true
         for(const listener of resource.listeners)listener(true)
       }
+      // A stored PNG goes through an ordinary image, which keeps flipY.
+      if(stored)tx('assets','readonly',t=>t.get(stored)).then(bytes=>{
+        if(!bytes)return image.onerror()
+        if(!resource.listeners.size)return resolve()
+        url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}))
+        image.src=url
+      }).catch(image.onerror)
+      else image.src=uri===stockingFolds||uri===stockingWeave||uri.startsWith('/textiles/')?packImage(uri.slice(1),uri):uri
     })
-    image.src=uri===stockingFolds||uri===stockingWeave||uri.startsWith('/textiles/')?packImage(uri.slice(1),uri):uri
   }
   const apply=refresh=>{
     state.uniforms['g_'+key].value=resource.texture
@@ -331,6 +350,12 @@ export function updateGarmentMaterial(material,input,options={}){
     if(interlock!==!!material.defines.CLOTH_INTERLOCK){
       if(interlock)material.defines.CLOTH_INTERLOCK=1
       else delete material.defines.CLOTH_INTERLOCK
+      material.needsUpdate=true
+    }
+    const orm=storedMap('roughnessMap',settings.roughnessMap)
+    if(orm!==!!material.defines.CLOTH_ORM){
+      if(orm)material.defines.CLOTH_ORM=1
+      else delete material.defines.CLOTH_ORM
       material.needsUpdate=true
     }
     material.color.set(color)
@@ -441,6 +466,7 @@ export function createGarmentMaterial(input,options={}){
   material.onBeforeCompile=shader=>{
     receiveSoftbox(shader)
     installFabric(shader,state.uniforms,allFields,shaderOptions)
+    if(material.defines.CLOTH_ORM)readOrmRoughness(shader)
     if(metal)installMetal(shader)
   }
   material.addEventListener('dispose',()=>{

@@ -20,6 +20,7 @@ import {samePose} from '../clothing/rest-fit.js'
 import {captureFace} from './face-recipe.js'
 import {normalizeWardrobe} from '../clothing/wardrobe.js'
 import {checkWardrobeSize,wardrobeBudget} from '../clothing/wardrobe-size.js'
+import {checkStoredMaps,storedMapIds} from '../clothing/stored-maps.js'
 export {checkWardrobeSize}
 import {checkFaceSteps} from '../head/operations.js'
 import {web} from '../platform/host.js'
@@ -647,9 +648,17 @@ export async function assemblyProjectFiles(s,read=getAsset){
   return files
 }
 
+// The stored garment maps which a wardrobe names, as files of an archive.
+export async function garmentMapFiles(wardrobe){
+  const ids=storedMapIds(wardrobe?.items)
+  const list=await Promise.all(ids.map(async id=>new Uint8Array(await getAsset(id))))
+  checkStoredMaps(list)
+  return Object.fromEntries(ids.map((id,i)=>['assets/'+id,list[i]]))
+}
 export async function bundle(s,thumbnail){
   const files=await projectFiles(s)
   for(const item of Object.values(s.attachments||{}))files['assets/'+item.id]=new Uint8Array(await getAsset(item.id))
+  Object.assign(files,await garmentMapFiles(s.wardrobe))
   if(thumbnail)files['thumbnail.jpg']=Uint8Array.from(atob(thumbnail.split(',')[1]),c=>c.charCodeAt(0))
   // Transfer the freshly serialized files and IndexedDB asset copies, but
   // leave any shared migration record buffers on the main thread.
@@ -720,12 +729,21 @@ export async function readProject(bytes,library,{referencesOnly=false,faceOnly=f
       doc=await recoverWithCopy(doc,files)
     }
     const s=await normalizeSavedProject(doc,library,normalizeProject)
+    // Check every file before the first is stored.
+    const wanted=[]
+    const check=async(id,name)=>{
+      const asset=files['assets/'+id]
+      if(!asset||await digest(asset)!==id)throw Error('A project attachment is incomplete')
+      wanted.push([id,asset,name])
+    }
     for(const [slot,item] of Object.entries(s.attachments)){
       if(referencesOnly&&!referenceSlots.includes(slot))continue
-      const asset=files['assets/'+item.id]
-      if(!asset||await digest(asset)!==item.id)throw Error('A project attachment is incomplete')
-      await storeAsset(item.id,asset,item.name)
+      await check(item.id,item.name)
     }
+    const maps=referencesOnly?[]:storedMapIds(s.wardrobe?.items)
+    for(const id of maps)await check(id,'garment-map.png')
+    checkStoredMaps(maps.map(id=>files['assets/'+id]))
+    for(const file of wanted)await storeAsset(...file)
     if(web&&!referencesOnly&&s.engine==='epic')return prepareOlderProject(s,files,s.preset!==previous)
     return s
   }

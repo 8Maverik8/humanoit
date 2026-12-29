@@ -3,6 +3,7 @@ import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../cloth
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
 import {garmentSlot} from '../clothing/definitions.js'
 import {materialFields} from '../clothing/shader-settings.js'
+import {storedMapIds} from '../clothing/stored-maps.js'
 import {readZmod} from '../clothing/wardrobe-zmod.js'
 import {applyZfab} from '../clothing/wardrobe-zfab.js'
 import {CommandError} from './errors.js'
@@ -63,6 +64,8 @@ async function readGarment(bytes,signal){
   if(data.maps?.length>64)throw new CommandError('Use up to 64 distinct garment maps.')
   const wardrobe=normalizeWardrobe(data)
   const item=wardrobe.items[0]
+  if(storedMapIds([item]).length)
+    throw new CommandError('Use embedded PNG, JPEG or WebP garment maps. Stored map references cannot be imported.')
   for(const [region,{material}] of Object.entries(item.regions)){
     const original=data.items[0].regions?.[region]?.material
     for(const {type,key} of materialFields(material.shader,material.knitVersion)){

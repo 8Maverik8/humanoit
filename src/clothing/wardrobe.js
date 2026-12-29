@@ -10,6 +10,7 @@ import {fingers,toes} from '../extremities/controls.js'
 import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
 import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts} from './definitions.js'
 import {normalizeDamageBake,wardrobeVersion} from './damage-record.js'
+import {storedMap,storedMapIds} from './stored-maps.js'
 
 export {templates}
 
@@ -260,6 +261,18 @@ export function setBaseCoverage(item,value){
   if(value==='none')delete item.baseCoverage
   else item.baseCoverage=value
 }
+// The look of the author of a garment with its own skin, which Reset returns
+// to. It names stored maps only, so that no embedded image passes by the
+// texture table.
+function readAuthor(source){
+  if(!isRecord(source)||!isRecord(source.material))return
+  const material=normalizeMaterial(source.material)
+  for(const {type,key} of materialFields(material.shader,material.knitVersion)){
+    if(type==='texture'&&!storedMap(key,material[key]))material[key]=''
+  }
+  const {baseCoverage}=source
+  return {material,...['top','bottom','both'].includes(baseCoverage)&&{baseCoverage}}
+}
 function buildGarment(type,options,maps){
   if(!read(templates,type))throw Error('Unknown garment type.')
   const template=templates[type]
@@ -301,6 +314,10 @@ function buildGarment(type,options,maps){
     if(item.pattern.kind!==type)throw Error('Pattern does not match its garment type.')
     syncRegions(item)
     for(const panel of item.pattern.panels)normalizeRegion(item.regions[panel.id],read(options.regions,panel.id),maps)
+  }
+  if(geometry?.skin){
+    const author=readAuthor(options.author)
+    if(author)item.author=author
   }
   if(options.baseCoverage!==undefined)setBaseCoverage(item,options.baseCoverage)
   if(typeof options.region==='string'&&Object.hasOwn(item.regions,options.region))item.region=options.region
@@ -382,6 +399,7 @@ function defaultRegions(item){
     if(knitVersion!==undefined&&region.material.shader==='hosiery')
       region.material=normalizeMaterial({...region.material,knitVersion})
   }
+  if(item.author)for(const region of Object.values(defaults))region.material={...item.author.material}
   return defaults
 }
 export function defaultRegion(item,key=item.region){
@@ -392,6 +410,7 @@ export function defaultRegion(item,key=item.region){
 export function resetRegion(item,key=item.region,defaults){
   if(key==='whole'){
     delete item.baseCoverage
+    if(item.author?.baseCoverage)item.baseCoverage=item.author.baseCoverage
     item.regions=defaults??defaultRegions(item)
     syncRegions(item)
   }else item.regions[key]=defaults?.[key]??defaultRegion(item,key)
@@ -448,6 +467,17 @@ export function editRegion(item,key,group,property,value){
   return item.regions[key]
 }
 
+// Stored maps never count toward the wardrobe budget, so their number is
+// limited here.
+function checkStored(items){
+  for(const item of items){
+    const {length}=storedMapIds([item])
+    if(length&&!item.geometry?.skin)throw Error('Only a garment with its own skin weights can use stored maps.')
+    if(length>4)throw Error('Use up to 4 stored maps on one garment.')
+  }
+  if(storedMapIds(items).length>12)throw Error('Use up to 12 stored garment maps in one project.')
+}
+
 // In the archive, store each image once even if panels share a print.
 // Runtime state stays plain and independently editable by the region inspector.
 function textureTable(){
@@ -466,6 +496,7 @@ function textureTable(){
 }
 export function packWardrobe(wardrobe){
   if(wardrobe==null)return undefined
+  checkStored(wardrobe.items)
   const {maps,intern}=textureTable()
   const items=wardrobe.items.map(item=>{
     // Check gather density on hidden layers too, without rebuilding a mesh.
@@ -487,7 +518,7 @@ export function packWardrobe(wardrobe){
 }
 export function normalizeWardrobe(input){
   if(input==null)return undefined
-  if(!isRecord(input)||![1,2].includes(input.version)||!Array.isArray(input.items)||input.items.length>maxItems)throw Error('Invalid wardrobe or unsupported wardrobe version.')
+  if(!isRecord(input)||![1,2,3].includes(input.version)||!Array.isArray(input.items)||input.items.length>maxItems)throw Error('Invalid wardrobe or unsupported wardrobe version.')
   const {intern}=textureTable()
   if(input.maps!==undefined){
     if(!Array.isArray(input.maps))throw Error('Invalid garment texture table.')
@@ -514,6 +545,7 @@ export function normalizeWardrobe(input){
     }
     result.items.push(garment)
   }
+  checkStored(result.items)
   result.selected=ids.has(input.selected)?input.selected:result.items[0]?.id??null
   return result
 }

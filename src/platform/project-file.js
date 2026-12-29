@@ -1,4 +1,5 @@
 import {unzipSync} from 'fflate'
+import {checkStoredMaps,storedMapIds} from '../clothing/stored-maps.js'
 
 const limit=256e6
 const extensions=/\.(humanoit|ultrahuman|forma)$/i
@@ -50,6 +51,13 @@ async function validate(bytes,digest){
     }
     for(const {id} of Object.values(doc.attachments||{})){
       if(!/^[0-9a-f]{64}$/.test(id)||await digest(files['assets/'+id])!==id)throw Error()
+    }
+    // Garment maps which the wardrobe names by hash.
+    const wardrobe=files['wardrobe.json']&&new TextDecoder().decode(files['wardrobe.json'])
+    if(wardrobe?.includes('"asset:')){
+      const ids=storedMapIds(JSON.parse(wardrobe)?.items)
+      for(const id of ids)if(await digest(files['assets/'+id])!==id)throw Error()
+      checkStoredMaps(ids.map(id=>files['assets/'+id]))
     }
     return !!thumbnail(files)
   }catch{throw problem(400,'The project bundle is incomplete or invalid. Nothing was saved.')}

@@ -1,5 +1,7 @@
 // These are preview materials. Their controls have no effect on the mechanical
 // fabric, its rest length, or its contacts.
+import {storedMap} from './stored-maps.js'
+
 const presets={
   hosiery:['Sheer knit','#241f2b',.78,.64],
   silk:['Silk hosiery','#4d414a',.7,.53],
@@ -153,6 +155,7 @@ export function materialControls(shader,knitVersion){
 }
 export function shaderDefaults(shader){return {...(defaults.get(shader)||defaults.get('woven'))}}
 function valid(field,value){
+  if(field.type==='texture'&&storedMap(field.key,value))return true
   switch(field.type){
     case 'color':return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)
     case 'number':return Number.isFinite(value)
