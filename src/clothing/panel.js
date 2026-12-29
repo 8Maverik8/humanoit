@@ -9,7 +9,7 @@ import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
 import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,tool} from '../app/ui.js'
 import {addGarment,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
-  resetRegion,selectedGarment,setFabric,templates} from './wardrobe.js'
+  resetRegion,selectedGarment,setBandDigit,setFabric,templates} from './wardrobe.js'
 import {applyZfab} from './wardrobe-zfab.js'
 import {draftTrousers} from './trousers.js'
 import {garmentFields} from './panel-fields.js'
@@ -269,7 +269,7 @@ function garmentHeader(ctx,item,key){
   if(metal){
     const digits=['Hands','Feet'].flatMap(area=>digitNames(area).map(d=>[d,digitLabel(area,d)]))
     const target=item.digit?select('Finger or toe',digits,item.digit,
-      value=>edit(w=>{selectedGarment(w).digit=value})):span('garment-title','Ankle')
+      value=>edit(w=>setBandDigit(selectedGarment(w),value))):span('garment-title','Ankle')
     const sides=select('Wear on',[['right','Right'],['left','Left'],['both','Both sides']],item.side,
       value=>edit(w=>{selectedGarment(w).side=value}))
     const focus=tool('Focus','Frame jewelry',()=>{
