@@ -4,7 +4,7 @@ Humanoit opens the body and face of an editable MetaHuman Character package (`.m
 
 ## What you need
 
-- Your own `.mhpkg` file of one editable character, up to 256 MB. Assembled characters, clothing packages and packages with several characters are refused.
+- Your own `.mhpkg` file of one editable character, up to 1 GB, or up to 256 MB when the browser reports less than 8 GB of memory. Assembled characters, clothing packages and packages with several characters are refused.
 - For compressed packages: the [Oodle library](packages.md#oodle-library) from your Unreal Engine installation, and the local dev server or a connected [Companion](companion.md#first-use) with its [permission](companion.md#permissions) to unpack.
 
 ## Import

@@ -5,6 +5,7 @@ import {prepareMetaHumanProject,importMetaHuman} from '../../src/app/metahuman-i
 import {createReader} from '../../src/metahuman/worker.js'
 import {buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {noBodyColour} from '../../src/metahuman/read.js'
+import {limits} from '../../src/metahuman/package.js'
 import {installCompanion} from '../../src/platform/companion.js'
 import {companionDecompressor,decoderMessages,decoderHelp} from '../../src/platform/metahuman-decoder.js'
 import {vertices,bones} from '../../src/state/binary.js'
@@ -430,7 +431,47 @@ test('a window closed while waiting starts nothing',async()=>{
   assert.equal(view.replaced.length,0)
 })
 
-test('Import file accepts .mhpkg and gives it to the importer up to 256 MB',async t=>{
+// The memory which the browser reports. Node reports none.
+async function withMemory(value,run){
+  const before=Object.getOwnPropertyDescriptor(navigator,'deviceMemory')
+  Object.defineProperty(navigator,'deviceMemory',{configurable:true,value})
+  try{await run()}
+  finally{
+    if(before)Object.defineProperty(navigator,'deviceMemory',before)
+    else delete navigator.deviceMemory
+  }
+}
+
+test('a package which is too large for the device is refused before anything starts',async()=>{
+  assert.equal(limits.archive,1024**3)
+  const tooLarge='This package is too large. Choose a .mhpkg file up to 1 GB.'
+  const noMemory='This device may not have enough memory for this package. Choose a .mhpkg file up to 256 MB.'
+  for(const [memory,size,message] of [[undefined,limits.archive+1,tooLarge],[8,limits.archive+1,tooLarge],
+    [4,256e6+1,noMemory],[4,limits.archive+1,noMemory]])await withMemory(memory,async()=>{
+    const {ctx,modal,dialogs,messages}=editor()
+    let workers=0
+    const deps={createWorker:()=>{workers++;throw Error('not expected')}}
+    assert.equal(await importMetaHuman(ctx,modal,{name:'Hero.mhpkg',size},{decompress,deps}),false)
+    assert.deepEqual(messages,[message],memory+' '+size)
+    assert.equal(dialogs.length,0)
+    assert.equal(workers,0)
+  })
+})
+
+test('a package within the limit of the device is read',async()=>{
+  for(const [memory,size] of [[undefined,limits.archive],[8,limits.archive],[32,limits.archive],[4,256e6]])
+    await withMemory(memory,async()=>{
+      const {ctx,modal,dialogs,messages}=editor()
+      let workers=0
+      const deps={createWorker:()=>{workers++;throw Error('no worker here')}}
+      assert.equal(await importMetaHuman(ctx,modal,{name:'Hero.mhpkg',size},{decompress,deps}),false)
+      assert.equal(dialogs[0].title,'Import MetaHuman',memory+' '+size)
+      assert.equal(workers,1)
+      assert.deepEqual(messages,[])
+    })
+})
+
+test('Import file gives .mhpkg of any size to the importer and keeps the limit of other files',async t=>{
   const calls=globalThis.imported=[]
   const stub='export async function importMetaHuman(ctx,modal,file){globalThis.imported.push(file.name)}'
   const hooks=registerHooks({
@@ -455,9 +496,9 @@ test('Import file accepts .mhpkg and gives it to the importer up to 256 MB',asyn
   bindDialogs(ctx)
   await ctx.importAny()
   assert.ok(inputs.at(-1).attributes.accept.split(',').includes('.mhpkg'))
-  await ctx.importAny({name:'Hero.MHPKG',size:256e6})
+  await ctx.importAny({name:'Hero.MHPKG',size:700e6})
   assert.deepEqual(calls,['Hero.MHPKG'])
-  await ctx.importAny({name:'Large.mhpkg',size:256e6+1})
+  await ctx.importAny({name:'Large.humanoit',size:256e6+1})
   assert.deepEqual(calls,['Hero.MHPKG'])
   assert.deepEqual(notices,['Choose a file under 256 MB'])
 })
