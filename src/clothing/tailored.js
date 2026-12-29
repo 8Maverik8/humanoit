@@ -318,7 +318,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
       const tree=bodyColliders(support,{positions:p})[0].tree
-      if(preservesProjectShape(item))clearanceIssues=rigidClearance(tree,base,cut.regions)
+      if(preservesProjectShape(item))clearanceIssues=rigidClearance(tree,base,cut.regions,.002,cut.indices)
       else{clearanceIssues=[];project(tree,base,contacts,nightDesigns[item.type]?.clearance)}
       if(applied){
         original.set(base)

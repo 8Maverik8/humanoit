@@ -228,7 +228,7 @@ export function garmentFields(ctx,item,key,active){
         target.geometry=geometry
       },'commit',true)),
       ...fields('fit',[field('scale','Scale',rigid?20:85,rigid?220:115),...(!rigid?(item.type==='projectShoes'?[field('ease','Ease',-5,16),field('length','Length',85,115)]:[field('turn','Rotation',-180,180,1,'°')]):[])]),
-      ...(rigid?[info('The original dimensions are preserved. Adjust placement if the clearance warning appears. Pull and pin are disabled.'),
+      ...(rigid?[info('Pull and pin are disabled. Body clearance is sampled at vertices, edge midpoints and triangle centres. Check between samples and adjust placement if needed.'),
         ...['offset','rotation'].flatMap(kind=>['X','Y','Z'].map((axis,i)=>number(ctx,
           field('rigid-'+kind+axis,kind+' '+axis,kind==='offset'?-100:-180,kind==='offset'?100:180,1,kind==='offset'?'mm':'°'),
           s=>find(s,id)?.geometry?.rigid?.[kind][i]??0,(v,phase)=>edit(target=>{

@@ -55,6 +55,25 @@ test('opt-in rigid parts preserve all source edges and placement through archive
     assert.deepEqual(worker.base,worker.positions)
   }
 })
+test('rigid prop dimensions use only explicit scale on shorter and taller wearers',()=>{
+  const {body,frame}=synthetic()
+  const part={region:'buckle',positions:[0,0,0,40,0,0,0,30,0],indices:[0,1,2]}
+  const geometry={version:1,anchor:'head',parts:[part]}
+  const rigid={offset:[6,-3,11],rotation:[13,24,-17]}
+  for(const stature of [152,188])for(const scale of [100,125]){
+    const wearer={...frame,stature},regions={whole:{fit:{scale,turn:19}}}
+    const legacy=createGarment('projectProp',{geometry,regions})
+    const item=createGarment('projectProp',{geometry:{...geometry,rigid},regions})
+    const restored=roundtrip({items:[item],selected:item.id}).items[0]
+    const edge=prop=>{
+      const p=cutPanels(body,wearer,prop).positions
+      return new Vector3().fromArray(p,3).distanceTo(new Vector3().fromArray(p,6))
+    }
+    approx(edge(legacy),.05*scale/100*stature/169)
+    approx(edge(restored),.05*scale/100)
+  }
+})
+
 test('rigid clearance reports intersecting and clear regions without deforming the mesh',async()=>{
   const {bodyColliders}=await import('../../src/clothing/cloth-contact.js')
   const triangles=Uint32Array.from([0,1,2])
@@ -68,6 +87,31 @@ test('rigid clearance reports intersecting and clear regions without deforming t
   approx(warnings[0].gap,-.004)
   assert.deepEqual(points,original)
   assert.deepEqual(rigidClearance(tree,Float32Array.from([0,.003,0]),['clear']),[])
+})
+
+test('rigid clearance samples edge midpoints and face centres even when every vertex clears',async()=>{
+  const {bodyColliders}=await import('../../src/clothing/cloth-contact.js')
+  // A small flat-topped bump under a broad rigid trim triangle.
+  const axis=[-.07,-.012,-.005,.005,.012,.07],n=axis.length,points=[],faces=[]
+  for(const z of axis)for(const x of axis){
+    const i=points.length/3
+    points.push(x,Math.max(Math.abs(x),Math.abs(z))<=.005?.007:0,z)
+    if(i>=n&&i%n)faces.push(i-n-1,i-1,i-n,i-n,i-1,i)
+  }
+  const tree=bodyColliders({triangles:Uint32Array.from(faces)},{positions:Float32Array.from(points)})[0].tree
+  const indices=Uint32Array.of(0,1,2)
+  for(const [region,z] of [['edge',0],['centre',-.03]]){
+    const p=Float32Array.of(-.05,.003,z,.05,.003,z,0,.003,.06),before=p.slice()
+    const regions=[region,region,region]
+    assert.deepEqual(rigidClearance(tree,p,regions),[])
+    const issues=rigidClearance(tree,p,regions,.002,indices)
+    assert.equal(issues.length,1)
+    assert.equal(issues[0].region,region)
+    approx(issues[0].gap,-.004)
+    assert.deepEqual(p,before)
+    for(let i=1;i<p.length;i+=3)p[i]+=.01
+    assert.deepEqual(rigidClearance(tree,p,regions,.002,indices),[])
+  }
 })
 
 test('mirrored footwear keeps triangle orientation and default cut unchanged',()=>{

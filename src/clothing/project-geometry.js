@@ -83,18 +83,50 @@ export function readProjectGeometry(type,input){
 
 export const preservesProjectShape=item=>['projectProp','projectShoes'].includes(item.type)&&!!item.geometry?.rigid
 
-// Inspect the same body surface used by the default fitter without writing any vertex.
-export function rigidClearance(tree,positions,regions,clearance=.002){
+// Sample the default fitter's body surface without projecting any vertex.
+// Reuse one scratch buffer per live cut, refreshing the distances on every pose.
+const clearanceMargins=new WeakMap()
+export function rigidClearance(tree,positions,regions,clearance=.002,indices){
   const issues=new Map()
-  for(let i=0;i<positions.length;i+=3){
-    const x=positions[i],y=positions[i+1],z=positions[i+2]
+  let margins=indices&&clearanceMargins.get(positions)
+  if(indices&&!margins){
+    margins=new Float32Array(positions.length/3)
+    clearanceMargins.set(positions,margins)
+  }
+  function sample(region,x,y,z){
     if(!tree.closest(x,y,z,.032,null)){
-      if(!tree.encloses?.(x,y,z)||!tree.closest(x,y,z,Infinity,null))continue
+      if(!tree.encloses?.(x,y,z)||!tree.closest(x,y,z,Infinity,null))return .032
     }
     const gap=tree.dx*tree.nx+tree.dy*tree.ny+tree.dz*tree.nz
-    if(gap>=clearance)continue
-    const region=regions[i/3],previous=issues.get(region)
-    if(previous===undefined||gap<previous)issues.set(region,gap)
+    if(gap<clearance){
+      const previous=issues.get(region)
+      if(previous===undefined||gap<previous)issues.set(region,gap)
+    }
+    return gap
+  }
+  const p=positions
+  for(let i=0;i<p.length;i+=3){
+    const gap=sample(regions[i/3],p[i],p[i+1],p[i+2])
+    if(margins)margins[i/3]=Math.max(0,gap-clearance)**2
+  }
+  function span(a,b){
+    return (p[a]-p[b])**2+(p[a+1]-p[b+1])**2+(p[a+2]-p[b+2])**2
+  }
+  function midpoint(region,a,b){
+    sample(region,(p[a]+p[b])/2,(p[a+1]+p[b+1])/2,(p[a+2]+p[b+2])/2)
+  }
+  if(indices)for(let i=0;i<indices.length;i+=3){
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3
+    // Skip samples inside a corner's known free radius. The centroid is at
+    // most two thirds of the longest edge from any corner. Compare squared distances.
+    const ab=span(a,b),bc=span(b,c),ca=span(c,a)
+    const ra=margins[a/3],rb=margins[b/3],rc=margins[c/3]
+    const region=regions[a/3]
+    if(ab>=4*Math.max(ra,rb))midpoint(region,a,b)
+    if(bc>=4*Math.max(rb,rc))midpoint(region,b,c)
+    if(ca>=4*Math.max(rc,ra))midpoint(region,c,a)
+    if(9*Math.max(ra,rb,rc)>4*Math.max(ab,bc,ca))continue
+    sample(region,(p[a]+p[b]+p[c])/3,(p[a+1]+p[b+1]+p[c+1])/3,(p[a+2]+p[b+2]+p[c+2])/3)
   }
   return Array.from(issues,([region,gap])=>({region,gap}))
 }
@@ -170,13 +202,15 @@ function shoeFit(body,frame,sign,{ease,scale,length},rigid){
 function objectFit(body,frame,anchor,{turn,scale},rigid){
   const centre=new Vector3().fromArray(frame.joints,3*joint(body,anchor))
   const angle=turn*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle)
-  const mm=scale/100000*(frame.stature||169)/169
+  const mm=scale/100000
   if(rigid){
     const q=new Quaternion().setFromEuler(new Euler(...rigid.rotation.map(x=>x*Math.PI/180)))
     const yaw=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),angle),offset=new Vector3(...rigid.offset)
     return(out,x,y,z)=>out.set(x,y,z).applyQuaternion(q).multiplyScalar(mm).addScaledVector(offset,.001).applyQuaternion(yaw).add(centre)
   }
-  return (out,x,y,z)=>out.set(c*x+s*z,y,c*z-s*x).multiplyScalar(mm).add(centre)
+  // The original fitter scales props with stature. Rigid props use authored millimetres.
+  const fitted=mm*(frame.stature||169)/169
+  return (out,x,y,z)=>out.set(c*x+s*z,y,c*z-s*x).multiplyScalar(fitted).add(centre)
 }
 
 export function cutProjectGeometry(builder,body,frame,item){
