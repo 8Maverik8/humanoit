@@ -1,3 +1,4 @@
+import {base64ImageHeader,dataImageHeader} from '../platform/image-header.js'
 import {encodeMapPixels} from '../clothing/image-map.js'
 import {RigidClothingError} from '../clothing/project-geometry.js'
 import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../clothing/wardrobe.js'
@@ -33,8 +34,9 @@ export function collect(transfer,{s,origin},{version,format,id,region,chunk},map
     return {version,nextOffset:upload.offset}
   }
   if(upload.offset%4)throw new CommandError('Incomplete garment upload. Supply the full base64 file.')
-  const encoded=upload.parts.join(''),binary=atob(encoded)
-  if(mapKey)return {binary,encoded}
+  const encoded=upload.parts.join('')
+  if(mapKey)return {encoded}
+  const binary=atob(encoded)
   if(binary.length>maxBytes)throw new CommandError('Choose a garment file up to 32 MB.')
   return byteArray(binary)
 }
@@ -45,20 +47,25 @@ function byteArray(binary){
   return bytes
 }
 
-export async function decodeMap(raw,header,options){
-  const mime=raw.startsWith('\x89PNG\r\n\x1a\n')?'png':raw.startsWith('\xff\xd8\xff')?'jpeg':
-    raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP'?'webp':null
-  if(!mime||header!==undefined&&header!=='data:image/'+mime+';base64')throw new CommandError('Invalid garment image format.')
-  const buffer=byteArray(raw)
+export async function decodeMap(encoded,header,options){
+  const maxSide=options?.maxSide??4096,maxEncoded=options?.maxEncoded??24e6
+  let dimensions
+  try{
+    const limits={maxEncoded,maxBytes:Math.ceil(maxEncoded/4)*3,maxSide,maxPixels:maxSide**2}
+    if(typeof encoded!=='string'||encoded.length+(header===undefined?0:header.length+1)>maxEncoded)throw Error('Invalid or oversized encoded image.')
+    const match=header===undefined?null:/^data:image\/(png|jpeg|webp);base64$/.exec(header)
+    if(header!==undefined&&!match)throw Error('Invalid garment image header.')
+    dimensions=base64ImageHeader(encoded,{...limits,type:match?'image/'+match[1]:undefined})
+  }catch(e){throw new CommandError('Invalid garment image format or dimensions; use a map up to '+maxSide+' px per side. '+e.message)}
+  const mime=dimensions.format,buffer=byteArray(atob(encoded))
   const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/'+mime}),{colorSpaceConversion:'none'}).catch(()=>null)
   if(!bitmap)throw new CommandError('Could not decode a garment texture.')
   const {width,height}=bitmap
   try{
-    if(options&&Math.max(width,height)>options.maxSide)throw new CommandError('Use a map up to '+options.maxSide+' px per side.')
+    if(Math.max(width,height)>maxSide)throw new CommandError('Use a map up to '+maxSide+' px per side.')
     return {width,height,mime,...(options&&{uri:encodeMapPixels(bitmap,options)})}
   }finally{bitmap.close()}
 }
-
 async function readGarment(bytes,signal){
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
   if(!Array.isArray(data?.items)||data.items.length!==1)
@@ -77,13 +84,19 @@ async function readGarment(bytes,signal){
   // Check the remaining embedded raster data before the renderer sees it.
   const {maps=[]}=packWardrobe(wardrobe)
   if(maps.length>64)throw new CommandError('Use up to 64 distinct garment maps.')
+  let declaredPixels=0
+  for(const map of maps){
+    signal.throwIfAborted()
+    const {width,height}=dataImageHeader(map,{maxEncoded:24e6,maxBytes:18e6,maxSide:4096,maxPixels:4096**2})
+    declaredPixels+=width*height
+    if(declaredPixels>32e6)throw new CommandError('Use garment maps up to 4096 px and 32 megapixels total.')
+  }
   let pixels=0
   const sanitized=new Map()
   for(const map of maps){
     signal.throwIfAborted()
-    const [header,payload]=map.split(',')
-    const raw=atob(payload)
-    const {width,height,uri}=await decodeMap(raw,header,{maxSide:4096,maxEncoded:24e6,resize:false})
+    const split=map.indexOf(','),header=map.slice(0,split),payload=map.slice(split+1)
+    const {width,height,uri}=await decodeMap(payload,header,{maxSide:4096,maxEncoded:24e6,resize:false})
     sanitized.set(map,uri)
     pixels+=width*height
     if(Math.max(width,height)>4096||pixels>32e6)

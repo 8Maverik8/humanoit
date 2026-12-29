@@ -148,7 +148,7 @@ export async function run(ctx,name,args,{guard,signal,transfer=ctx}){
     }
     const upload=collect(transfer,ctx,args,key)
     if(upload.nextOffset)return upload
-    const {uri}=await decodeMap(upload.binary,undefined,{maxSide:512,maxEncoded:1_500_000,resize:false})
+    const {uri}=await decodeMap(upload.encoded,undefined,{maxSide:512,maxEncoded:1_500_000,resize:false})
     guard()
     if(ctx.s!==s||ctx.origin!==origin)throw new CommandError('The project changed during garment map import.')
     ready(ctx,version)

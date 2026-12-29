@@ -16,7 +16,11 @@ test('pixel-only browser import strips original metadata and preserves 4K dimens
  try{
   const page=await browser.newPage()
   const script=await readFile(new URL('../../src/clothing/image-map.js',import.meta.url),'utf8')
-  await page.route('https://garment.test/**',route=>route.fulfill({contentType:route.request().url().endsWith('.js')?'text/javascript':'text/html',body:route.request().url().endsWith('.js')?script:'<html></html>'}))
+  const header=await readFile(new URL('../../src/platform/image-header.js',import.meta.url),'utf8')
+  await page.route('https://garment.test/**',route=>{
+   const path=new URL(route.request().url()).pathname
+   return route.fulfill({contentType:path.endsWith('.js')?'text/javascript':'text/html',body:path==='/platform/image-header.js'?header:path.endsWith('.js')?script:'<html></html>'})
+  })
   await page.goto('https://garment.test/')
   const payload=withMetadata(pngTexture(4096,4096,20))
   const result=await page.evaluate(async binary=>{
@@ -46,12 +50,21 @@ test('pixel-only browser import strips original metadata and preserves 4K dimens
    const originalJpeg=new Blob([source.subarray(0,2),marker,source.subarray(2)],{type:'image/jpeg'})
    const jpegSanitized=await imageMap(originalJpeg)
    const exifPresent=atob(jpegSanitized.split(',')[1]).includes('Exif\0\0')
-   return {uri,dimensions,opacity,exifPresent}
+   const oversized=Uint8Array.from(atob(binary),c=>c.charCodeAt(0))
+   const headerView=new DataView(oversized.buffer)
+   headerView.setUint32(16,100000);headerView.setUint32(20,100000)
+   const originalDecoder=window.createImageBitmap
+   let decodeCalls=0,oversizedRejected=false
+   window.createImageBitmap=(...args)=>{decodeCalls++;return originalDecoder(...args)}
+   try{await imageMap(new Blob([oversized],{type:'image/png'}))}catch{oversizedRejected=true}
+   finally{window.createImageBitmap=originalDecoder}
+   return {uri,dimensions,opacity,exifPresent,decodeCalls,oversizedRejected}
   },payload)
   assert.deepEqual(result.dimensions,[4096,4096])
   assert.ok(!Buffer.from(result.uri.split(',')[1],'base64').includes(metadata))
   assert.notEqual(result.uri.split(',')[1],payload)
   assert.equal(result.opacity,128)
   assert.equal(result.exifPresent,false)
+  assert.equal(result.oversizedRejected,true);assert.equal(result.decodeCalls,0)
  }finally{await browser.close()}
 })
