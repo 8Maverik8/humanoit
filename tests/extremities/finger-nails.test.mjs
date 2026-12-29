@@ -54,6 +54,26 @@ const color=p=>p.geometry.attributes.color.array
 const xyz=p=>p.geometry.attributes.position.array
 const differs=(a,b)=>a.some((x,i)=>x!==b[i])
 
+test('painted bed registration only moves the plate while contour fitting is on',t=>{
+  const {body,mesh,sync}=fixture(['index'])
+  t.after(()=>disposeFingerNails(mesh))
+  // Offset the painted edge on both sides while keeping the fitted pad fixed.
+  for(let i=0;i<body.nailMask.length-1;i++){
+    const x=i%13,y=Math.floor(i/13)%13
+    body.nailMask[i]=x>=4&&x<=11&&y>=2&&y<=11?.75:0
+  }
+  const maps=fingerBeds(body),before=sync(enabled).map(p=>xyz(p).slice())
+  const masks=maps.map(m=>m.maskValues)
+  for(const map of maps)map.maskValues=undefined
+  disposeFingerNails(mesh)
+  const legacy=sync(enabled)
+  legacy.forEach((p,i)=>assert.deepEqual(xyz(p),before[i]))
+  maps.forEach((m,i)=>m.maskValues=masks[i])
+  const fitted=sync({...enabled,fingerPlateContourFit:100})
+  fitted.forEach((p,i)=>assert.ok(differs(xyz(p),before[i])))
+  sync({...enabled,fingerPlateContourFit:0}).forEach((p,i)=>assert.deepEqual(xyz(p),before[i]))
+})
+
 test('the overlap check skips the supporting finger but detects other digits and the palm',t=>{
   const {mesh,sync}=fixture(['index'])
   const [plate,other]=sync(enabled)

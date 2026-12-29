@@ -87,7 +87,7 @@ export function createFingerNails({body,mesh,rest,restRotations=body.jointRotati
   for(const map of fingerBeds(body)){
     const c=bySide[map.side]
     if(!c.fingerPlates)continue
-    const bed=fingerBedSurface(map,rest,restRotations)
+    const bed=fingerBedSurface(map,rest,restRotations,c.fingerPlateContourFit>0)
     const shape=fingerPlate(map,bed,c)
     const enamel=new T.MeshPhysicalMaterial({name:'Fingernail enamel',vertexColors:true,...maps})
     const film=clay?null:nailFilm(body,map,shape.thick)
