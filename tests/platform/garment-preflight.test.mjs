@@ -2,13 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {imageMap} from '../../src/clothing/image-map.js'
 import {textureDimensions} from '../../src/clothing/texture-budget.js'
-import {registerHooks} from 'node:module'
-const hooks=registerHooks({load(url,ctx,next){
- if(url.endsWith('/epic/tables.js'))return {format:'module',shortCircuit:true,source:'export default {}'}
- return next(url,ctx)
-}})
-const {decodeMap}=await import('../../src/automation/garment-import.js')
-hooks.deregister()
+import {decodeMap} from '../../src/clothing/garment-file.js'
 import {pngTexture} from '../clothing/texture-fixture.mjs'
 
 test('garment routes reject oversized declarations before createImageBitmap',async t=>{

@@ -6,7 +6,8 @@ import {nightDesigns} from '../clothing/night.js'
 import {surfaceProfile} from '../clothing/night-surface.js'
 import {textileMaps} from '../clothing/project-textile.js'
 import {CommandError} from './errors.js'
-import {collect,discardUpload,decodeMap,ready} from './garment-import.js'
+import {collect,discardUpload,ready} from './garment-import.js'
+import {decodeMap,GarmentFileError} from '../clothing/garment-file.js'
 import {versionOf} from './outfit.js'
 
 const shaders=shaderOptions.map(([id])=>id)
@@ -157,6 +158,7 @@ export async function run(ctx,name,args,{guard,signal,transfer=ctx}){
     discardUpload(transfer)
     signal.throwIfAborted()
     if(error instanceof CommandError)throw error
+    if(error instanceof GarmentFileError)throw new CommandError(error.message)
     throw new CommandError('Could not set garment maps. Check the layer and image data and start again at offset 0.')
   }
 }

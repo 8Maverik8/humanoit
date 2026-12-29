@@ -201,9 +201,11 @@ Humanoit keeps up to 512 MiB of assembled standing previews and 160 MiB of nativ
 
 ### Garment texture limits
 
+Loading an image or importing a standalone garment re-encodes its maps from pixels so the new project does not inherit the source file’s camera or location metadata. Reopening an existing project preserves its stored images. The assistant’s single-map upload remains limited to 512 pixels per side and 1.5 million encoded characters. A standalone garment uploaded through the assistant can carry up to 64 maps and 32 megapixels in total.
+
 Imported garment maps support PNG, JPEG and WebP up to 4096 pixels on either side. Image headers are checked before decode; malformed or oversized input is rejected. Projects also retain the encoded-map limit of 24 million characters and a 512 MiB decoded RGBA texture-level budget. A complete 4K material can use five independent maps (about 427 MiB with mipmaps), so the aggregate limit allows that ordinary use without shrinking the images.
 
-The editor counts distinct texture-cache roles (color, linear data, and opaque cutout) per exact image URI, including hidden saved garment regions. Cutouts use only the full-resolution base level; other roles include their mip chain. A map used in more than one role counts for each resource, while identical URI/role pairs share one resource. This is the estimated garment texture allocation, not a GPU-memory guarantee: browser decoding, other editor resources, and in-flight replacements may add transient memory. For a constrained device, **Safe graphics** remains a way to preview without full textured rendering; it does not change the project admission limit. Save and reopen checks still enforce the aggregate cap after material role changes.
+The editor counts distinct texture-cache roles (color, linear data, and opaque cutout) per exact image URI, including hidden saved garment regions. Cutouts use only the full-resolution base level; other roles include their mip chain. A map used in more than one role counts for each resource, while identical URI/role pairs share one resource. This estimate covers garment texture levels. Browser decoding, other editor resources and in-flight replacements can increase peak memory. **Safe graphics** can reduce preview costs on a constrained device while keeping the same project limits. Changing opacity or the cutout setting can create a second texture role. The editor checks the new allocation before applying the edit and also checks it on save and reopen.
 
 ### Sew sleeves around posed arms
 

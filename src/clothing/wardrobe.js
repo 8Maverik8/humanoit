@@ -5,7 +5,7 @@ import {checkRigidObject,meshRegions,readProjectGeometry} from './project-geomet
 import {normalizeDrape} from './drape.js'
 import {createPattern,normalizePattern,validateGathers} from './pattern.js'
 import {isTextile,materialFields,normalizeMaterial,shaderDefaults} from './shader-settings.js'
-import {decodedTextureBudget} from './texture-budget.js'
+import {decodedTextureBudget,garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 import {normalizeZfab} from './wardrobe-zfab.js'
 import {fingers,toes} from '../extremities/controls.js'
 import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
@@ -447,6 +447,26 @@ export function editRegion(item,key,group,property,value){
     }else settings[property]=numeric(group,property,value,settings[property],item.type,key,item.digit)
   }
   return item.regions[key]
+}
+
+// Opacity, cutout and finish changes can allocate an extra copy of the
+// same image. Probe only those fields on detached regions before a live
+// edit. A slider tick within the same role need not repack the wardrobe.
+export function checkTextureRoleEdit(wardrobe,item,change){
+  if(!Object.values(item.regions).some(r=>r.material.opacityMap))return
+  const regions={}
+  for(const [key,r] of Object.entries(item.regions))regions[key]={...r,material:{...r.material}}
+  const staged={...item,regions}
+  change(staged)
+  for(const [key,{material}] of Object.entries(regions)){
+    if(!material.opacityMap)continue
+    const shoe=rigidShoeMaterial(item.type,key)
+    const role=m=>garmentTextureRole('opacityMap',m,shoe)
+    if(role(material)!==role(item.regions[key].material)){
+      packWardrobe({...wardrobe,items:wardrobe.items.map(i=>i===item?staged:i)})
+      return
+    }
+  }
 }
 
 // In the archive, store each image once even if panels share a print.

@@ -1,3 +1,4 @@
+import {readGarmentFile} from '../../src/clothing/garment-file.js'
 import {pngTexture} from './texture-fixture.mjs'
 import test from 'node:test'
 import {templateOptions} from './project-geometry-fixture.mjs'
@@ -285,4 +286,37 @@ test('texture estimator matches color/data/cutout cache roles and counts shared 
  const cutoutOnly=decodedTextureBudget()
  cutoutOnly.material({opacityMap:uri,opacity:1,opacityCutout:true})
  assert.equal(cutoutOnly.bytes,4*32*32)
+})
+
+test('standalone garment imports re-encode each distinct map once while saved project images remain intact',async t=>{
+  const original={document:globalThis.document,createImageBitmap:globalThis.createImageBitmap}
+  t.after(()=>Object.assign(globalThis,original))
+  const w=createWardrobe(),item=addGarment(w,'stocking')
+  const a=pngTexture(4096,4096,1),b=pngTexture(4096,4096,2)
+  Object.assign(item.regions.leg.material,{colorMap:a,normalMap:b})
+  item.regions.band.material.colorMap=a
+  const data=packWardrobe(w)
+  let opened=0,closed=0,canvas
+  globalThis.createImageBitmap=async()=>{
+    assert.equal(opened,closed)
+    opened++
+    return {width:4096,height:4096,close(){closed++}}
+  }
+  globalThis.document={createElement:()=>canvas={
+    getContext:()=>({drawImage(){}}),toDataURL:()=>opened===1?b:a
+  }}
+  await assert.rejects(readGarmentFile(data,{maxPixels:32e6}),/32 megapixels/)
+  assert.equal(opened,0)
+  const imported=await readGarmentFile(data)
+  assert.equal(opened,2)
+  assert.equal(closed,2)
+  assert.equal(canvas.width+canvas.height,0)
+  assert.equal(imported.regions.leg.material.colorMap,b)
+  assert.equal(imported.regions.band.material.colorMap,b)
+  assert.equal(imported.regions.leg.material.normalMap,a)
+  assert.deepEqual(normalizeWardrobe(data),w)
+  assert.equal(opened,2)
+  globalThis.createImageBitmap=async()=>{throw Error('private file')}
+  await assert.rejects(readGarmentFile(data),/Could not decode/)
+  assert.deepEqual(normalizeWardrobe(data),w)
 })
