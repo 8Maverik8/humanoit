@@ -314,6 +314,7 @@ export async function loadHead(data,options={}){
     if(db.jointNames?.length!==JOINTS)throw Error('The face binding tables need to be refreshed.')
     const fit=neutral(settings),base=delta
     return {...fit,jointNames:db.jointNames.slice(),mask:db.mask.slice(),transform:db.fit.slice(),
+      jawPins:layout.jaws.flatMap(frame=>frame.ids),
       ...(db.fieldOffsets&&{fieldOffsets:db.fieldOffsets.slice(),fieldIds:db.fieldIds.slice(),fieldGains:db.fieldGains.slice()}),
       channels:(raw,output)=>rig.channels(base,styleSmile(db,raw,settings.smileStyle),output,settings.anatomy),raw:pose=>express(settings.faceFidelity===true?{...pose,faceFidelity:true}:pose,fit.head,base)}
   }
