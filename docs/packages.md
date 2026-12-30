@@ -125,6 +125,10 @@ Use `npm run packages:import -- "/path/to/pack"` for a complete source pack or `
 
 Companion installs to `~/Humanoit/PrivateAssets/Companion/Imported` and `~/Humanoit/PrivateAssets/Companion/Packages`. `HUMANOIT_HOME` moves both, along with everything else Companion installs. See [where Companion keeps files](companion.md#where-companion-keeps-files). The latter can be overridden with `HUMANOIT_PACKAGES_ROOT`. The verified input cache is `character-5.9/sources`. Each converter writes to private staging and verifies its results before replacing a group. Close the editor and Companion before moving installed data. The separate portrait hair folder is described in the [Companion guide](companion.md#optional-models-and-solvers).
 
+## Editable MetaHuman files
+
+Use **Import file** with an authorized, uncompressed [MetaHuman character package](metahuman-import.md) up to 256 MB. The editor reads your file locally. It does not install a package or a decoder. Keep the original and converted project outside the checkout.
+
 ## File inventory
 
 Bob Straight and Short Casual are retired. Older projects open without those styles and keep their saved settings. Choose another style in **Hair → Hairstyle**. Cached files can stay in place.

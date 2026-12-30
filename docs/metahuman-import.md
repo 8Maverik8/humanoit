@@ -1,0 +1,27 @@
+# Import a MetaHuman character
+
+Humanoit opens the body and face of an editable MetaHuman Character package (`.mhpkg`) as a new project. If you cancel the import, your current project stays open. Humanoit does not bundle MetaHuman packages.
+
+## What you need
+
+- Your own `.mhpkg` file of one editable character, up to 256 MB. Assembled characters, clothing packages and packages with several characters are refused.
+- Body, face and map data must be uncompressed. The editor cannot decode Oodle blocks. If it encounters compressed data while importing, it stops before opening a project.
+- Use a file you have permission to import. Review the [asset notices](../LICENSES.md#local-inputs) before sharing the result.
+
+## Import
+
+1. Choose **Import file** in the menu and pick the `.mhpkg` file.
+2. For a package with maps, Companion may ask for the map layout in a window titled **Open older project**. If you decline, or the maps cannot be converted, the character opens without them.
+3. The character opens as a new project, and a short summary says what was carried over and what was not. **Cancel** works until the character starts to open.
+
+## What is carried over
+
+| Part | How |
+| --- | --- |
+| Body | From the body state of the file. The surface and joints are kept. For a character with its own body controls, new controls are estimated from the surface. |
+| Face | From the face state of the file, with its detail strength, head scale and surface relief. The head can differ from Creator by a few millimetres. Humanoit calculates the neck transition. |
+| Maps | The color and normal maps of the face and body which the file holds. On Humanoit's own body they are converted to its layout at 4096 pixels, which makes the project file larger. |
+
+The importer skips hair, brows, lashes, beard, clothing, makeup, and the eye, mouth and skin materials. A body without a finished color map keeps Humanoit's own body skin, whose tone can differ from the face.
+
+The project keeps the converted body, face and maps. Each of these attachments retains its package origin for export notices, even if the editor converted the map layout. It does not keep the `.mhpkg` file or the summary. Keep your original file if you want to import it again.
