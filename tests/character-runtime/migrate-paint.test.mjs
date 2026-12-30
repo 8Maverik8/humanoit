@@ -160,3 +160,29 @@ test('only the skin colour maps are filled, and only when asked',async t=>{
     assert.equal(painted,0,slot+' repainted texels')
   }
 })
+
+test('a face chroma map and an imported skin map move in one call',async t=>{
+  const body=hexagons(),template=surfaceTemplate(body,'combined')
+  globalThis.gutterTemplate=template
+  t.after(()=>delete globalThis.gutterTemplate)
+  // Chroma must be opaque.
+  const pixels=Uint8Array.from({length:32*32*4},(_,i)=>i%4===3?255:(i*7+Math.floor(i/31))%256)
+  browser(t,pixels)
+  // The start of an 8-bit RGBA PNG of 32 by 32, which the chroma check reads.
+  const png=Uint8Array.of(137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,32,0,0,0,32,8,6)
+  const file=id=>({id,name:id+'.png',width:32,height:32})
+  const state={attachments:{mapFaceBaseColor:file('color'),mapFaceChroma:file('chroma')},look:{textureDirectX:true}}
+  await migrateTextureMaps(body,state,async()=>png,async(bytes,name,meta)=>({bytes,...meta}),{fill:true})
+  const {mapFaceBaseColor:color,mapFaceChroma:chroma}=state.attachments
+  for(const moved of [color,chroma])assert.deepEqual([moved.width,moved.height,moved.chart],[512,512,'petite-v1'])
+  const plan=paintTransferPlan(body,template,0,512),source={data:pixels,size:32,height:32,channels:4}
+  const painted=plan(source).data
+  assert.ok(Buffer.from(chroma.bytes).equals(plan({...source,chroma:true}).data))
+  let gutters=0
+  for(let p=0;p<painted.length;p+=4)if(!painted[p+3]){
+    gutters++
+    assert.equal(color.bytes[p+3],255)
+    assert.deepEqual([...chroma.bytes.subarray(p,p+4)],[128,128,0,255])
+  }
+  assert.ok(gutters>0)
+})
