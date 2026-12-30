@@ -50,7 +50,9 @@ The local browser preview opens Petite in desktop Chrome or Edge without Compani
 
 ## Run locally
 
-Use **Node.js 22.12 or newer**. This preview needs a private asset directory. From the repository root, run
+Use **Node.js 22.12 or newer** with npm. On Windows, extract the repository and double-click **Humanoit.cmd**. On Linux, choose **Run in Terminal** for **Humanoit.sh**. Follow the [first-run prompts](docs/local-setup.md#desktop-launchers) while online. After setup, use the same launcher offline.
+
+For manual setup, run these commands from the repository root
 
 ```sh
 npm ci
