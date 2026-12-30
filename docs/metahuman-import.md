@@ -20,8 +20,9 @@ Humanoit opens the body and face of an editable MetaHuman Character package (`.m
 | --- | --- |
 | Body | From the body state of the file. The surface and joints are kept. For a character with its own body controls, new controls are estimated from the surface. |
 | Face | From the face state of the file, with its detail strength, head scale and surface relief. The head can differ from Creator by a few millimetres. Humanoit calculates the neck transition. |
+| Eyes | Each eye keeps its own settings, drawn with Humanoit's iris and sclera maps. Turning off **Custom sclera tint** lets the tint follow the skin. If the file supplies a tint without a switch, Humanoit uses that tint. |
 | Maps | The color and normal maps of the face and body which the file holds. On Humanoit's own body they are converted to its layout at 4096 pixels, which makes the project file larger. |
 
-The importer skips hair, brows, lashes, beard, clothing, makeup, and the eye, mouth and skin materials. A body without a finished color map keeps Humanoit's own body skin, whose tone can differ from the face.
+The importer skips hair, brows, lashes, beard, clothing, makeup, and the mouth and skin materials. A body without a finished color map keeps Humanoit's own body skin, whose tone can differ from the face.
 
 The project keeps the converted body, face and maps. Each of these attachments retains its package origin for export notices, even if the editor converted the map layout. It does not keep the `.mhpkg` file or the summary. Keep your original file if you want to import it again.

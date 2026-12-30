@@ -10,7 +10,8 @@ import {unzipSync,zipSync} from 'fflate'
 import {readMetaHumanProject,buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {readBodyState,readFaceState,vertices,bones} from '../../src/state/binary.js'
 import {characterNotice,usesCharacterPackage} from '../../src/character/export-source.js'
-import {character,body5,body15,face,png} from './fixture.mjs'
+import {scleraTint} from '../../src/portrait/sclera.js'
+import {struct,float,bool,character,body5,body15,face,png} from './fixture.mjs'
 
 const tables={'posing/solver-data.js':{drivers:[],twists:[],count:0,packed:gzipSync(Buffer.alloc(0)).toString('base64')}}
 registerHooks({load(url,ctx,next){
@@ -52,7 +53,13 @@ const solved={
 
 async function imported(given){
   assets.clear()
-  const bytes=character({records:records=>records.forEach(r=>{if(r)r.method=0}),states:{body:given,face:face(1)},synthesized:{Basecolor:png(32,32),Normal:png(64,64)}})
+  const eye=custom=>struct('Group',{
+    Pupil:struct('Group',{Dilation:float(1.125)}),
+    Sclera:struct('Group',{bUseCustomTint:bool(custom),
+      Tint:[['StructProperty',['LinearColor']],8,w=>[.75,.5,.25,1].forEach(x=>w.f32(x))]})
+  })
+  const bytes=character({props:{EyesSettings:struct('Group',{EyeLeft:eye(false),EyeRight:eye(true)})},
+    records:records=>records.forEach(r=>{if(r)r.method=0}),states:{body:given,face:face(1)},synthesized:{Basecolor:png(32,32),Normal:png(64,64)}})
   const read=await readMetaHumanProject(bytes)
   // A version 15 body passes through the runtime functions of the builder itself.
   const tools=read.result.states.body.version===5?solved:undefined
@@ -65,7 +72,7 @@ async function decoded(state){
   return [readBodyState(await getAsset(state.attachments.body.id)),readFaceState(await getAsset(state.attachments.face.id))]
 }
 const kept=state=>({name:state.name,attachments:state.attachments,head:state.head,prior:state.prior,
-  sourceRaw:state.sourceRaw,maps:[state.look.textureOverrides,state.look.textureDirectX,state.look.mapFaceDetail]})
+  sourceRaw:state.sourceRaw,eyes:state.look.creatorEyes,eyeSource:state.look.eyeSource,maps:[state.look.textureOverrides,state.look.textureDirectX,state.look.mapFaceDetail]})
 
 for(const [version,given] of [[5,body5()],[15,body15()]])test('a version '+version+' body survives save and reopen',async()=>{
   const state=await imported(given)
@@ -81,6 +88,15 @@ for(const [version,given] of [[5,body5()],[15,body15()]])test('a version '+versi
   const saved=await bundle(state)
   assets.clear()
   const opened=await readProject(saved)
+  assert.deepEqual([opened.look.eyeSource,opened.look.creatorEyes.EyeRight.Pupil.Dilation],['creator',1.125])
+  const {EyeLeft,EyeRight}=opened.look.creatorEyes
+  const tints=eye=>['#523323','#f4c8ac'].map(skin=>scleraTint(eye.Sclera,{skin,faceFidelity:true}))
+  assert.equal(EyeLeft.Sclera.bUseCustomTint,false)
+  assert.deepEqual(EyeLeft.Sclera.Tint,[.75,.5,.25,1])
+  const [dark,light]=tints(EyeLeft)
+  assert.notDeepEqual(dark,light)
+  assert.equal(EyeRight.Sclera.bUseCustomTint,true)
+  assert.deepEqual(tints(EyeRight),[[.75,.5,.25],[.75,.5,.25]])
   assert.deepEqual(kept(opened),kept(state))
   assert.deepEqual(assets,before)
   assert.deepEqual(await decoded(opened),states)

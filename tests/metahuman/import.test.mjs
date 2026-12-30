@@ -247,7 +247,7 @@ test('the import opens a new project and says what was not carried over',async()
   assert.ok(dialogs[0].x.disabled)
   assert.equal(ctx.importingMetaHuman,false)
   const text=dialogs[1].main.textContent
-  assert.match(text,/Eyes, mouth and skin materials, hair, brows, lashes and clothing are not part of this import/)
+  assert.match(text,/Mouth and skin materials, hair, brows, lashes and clothing are not part of this import/)
   assert.match(text,/Carried over.*Face color map/)
   assert.match(text,/Not carried over/)
   assert.ok(text.includes(noBodyColour))
