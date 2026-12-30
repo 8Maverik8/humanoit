@@ -372,8 +372,8 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
       ...vrm,name:state.name?.trim()||title,scale:globalScale(state)
     })
     if(visibleAccessories(state)){
-      const items=await resolvedAccessories(state,b.jointNames)
-      restoreImages=preserveAccessoryImages(items)
+      const items=await resolvedAccessories(state,b.jointNames,{textures})
+      if(textures)restoreImages=preserveAccessoryImages(items)
       disposeAccessories=await addAccessories(T,out,items,animations,accessoryFrame(b,m))
       if(out.userData.faceFidelity)out.userData.faceFidelity.clips=animations.length
     }

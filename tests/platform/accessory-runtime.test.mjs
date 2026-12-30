@@ -375,3 +375,33 @@ test('compact GLB keeps a full-size synthetic skin and sparse facial targets dur
   }
   near(world(chain, 12), start)
 })
+
+test('geometry-only posed and animation GLBs keep imported accessory weights but no image payload',async t=>{
+  const {resolvedAccessories}=await import('../../src/accessories/assets.js')
+  const sample=frame()
+  const [horn,chain]=fixtures()
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX4sAAAAASUVORK5CYII='
+  horn.parts[0].material.map=png
+  chain.source={name:'embedded',slot:'head',sha256:'a'.repeat(64)}
+  chain.parts[0].material.mapImage=0
+  chain.parts[0].material.normalImage=1
+  const state={accessories:[horn,chain],attachments:{head:{id:'a'.repeat(64)}}}
+  const original=structuredClone(state)
+  const items=await resolvedAccessories(state,sample.names,{textures:false})
+  for(const mode of ['posed','animation']){
+    const out=character(sample), clips=[]
+    const dispose=await addAccessories(T,out,items,clips,sample)
+    try{
+      const {json,scene}=await roundtrip(t,out,mode==='posed'?[]:clips,true)
+      assert.equal(json.images?.length??0,0)
+      assert.equal(json.textures?.length??0,0)
+      for(const item of items){
+        const mesh=scene.getObjectByName(item.parts[0].name)
+        assert.deepEqual(mesh.geometry.attributes.skinWeight.array,Float32Array.from(item.parts[0].weights))
+        const prefix=json.nodes.find(n=>n.name===mesh.name).extras.accessory.paletteOffset
+        assert.deepEqual([...mesh.geometry.attributes.skinIndex.array],item.parts[0].joints.map((v,i)=>item.parts[0].weights[i]?v+prefix:0))
+      }
+    }finally{dispose()}
+  }
+  assert.deepEqual(state,original)
+})

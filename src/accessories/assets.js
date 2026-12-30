@@ -1,4 +1,3 @@
-import {getAsset} from '../app/storage.js'
 import {chunks} from '../rig/sparse.js'
 import {validateSet} from './contract.mjs'
 
@@ -21,10 +20,21 @@ function image({json,bin},index){
   })
 }
 const cache=new WeakMap()
-export async function resolvedAccessories(state,names){
+export async function resolvedAccessories(state,names,{textures=true}={}){
   const items=validateSet(state.accessories??[],state.attachments,names)
   const sources=new Map()
   return Promise.all(items.filter(item=>item.visible).map(async item=>{
+    if(!textures)return {...item,parts:item.parts.map(part=>{
+      const {map,normalMap,mapImage,normalImage,...material}=part.material
+      const {colors,...geometry}=part
+      // Match the ordinary geometry-only export: retain material tint and
+      // intrinsic translucency, not image coverage or vertex colour.
+      if(map||mapImage!=null||colors){
+        material.opacity=1
+        material.alphaTest=0
+      }
+      return {...geometry,material}
+    })}
     const {slot,sha256}=item.source
     if(!slot)return item
     const file=state.attachments[slot]
@@ -32,7 +42,7 @@ export async function resolvedAccessories(state,names){
     const maps=cache.get(file)
     async function read(index){
       if(!maps.has(index)){
-        if(!sources.has(sha256))sources.set(sha256,getAsset(sha256).then(bytes=>chunks(new Uint8Array(bytes))))
+        if(!sources.has(sha256))sources.set(sha256,import('../app/storage.js').then(({getAsset})=>getAsset(sha256)).then(bytes=>chunks(new Uint8Array(bytes))))
         maps.set(index,sources.get(sha256).then(model=>image(model,index)).catch(err=>{maps.delete(index);throw err}))
       }
       return maps.get(index)
