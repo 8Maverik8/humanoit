@@ -155,7 +155,7 @@ function valid(field,value){
     case 'color':return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)
     case 'number':return Number.isFinite(value)
     case 'boolean':return typeof value==='boolean'
-    case 'texture':return typeof value==='string'&&(value===''||(value.length<=1500000&&/^data:image\/(?:png|webp|jpeg);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)))
+    case 'texture':return typeof value==='string'&&(value===''||(value.length<=24e6&&/^data:image\/(?:png|webp|jpeg);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)))
   }
 }
 export function normalizeMaterial(input,fallback='woven'){

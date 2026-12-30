@@ -171,9 +171,11 @@ test('a face chroma map and an imported skin map move in one call',async t=>{
   // The start of an 8-bit RGBA PNG of 32 by 32, which the chroma check reads.
   const png=Uint8Array.of(137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,32,0,0,0,32,8,6)
   const file=id=>({id,name:id+'.png',width:32,height:32})
-  const state={attachments:{mapFaceBaseColor:file('color'),mapFaceChroma:file('chroma')},look:{textureDirectX:true}}
+  const state={attachments:{mapFaceBaseColor:{...file('color'),origin:'mhpkg'},mapFaceChroma:file('chroma')},look:{textureDirectX:true}}
   await migrateTextureMaps(body,state,async()=>png,async(bytes,name,meta)=>({bytes,...meta}),{fill:true})
   const {mapFaceBaseColor:color,mapFaceChroma:chroma}=state.attachments
+  assert.equal(color.origin,'mhpkg')
+  assert.equal(chroma.origin,undefined)
   for(const moved of [color,chroma])assert.deepEqual([moved.width,moved.height,moved.chart],[512,512,'petite-v1'])
   const plan=paintTransferPlan(body,template,0,512),source={data:pixels,size:32,height:32,channels:4}
   const painted=plan(source).data

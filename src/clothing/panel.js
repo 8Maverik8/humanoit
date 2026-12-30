@@ -1,3 +1,4 @@
+import {rigidClearanceMessage} from './project-geometry.js'
 import {digitNames,digitLabel} from '../extremities/measure.js'
 import {garmentSupport} from './support.js'
 import {hasClothing} from './visibility.js'
@@ -8,7 +9,7 @@ import {browserAccessories,installedAccessories} from '../content/accessory-libr
 import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
 import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,tool} from '../app/ui.js'
-import {addGarment,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
+import {addGarment,checkTextureRoleEdit,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
   resetRegion,selectedGarment,setBandDigit,setFabric,templates} from './wardrobe.js'
 import {applyZfab} from './wardrobe-zfab.js'
 import {draftTrousers} from './trousers.js'
@@ -250,7 +251,11 @@ function garmentHeader(ctx,item,key){
     choose('Garment region',list,key,pick,'garment-regions')
   const presets=region.zfab?{imported:region.zfab.name,...fabrics}:fabrics
   const preset=select('Fabric preset',presets,region.zfab?'imported':region.fabric,id=>{
-    if(id!=='imported')edit(wardrobe=>setFabric(selectedGarment(wardrobe),key,id))
+    if(id!=='imported')edit(wardrobe=>{
+      const target=selectedGarment(wardrobe),change=i=>setFabric(i,key,id)
+      checkTextureRoleEdit(wardrobe,target,change)
+      change(target)
+    })
   })
   preset.title='Replace fabric and shader settings, keeping the dye'
   const load=item.pattern?tool('Upload','Import fabric (.zfab)',async()=>{
@@ -375,6 +380,8 @@ function inspection(ctx,item,key,test){
   })
   for(const button of map.children)button.setAttribute('aria-label',button.textContent+' overlay')
   const stretch=span(''),damage=span('')
+  const warning=info('')
+  warning.hidden=true
   const stats=div('split garment-stats',stretch,damage)
   const refresh=()=>{
     if(!stats.isConnected)return
@@ -382,6 +389,9 @@ function inspection(ctx,item,key,test){
     const display=v=>Number.isFinite(v)?Math.round(v*100)+'%':'—'
     stretch.textContent='Peak stretch　'+display(value?.strain)
     damage.textContent=test?'Damage　'+display(value?.damage):'Contact　'+display(value?.contact)
+    const issues=value?.rigidClearance??[]
+    warning.hidden=!issues.length
+    warning.textContent=rigidClearanceMessage(item.name,issues)
     test?.refresh()
     setTimeout(refresh,220)
   }
@@ -389,7 +399,7 @@ function inspection(ctx,item,key,test){
   const reset=button('Reset '+(key==='whole'?'garment':item.regions[key].name.toLowerCase()),()=>replaceSettings(ctx,item,wardrobe=>{
     resetRegion(selectedGarment(wardrobe),key,presetRegions(item))
   }),'RotateCcw','link','Restore original settings for this region')
-  return div('stack garment-inspection',div('split',h('h3','','Inspect'),reset),map,legend,stats)
+  return div('stack garment-inspection',div('split',h('h3','','Inspect'),reset),map,legend,stats,warning)
 }
 
 export function clothingPanel(ctx,legacyPanel){

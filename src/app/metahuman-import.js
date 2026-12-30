@@ -1,8 +1,6 @@
 // Imports a .mhpkg file as a new project and says what was not carried over.
 // The package is read in a Worker, the project is put together on the page.
 import {attr,div,h,info,note,button} from './ui.js'
-import {companionDecompressor} from '../platform/metahuman-decoder.js'
-import {currentCompanion} from '../platform/companion.js'
 import {mapSlots} from '../metahuman/read.js'
 
 const unreadable='Could not read this package. Close other projects and try again.'
@@ -10,7 +8,6 @@ const changed='The open project changed. Import the file again.'
 
 const runtime={
   createWorker:()=>new Worker(new URL('../metahuman/worker.js',import.meta.url),{type:'module',name:'MetaHuman import'}),
-  decompressor:companionDecompressor,
   body:async()=>(await (await import('./runtime.js')).engineFor('epic')).root,
   build:async(...args)=>(await import('../metahuman/project.js')).buildMetaHumanProject(...args),
   save:async(...args)=>(await import('./storage.js')).saveAsset(...args),
@@ -18,9 +15,7 @@ const runtime={
   migrate:async(...args)=>(await import('../character/migrate-paint.js')).migrateTextureMaps(...args)
 }
 
-// Runs the Worker and answers its requests to decompress. Resolves with its
-// answer.
-function readInWorker(file,{decompress,signal,onProgress,createWorker}){
+function readInWorker(file,{signal,onProgress,createWorker}){
   signal.throwIfAborted()
   return new Promise((resolve,reject)=>{
     const worker=createWorker()
@@ -30,30 +25,9 @@ function readInWorker(file,{decompress,signal,onProgress,createWorker}){
       settle(value)
     }
     const abort=()=>end(reject,signal.reason)
-    const answer=async({id,method,compressor,rawSize,rawHash,data,sizes})=>{
-      let reply,sent=[]
-      try{
-        let p=0
-        const blocks=sizes.map(([length,size])=>({data:data.subarray(p,p+=length),rawSize:size}))
-        const out=await decompress({method,compressor,blocks,rawSize,rawHash})
-        let bytes=out?.data??out
-        if(!(bytes instanceof Uint8Array))throw Error('The decompressor returned no data.')
-        // A view is copied, so that only its own bytes are transferred.
-        if(bytes.byteOffset||bytes.buffer.byteLength!==bytes.length)bytes=new Uint8Array(bytes)
-        reply={id,data:bytes,hashChecked:out?.hashChecked===true}
-        sent=[bytes.buffer]
-      }catch(e){
-        // With this code no other buffer can be unpacked either. The error
-        // itself is passed on, with its help page and permission.
-        if(e?.code==='decompressor')return end(reject,e)
-        reply={id,error:String(e?.message??e).slice(0,300),code:e?.code}
-      }
-      if(!signal.aborted)worker.postMessage(reply,sent)
-    }
     signal.addEventListener('abort',abort)
     worker.onmessage=({data})=>{
       if(data.progress!==undefined)onProgress?.(data.progress)
-      else if(data.id!==undefined)answer(data).catch(e=>end(reject,e))
       else if(data.error!==undefined)end(reject,Object.assign(Error(data.error),{code:data.code}))
       else end(resolve,data)
     }
@@ -61,7 +35,7 @@ function readInWorker(file,{decompress,signal,onProgress,createWorker}){
       event?.preventDefault?.()
       end(reject,Error(unreadable))
     }
-    worker.postMessage({file,decompress:true})
+    worker.postMessage({file})
   })
 }
 
@@ -80,13 +54,9 @@ function dropMaps({state,report},reason){
 }
 
 // Returns {state, report} of a new project and leaves the open one alone.
-// decompress: see metahuman/compressed.js. onLayout is called before the layout
-// of the maps is asked for.
-export async function prepareMetaHumanProject(file,{signal=new AbortController().signal,onProgress,onLayout,decompress,deps}={}){
+export async function prepareMetaHumanProject(file,{signal=new AbortController().signal,onProgress,onLayout,deps}={}){
   const tools={...runtime,...deps}
-  // The user's own Oodle library through Companion, asked only when needed.
-  decompress??=tools.decompressor({signal})
-  const read=await readInWorker(file,{decompress,signal,onProgress,createWorker:tools.createWorker})
+  const read=await readInWorker(file,{signal,onProgress,createWorker:tools.createWorker})
   signal.throwIfAborted()
   // A package which cannot be assembled stops before the character is needed.
   const body=read.result.cannotAssemble?undefined:await tools.body()
@@ -158,41 +128,10 @@ function showSummary(modal,report){
   main.append(div('modal-bottom',button('Close',close,'','secondary')))
 }
 
-// error.help is a page which tells what to do, error.permission what Companion
-// has to allow first.
-function showFailure(ctx,modal,file,error,options){
-  const {main,dialog,close}=modal('Import failed')
-  // Asset paths have no spaces and would widen the window.
+function showFailure(modal,error){
+  const {main,close}=modal('Import failed')
   main.style.overflowWrap='anywhere'
-  main.append(note(error.message))
-  if(error.help){
-    const link=attr(h('a','','Setup instructions'),{href:error.help,target:'_blank',rel:'noreferrer'})
-    link.style.color='inherit'
-    main.append(info(link))
-  }
-  const actions=[button('Close',close,'','secondary')]
-  if(error.permission==='decoder'){
-    const status=attr(info(''),{role:'status','aria-live':'polite'})
-    const allow=button('Allow unpacking',async()=>{
-      // Companion opens its window from this click, before anything else.
-      const asked=currentCompanion().allow('decoder')
-      allow.disabled=true
-      status.textContent=''
-      let problem='Unpacking was not allowed.'
-      try{
-        if(await asked){
-          if(!dialog.open)return
-          close()
-          return importMetaHuman(ctx,modal,file,options)
-        }
-      }catch(e){problem=e.message}
-      allow.disabled=false
-      status.textContent=problem
-    },'','primary')
-    main.append(status)
-    actions.push(allow)
-  }
-  main.append(div('modal-bottom',...actions))
+  main.append(note(error.message),div('modal-bottom',button('Close',close,'','secondary')))
 }
 
 // Returns true when the character is open as a new project. options are those
@@ -257,7 +196,7 @@ export async function importMetaHuman(ctx,modal,file,options={}){
     if(control.signal.aborted)return false
     opening=true
     close()
-    showFailure(ctx,modal,file,e,options)
+    showFailure(modal,e)
     return false
   }finally{ctx.importingMetaHuman=false}
 }

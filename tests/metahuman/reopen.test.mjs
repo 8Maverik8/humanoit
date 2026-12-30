@@ -9,7 +9,8 @@ import {gzipSync} from 'node:zlib'
 import {unzipSync,zipSync} from 'fflate'
 import {readMetaHumanProject,buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {readBodyState,readFaceState,vertices,bones} from '../../src/state/binary.js'
-import {character,body5,body15,face,png,decompress} from './fixture.mjs'
+import {characterNotice,usesCharacterPackage} from '../../src/character/export-source.js'
+import {character,body5,body15,face,png} from './fixture.mjs'
 
 const tables={'posing/solver-data.js':{drivers:[],twists:[],count:0,packed:gzipSync(Buffer.alloc(0)).toString('base64')}}
 registerHooks({load(url,ctx,next){
@@ -17,7 +18,7 @@ registerHooks({load(url,ctx,next){
   return next(url,ctx)
 }})
 const {project}=await import('../../src/app/models.js')
-const {saveAsset,getAsset,bundle,readProject,normalizeProject}=await import('../../src/app/storage.js')
+const {saveAsset,getAsset,bundle,readProject,normalizeProject,assemblyProjectFiles}=await import('../../src/app/storage.js')
 const {schemasFor,prepareMigration}=await import('../../src/character/project-migration.js')
 
 // The asset store of the browser.
@@ -51,8 +52,8 @@ const solved={
 
 async function imported(given){
   assets.clear()
-  const bytes=character({states:{body:given,face:face(1)},synthesized:{Basecolor:png(32,32),Normal:png(64,64)}})
-  const read=await readMetaHumanProject(bytes,{decompress})
+  const bytes=character({records:records=>records.forEach(r=>{if(r)r.method=0}),states:{body:given,face:face(1)},synthesized:{Basecolor:png(32,32),Normal:png(64,64)}})
+  const read=await readMetaHumanProject(bytes)
   // A version 15 body passes through the runtime functions of the builder itself.
   const tools=read.result.states.body.version===5?solved:undefined
   const {state}=await buildMetaHumanProject(read,{body,save:saveAsset,tools})
@@ -84,7 +85,30 @@ for(const [version,given] of [[5,body5()],[15,body15()]])test('a version '+versi
   assert.deepEqual(assets,before)
   assert.deepEqual(await decoded(opened),states)
 
+  // A reconstructed runtime normally skips the publisher prompt for
+  // native edits. A package keeps its provenance across both archive paths.
+  const rebuilt={fittedControls:true}
+  const assembly=await readProject(zipSync(await assemblyProjectFiles(opened)))
+  for(const project of [state,opened,assembly]){
+    for(const kind of ['project','assembly','glb','game','vrm','maps','faceMaps','faceState','bodyState']){
+      assert.equal(characterNotice(rebuilt,project,kind),'metaHumanPackage',kind)
+    }
+    assert.equal(usesCharacterPackage(rebuilt,project,'csv'),false)
+    for(const [slot,file] of Object.entries(project.attachments)){
+      assert.equal(file.origin,'mhpkg',slot)
+      assert.ok(usesCharacterPackage(rebuilt,{...project,attachments:{[slot]:file}},'glb'),slot)
+    }
+  }
+
   const files=unzipSync(saved)
   delete files['assets/'+state.attachments.face.id]
   await assert.rejects(readProject(zipSync(files)),/attachment is incomplete/)
+})
+
+test('local Creator records without package origin keep their original export behavior',async()=>{
+  const state=await imported(body15())
+  for(const file of Object.values(state.attachments))delete file.origin
+  const reopened=await readProject(await bundle(state))
+  for(const kind of ['glb','assembly','project','maps','faceState'])
+    assert.equal(characterNotice({fittedControls:true},reopened,kind),null,kind)
 })
