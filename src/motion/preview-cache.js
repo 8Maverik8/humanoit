@@ -7,6 +7,7 @@ import {nightDesigns} from '../clothing/night.js'
 import {bindTears} from '../clothing/tear-render.js'
 import {damageRun} from '../clothing/knit-damage.js'
 import {createPatch} from '../dynamics/refine.js'
+import {seamNormals} from '../clothing/own-skin.js'
 
 const byteChannels=['contact','supportA','supportB','fan','layerShadow']
 
@@ -187,6 +188,8 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
         Object.defineProperty(a.normal,'array',{configurable:true,enumerable:true,
           get(){
             normals(a.position.array,g.index.array,data)
+            const skin=items.find(i=>i.id===mesh.userData.previewGarmentId)?.geometry?.skin
+            if(skin)seamNormals(skin,data)
             this.array=data
             return data
           },

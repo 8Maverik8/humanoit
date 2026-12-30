@@ -20,6 +20,7 @@ import {createLayer,underLayer} from './layers.js'
 import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
+import {checkPortable} from './garment-wearer.js'
 import {addGarment,createWardrobe,editRegion,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
 import {readGarmentFile} from './garment-file.js'
 import {checkWardrobeSize} from './wardrobe-size.js'
@@ -356,7 +357,7 @@ export function clothingWorkspace(ctx){
           }
           stage.render()
         }
-        const instance=createLayer(body,item,frame,layers.length,()=>ctx.model,refresh,library.read)
+        const instance=createLayer(body,item,frame,layers.length,()=>ctx.model,refresh,library.read,!publication)
         const cached=ctx.saved.find(row=>row.id===ctx.saveId)?.cloth?.find(entry=>entry.id===item.id)
         const previous=publication?.get(item.id)?.instance.rest?.snapshot().preview
         if(previous||cached?.preview)instance.rest?.apply(previous??cached.preview)
@@ -487,7 +488,7 @@ export function clothingWorkspace(ctx){
   // the test, solver buffers, pins and draft contact on both success and failure.
   function committed(fn,forceStill=false){
     if(publication)return fn()
-    const testing=tests.hasDraft()||instances().some(({instance:g})=>g.pinCount||g.pulling||g.active||g.pinIndices?.().length)
+    const testing=tests.hasDraft()||instances().some(({instance:g})=>g.pinCount||g.pulling||g.active||g.refitting||g.pinIndices?.().length)
     if(!stage||!forceStill&&!testing&&overlay==='none'&&!ctx.dynamics.recovering())return fn()
     const old=stage.model,look=stage.look,saved=new Map(records)
     publication=saved
@@ -747,6 +748,7 @@ export function clothingWorkspace(ctx){
     const item=selected()
     if(!item)return
     try{
+      checkPortable([item])
       const data=packWardrobe({items:[item],selected:item.id})
       const blob=new Blob([JSON.stringify(data)],{type:'application/json'})
       if(blob.size>maxFile)throw Error('Reduce the garment image size before saving.')

@@ -538,6 +538,11 @@ export async function listOutfits(scope){
 }
 export async function saveOutfit(wardrobe,thumb,scope,name=outfitName(wardrobe)){
   if(!name.trim()||!outfitName(wardrobe))throw Error('Choose a name and a visible garment.')
+  // The website keeps no wearer's body. The automatic recent list passes it by.
+  if(web&&wardrobe.items.some(item=>item.geometry?.wearer)){
+    if(scope)return null
+    throw Error('A fitted garment carries the shape of its wearer and cannot be saved to the library on the website. Save the project instead.')
+  }
   // The editor may keep editing these regions while the digest is running.
   const data=structuredClone(checkWardrobeSize(wardrobe).data)
   const id=scope?await recentOutfitKey(data):crypto.randomUUID()
@@ -673,6 +678,9 @@ export async function projectFiles(s){
   return files
 }
 export function assemblyIncludesProject(s){
+  // A hidden weighted layer can still contain the original wearer's shape
+  // and references to private maps. Keep those in the editable project.
+  if(s.wardrobe?.items?.some(item=>item.geometry?.skin))return false
   return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 

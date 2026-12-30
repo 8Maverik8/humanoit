@@ -211,7 +211,8 @@ export function garmentFields(ctx,item,key,active){
       contents.push(group('Drape',fields('physical',controls)))
     }
   }else if(item.type==='projectGarment'){
-    contents.push(info('This garment follows the fitted body surface. Edit its cut in the original mesh.'))
+    contents.push(info(item.geometry.skin?'This garment moves by its own bone weights. Edit its cut in the original mesh.':
+      'This garment follows the fitted body surface. Edit its cut in the original mesh.'))
     studioBase()
   }else if(['projectProp','projectShoes'].includes(item.type)&&key==='whole'){
     const rigid=item.geometry.rigid
