@@ -55,10 +55,11 @@ export function sparseRows(data){
   return {indices,values,componentType:writer===Uint32Array?5125:5123}
 }
 
-export function compactGlb(bytes,{orderTextures=false,posed=false}={}){
+export function compactGlb(bytes,{orderTextures=false,posed=false,restoreImages}={}){
   const {json,bin}=chunks(bytes)
   const views=json.bufferViews
   const contents=views.map(q=>bin.subarray(q.byteOffset||0,(q.byteOffset||0)+q.byteLength))
+  restoreImages?.(json,contents)
   if(orderTextures&&json.images?.length)orderImages(json.images,views,contents)
   if(posed)return repack(json,contents,new Map())
   // glTF skinning is in world space. Keep skinned meshes at scene level so

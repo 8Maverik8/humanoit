@@ -53,6 +53,7 @@ import {bindDialogs} from './dialogs.js'
 import {h,span,button,$,readFile,download,slug} from './ui.js'
 import {preference} from './preferences.js'
 import {capture,thumbnail} from './photo.js'
+import {workshop} from '../accessories/workshop.js'
 import {freeze,sameValue} from './snapshots.js'
 
 const clone=structuredClone
@@ -375,6 +376,8 @@ const ctx={
     ctx.comparing=false
     ctx.view.stop()
     ctx.clothing.attach()
+    ctx.workshop??=workshop(ctx)
+    ctx.workshop.attach()
     ctx.stage.setOptics(state.camera)
     ctx.stage.setProjection(!!state.camera?.ortho)
     if(!keep&&!restore||tab&&tab!=='Style'||sub&&sub!=='Textures')ctx.leaveTextureInspection(true)
@@ -400,6 +403,7 @@ const ctx={
     }
     ctx.guides.hover(null,false)
     ctx.draw(fit||changeEngine,false,true)
+    await ctx.workshop.ready()
     if(isLab(ctx.tab))ctx.dynamics.enter()
     ctx.dom.tabsUI();ctx.dom.library();ctx.panel(keep||restore);ctx.repaint()
     if(viewpoint){

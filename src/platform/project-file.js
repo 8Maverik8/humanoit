@@ -1,3 +1,4 @@
+import {accessoryBudget,decodeSet} from '../accessories/contract.mjs'
 import {unzipSync} from 'fflate'
 import {backgroundLimit,backgroundSlot,backgroundKind,checkedBackgroundAsset} from '../studio/background-settings.js'
 
@@ -57,7 +58,7 @@ function thumbnail(bytes){
 // Match the archive budgets and attachment checks in src/app/storage.js.
 async function validate(bytes,digest){
   try{
-    const limits={'project.json':2.7e6,'faces.json':48e6,'wardrobe.json':32e6,'lips.json':25e6,'thumbnail.jpg':512000}
+    const limits={'project.json':2.7e6,'faces.json':48e6, 'accessories.json':accessoryBudget,'wardrobe.json':32e6,'lips.json':25e6,'thumbnail.jpg':512000}
     const budget=projectArchiveBudget(bytes)
     const seen=new Set()
     const files=unzipSync(bytes,{filter:({name,originalSize})=>{
@@ -71,9 +72,10 @@ async function validate(bytes,digest){
     }})
     const doc=JSON.parse(new TextDecoder().decode(files['project.json']))
     if(!doc.preset&&!doc.targets)throw Error()
-    for(const [file,key] of [['faces.json','faceLibraryHash'],['lips.json','lipLibraryHash'],['wardrobe.json','wardrobeHash']]){
+    for(const [file,key] of [['faces.json','faceLibraryHash'],['lips.json','lipLibraryHash'],['wardrobe.json','wardrobeHash'],['accessories.json','accessoriesHash']]){
       if((files[file]||doc[key]!==undefined)&&await digest(files[file])!==doc[key])throw Error()
     }
+    if(files['accessories.json'])decodeSet(files['accessories.json'],doc.attachments)
     for(const {id} of Object.values(doc.attachments||{})){
       if(!/^[0-9a-f]{64}$/.test(id)||await digest(files['assets/'+id])!==id)throw Error()
     }

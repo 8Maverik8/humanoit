@@ -104,9 +104,10 @@ export function restoreTab(s,base,tab,sub,head){
     }
   }
   if(tab==='Clothing'){
-    restoreKeys(s,base,['wardrobe'])
+    restoreKeys(s,base,['wardrobe','accessories'])
     restoreKeys(s.look,base.look,clothing)
-    restoreKeys(s.attachments,base.attachments,['head','bottom','outer'])
+    restoreKeys(s.attachments,base.attachments,['head','bottom','outer',
+      ...(base.accessories??[]).map(a=>a.source.slot).filter(Boolean)])
     return s
   }
   if(tab==='Style'){
