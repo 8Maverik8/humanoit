@@ -84,7 +84,9 @@ export async function migrateTextureMaps(body,state,read,save,{fill=false,least=
       canvas.width=canvas.height=1
       if(!blob||blob.size>40e6)throw Error('Cannot save converted texture '+slot)
       const name=(file.name||slot).replace(/\.[^.]*$/,'')+'.png'
-      updates[slot]=await save(new Uint8Array(await blob.arrayBuffer()),name,{width:size,height:size,chart:'petite-v1',collar})
+      updates[slot]=await save(new Uint8Array(await blob.arrayBuffer()),name,{
+        width:size,height:size,chart:'petite-v1',collar,...(file.origin==='mhpkg'&&{origin:'mhpkg'})
+      })
     }
   }
   Object.assign(state.attachments,updates)

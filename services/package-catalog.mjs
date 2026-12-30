@@ -2,7 +2,6 @@ import {libraryProtocol,libraryRoute,libraryStatusRoute,contentItems} from './co
 // Fixed publisher inputs. The library also accepts a manifest ID, resolved
 // only against allowlisted Humanoit objects. No client-supplied URLs or paths.
 import {characterRoutes,requiredKeys} from './character-catalog.mjs'
-import {decoderApi,decoderRoutes} from './decoder-catalog.mjs'
 import {anatomyArchive} from './anatomy-source.mjs'
 import files from './pack-files.json' with {type:'json'}
 
@@ -81,8 +80,6 @@ export const packageRoutes=new Map([
 export function supportsPackageRoute(path,service){
   if(path===modelRoute('lowerLeg')||path===fileRoute(conversions.lowerLeg.key))return service?.lowerLeg===true
   if(path===libraryRoute||path===libraryStatusRoute)return service?.library===libraryProtocol
-  // Not a package route: these have a request body and their own checks.
-  if(decoderRoutes.has(path))return service?.decoder===decoderApi
   return packageRoutes.has(path)
 }
 
