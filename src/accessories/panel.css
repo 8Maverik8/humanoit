@@ -1,4 +1,4 @@
-.aw-panel { display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.aw-panel { display:grid; gap:10px; min-width:0; padding:8px 10px; grid-template-columns:minmax(0,1fr); }
 .aw-panel .line { gap:8px; }
 .aw-panel .select { min-width:0; }
 .aw-panel .line .select { width:62%; }

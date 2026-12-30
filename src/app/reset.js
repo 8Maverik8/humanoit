@@ -1,3 +1,4 @@
+import {backgroundSlot} from '../studio/background-settings.js'
 import {creatorOn,skinFor} from '../skin/creator.js'
 import {fidelityKeys} from '../portrait/fidelity-settings.js'
 import {posedSlots} from '../skin/posed-settings.js'
@@ -116,7 +117,7 @@ export function restoreTab(s,base,tab,sub,head){
       'shade','renderStyle','pipelineSettings','drawingFit','calibrateDrawings','sideArmPose'])
     const keys=new Set([...Object.keys(s.look),...Object.keys(base.look)])
     restoreKeys(s.look,base.look,[...keys].filter(k=>!keep.has(k)))
-    restoreKeys(s.attachments,base.attachments,[...paintSlots,...materialFiles,...posedSlots])
+    restoreKeys(s.attachments,base.attachments,[...paintSlots,...materialFiles,...posedSlots,backgroundSlot])
   }
   return s
 }

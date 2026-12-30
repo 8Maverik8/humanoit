@@ -258,14 +258,21 @@ function ear(key, side, o) {
     const lining = part(a,'Inner_ear',key==='wolf'?'#b0877b':'#d39489',.72)
     const shell = a.parts[0]
     smooth(shell)
-    zone(shell,lining,(u,v)=>v>.1 && v<.87 && Math.abs(u-.75)<.163-.06*v*v)
+    // Use whole quads at the lining edge. Classifying triangles separately
+    // left a sawtooth border along both sides and across the tip.
+    zone(shell,lining,(u,v)=>v>=3/28 && v<24/28 && u>=14/24 && u<22/24)
   }
   return finish(a)
 }
 
-function hoop(side,o) {
+function hoop(side,o,ear) {
+  // Pierce the lower rim of the generated lobe. Its width varies with
+  // thickness and its bind space has already been mirrored on the right.
+  const rim=ear.parts[0].positions.slice(0,3)
+  const socket=add(ear.offset,rim)
+  if(side==='right')socket[0]*=-1
   const a = item('elf_hoop_'+side,'Ear hoop · '+side,'rigid','head',side,
-    [.074+o.lateral,-.007,.018])
+    socket)
   const id = bone(a,'post')
   const at = t => [.011*cos(2*PI*t),.014*sin(2*PI*t)-.011,.003*cos(2*PI*t)]
   sweep(part(a,'Brushed_gold','#c89856',.26,.85),at,()=>.0015*o.thickness,fixed(id),28,8,null,true)
@@ -441,7 +448,7 @@ export function makeKit(key, input={}) {
   for (const side of ['left','right']) {
     const o=options({...main,...input[side]})
     if (['cat','fox','wolf','dog','bunny','elf'].includes(key)) kit.push(ear(key,side,o))
-    if (key==='elf' && o.jewelry) kit.push(hoop(side,o))
+    if (key==='elf' && o.jewelry) kit.push(hoop(side,o,kit.at(-1)))
     if ((key==='oni' && main.horns===2) || key==='succubus' || key==='dragon') kit.push(horn(key,side,o))
     if (key==='oni' && o.tusks) kit.push(horn(key,side,o,true))
     if (key==='succubus'||key==='dragon') kit.push(wing(key,side,o))

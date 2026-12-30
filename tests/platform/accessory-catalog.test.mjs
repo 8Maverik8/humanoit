@@ -192,3 +192,28 @@ test('default poses and asymmetric hand lifts preserve all ten kits’ triangles
       assert.equal(parent.children.length,0)
     }
   })
+
+test('ear lining edges follow complete quads and hoops stay on the generated lobe',()=>{
+  for(const key of ['cat','dog','wolf','bunny','fox']){
+    for(const ear of makeKit(key).filter(a=>a.id.includes('_ear_'))){
+      const lining=ear.parts.find(p=>p.material.name==='Inner_ear')
+      const quads=new Map()
+      for(let i=0;i<lining.indices.length;i+=3){
+        const ids=lining.indices.slice(i,i+3)
+        const cell=[0,1].map(axis=>Math.min(...ids.map(id=>lining.uv[id*2+axis]))).join('/')
+        quads.set(cell,(quads.get(cell)??0)+1)
+      }
+      assert.ok(quads.size>0)
+      for(const count of quads.values())assert.equal(count,2)
+    }
+  }
+  for(const thickness of [.5,1,1.5]){
+    const kit=makeKit('elf',{thickness})
+    for(const side of ['left','right']){
+      const ear=kit.find(a=>a.id==='elf_ear_'+side)
+      const hoop=kit.find(a=>a.id==='elf_hoop_'+side)
+      const rim=ear.parts[0].positions.slice(0,3)
+      assert.deepEqual(hoop.offset,ear.offset.map((v,k)=>v+rim[k]))
+    }
+  }
+})

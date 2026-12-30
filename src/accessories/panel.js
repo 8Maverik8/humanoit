@@ -66,6 +66,7 @@ export function accessoryPanel(ctx,api){
   const o=state.options
   const option=(label,key,initial,min,max,step)=>row(label,number(label,o[key]??initial,min,max,step,v=>{o[key]=v}))
   const library=section(ctx,'Add a kit',[
+    info('Editable procedural examples. Adjust the fit and materials for your character and check contact in motion.'),
     row('Archetype',select('Archetype',archetypes.map(k=>[k,k[0].toUpperCase()+k.slice(1)]),state.kit,k=>{
       state.kit=k;state.options={};ctx.panel(true)
     })),
@@ -91,7 +92,7 @@ export function accessoryPanel(ctx,api){
     selectRow.setAttribute('aria-pressed',String(a.id===r.id))
     return div('aw-piece',selectRow,
       button('',run(()=>api.patch(r.id,{visible:!r.visible})),r.visible?'Eye':'EyeOff','tool',(r.visible?'Hide ':'Show ')+r.label))
-  })),div('aw-byline',span('',a.kind+' · '+a.joints.length+' joints'),span('',a.parts.length+' parts')),
+  })),div('aw-byline',span('',a.kind+' · '+a.joints.length+(a.joints.length===1?' joint':' joints')),span('',a.parts.length+(a.parts.length===1?' part':' parts'))),
   div('aw-actions',button(api.playing?'Pause':'Preview',run(()=>{
     if(api.playing)api.stop();else api.play()
     ctx.panel(true)
