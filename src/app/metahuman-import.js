@@ -142,7 +142,7 @@ const headings={applied:'Carried over',replaced:'Replaced or recalculated','not-
 function showSummary(modal,report){
   const {main,close}=modal('MetaHuman imported')
   main.style.overflowWrap='anywhere'
-  main.append(note('Eyes, mouth and skin materials, hair, brows, lashes and clothing are not part of this import.'))
+  main.append(note('Mouth and skin materials, hair, brows, lashes and clothing are not part of this import.'))
   for(const [use,heading] of Object.entries(headings)){
     // Parts with the same explanation share one line.
     const groups=new Map()

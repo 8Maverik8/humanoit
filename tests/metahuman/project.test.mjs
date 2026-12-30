@@ -7,7 +7,7 @@ import {unzlibSync} from 'fflate'
 import {readMetaHumanProject,buildMetaHumanProject,capRows,capWarnings} from '../../src/metahuman/project.js'
 import {noBodyColour,notCarried} from '../../src/metahuman/read.js'
 import {readBodyState,readFaceState,writeFaceState,vertices,bones} from '../../src/state/binary.js'
-import {int,float,struct,nameValue,character,body5,body15,face,png,path,decompress} from './fixture.mjs'
+import {int,float,bool,enumValue,struct,nameValue,character,body5,body15,face,png,path,decompress} from './fixture.mjs'
 
 // The project and its check are the real ones. No character package is needed.
 const tables={'posing/solver-data.js':{drivers:[],twists:[],count:0,packed:gzipSync(Buffer.alloc(0)).toString('base64')}}
@@ -51,8 +51,8 @@ async function build(bytes,{change,clone=false,...options}={}){
   for(const key of ['name','prior','sourceRaw','solved','bodyDelta','targets','attachments'])
     assert.deepEqual(opened[key],out.state[key],key)
   for(const [key,value] of Object.entries(out.state.head))assert.deepEqual(opened.head[key],value,'head.'+key)
-  for(const key of ['textureOverrides','textureDirectX','mapFaceDetail'])
-    assert.equal(opened.look[key],out.state.look[key],key)
+  for(const key of ['textureOverrides','textureDirectX','mapFaceDetail','creatorEyes','eyeSource'])
+    assert.deepEqual(opened.look[key],out.state.look[key],key)
   return {...out,files:kept.files}
 }
 const states=(version=1)=>({body:body5({targets:[['Height',170]]}),face:face(version)})
@@ -186,7 +186,7 @@ test('the other settings are named by kind',async()=>{
     props:{FaceEvaluationSettings:struct('FaceEvaluationSettings',{Unheard:float(1)}),EyesSettings:group,MakeupSettings:group,
       ViewportSettings:group,ThumbnailAux_Face:nameValue('x'),SynthesizedFaceTexturesInfo:group,HeadModelSettings:group},
     skin:{Skin:struct('SkinProperties',{Roughness:float(1)})}}))
-  for(const part of ['eye settings','skin tone and material','makeup','editor data']){
+  for(const part of ['skin tone and material','makeup','editor data']){
     assert.equal(rows(report,part).length,1,part)
     assert.equal(rows(report,part)[0].reason,notCarried,part)
   }
@@ -196,6 +196,65 @@ test('the other settings are named by kind',async()=>{
   const unworn=await build(character({states:states(),
     props:{MakeupSettings:struct('Group',{A:float(0),B:nameValue('None')})}}))
   assert.ok(!rows(unworn.report,'makeup').length)
+})
+
+// A colour is stored in Unreal's own binary form, not as tagged properties.
+const linear=(...rgba)=>[['StructProperty',['LinearColor']],8,w=>rgba.forEach(x=>w.f32(x))]
+const group=values=>struct('Group',values)
+const eyes=values=>({EyesSettings:group({EyeLeft:group(values),EyeRight:group(values)})})
+const authored={Iris:group({IrisPattern:enumValue('EAnyEnum','EAnyEnum::Iris007'),GlobalTint:linear(.5,.25,.125,1)}),
+  Pupil:group({Dilation:float(9)}),Sclera:group({Tint:linear(.75,.5,.25,1),bUseCustomTint:bool(false)})}
+const eyeRows=report=>rows(report,'eye settings')
+
+test('the eyes of the file go into the look',async()=>{
+  const {state,report}=await build(character({states:states(),props:eyes(authored)}))
+  assert.equal(state.look.eyeSource,'creator')
+  for(const side of ['EyeLeft','EyeRight']){
+    const {Iris,Pupil,Sclera}=state.look.creatorEyes[side]
+    assert.deepEqual([Iris.IrisPattern,Iris.GlobalTint,Pupil.Dilation],['Iris007',[.5,.25,.125,1],1.2])
+    assert.deepEqual([Sclera.Tint,Sclera.bUseCustomTint],[[.75,.5,.25,1],true])
+  }
+  // The missing names take more than one row.
+  const found=eyeRows(report),[applied,missing]=found,limited=found.at(-1)
+  assert.ok(found.length>3&&found.slice(1).every(row=>row.reason.length<=300&&row.reason.endsWith('.')))
+  assert.ok(found.slice(1,-1).every(row=>row.use==='replaced'&&row.reason.startsWith('Not read from the file')))
+  assert.ok(found.every(row=>row.source==='settings'&&row.read==='read'))
+  assert.equal(applied.use,'applied')
+  assert.equal(applied.deviation,'Drawn with Humanoit\'s own iris and sclera maps, so the eyes can differ from Unreal.')
+  assert.equal(missing.use,'replaced')
+  assert.match(missing.reason,/^Not read from the file, Humanoit's values are used: Iris\.IrisRotation, /)
+  assert.deepEqual([limited.use,limited.reason],
+    ['replaced','Outside the range of the editor, changed: Pupil.Dilation from 9 to 1.2.'])
+  assert.equal(rows(report,'settings')[0].use,'applied')
+  assert.ok(!rows(report,'other settings').length)
+})
+
+test('the eyes and the maps both change the look',async()=>{
+  const {state}=await build(character({states:states(),synthesized:{Normal:png(32,32)},props:eyes(authored)}))
+  const {textureOverrides,textureDirectX,eyeSource}=state.look
+  assert.deepEqual([textureOverrides,textureDirectX,eyeSource],[true,true,'creator'])
+  assert.equal(state.look.creatorEyes.EyeLeft.Iris.IrisPattern,'Iris007')
+})
+
+test('eyes without a valid value keep those of the project and are named',async()=>{
+  const {state,report}=await build(character({states:states(),
+    props:{EyesSettings:group({EyeLeft:group({Pupil:group({Dilation:float(NaN)})}),Lens:float(1)})}}))
+  assert.deepEqual(state.look,project('neutral').look)
+  assert.deepEqual(eyeRows(report).map(row=>[row.use,row.reason]),[
+    ['replaced','Not read from the file, Humanoit\'s values are used: EyeLeft.Iris, EyeLeft.Pupil.Feather, EyeLeft.Cornea, EyeLeft.Sclera, EyeRight.'],
+    ['not-applied','The value is not valid: EyeLeft.Pupil.Dilation.'],
+    ['not-applied','Not carried over: Lens.']
+  ])
+})
+
+test('a long list of eye names is split into rows within the limit',async()=>{
+  const names=Array.from({length:60},(_,i)=>'Unheard'+i)
+  const {report}=await build(character({states:states(),
+    props:eyes(Object.fromEntries(names.map(name=>[name,float(1)])))}))
+  const unknown=eyeRows(report).filter(row=>row.reason.startsWith('Not carried over: '))
+  assert.ok(unknown.length>1)
+  assert.ok(eyeRows(report).every(row=>row.reason.length<=300))
+  assert.deepEqual(unknown.flatMap(row=>row.reason.slice(18,-1).split(', ')),names)
 })
 
 test('maps the editor does not open are left out',async()=>{

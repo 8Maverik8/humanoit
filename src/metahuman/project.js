@@ -3,6 +3,7 @@
 // and a way to save files, which the caller gives.
 import {readMetaHuman,mapSlots,notCarried} from './read.js'
 import {convertBody,convertFace} from './convert.js'
+import {readEyes} from './look.js'
 import {readBodyState,readFaceState} from '../state/binary.js'
 import {faceSettings} from '../head/catalog.js'
 import {linearPng} from '../platform/linear-png.js'
@@ -14,7 +15,7 @@ const minSide=32,maxSide=8192,maxPixels=4096*4096*2,maxMap=40e6
 // Evaluation settings with an equivalent: [setting, head field, lowest, highest].
 const headSettings=[['GlobalDelta','detailScale',0,2],['HeadScale','scale',.75,1.3],['HighFrequencyDelta','hfStrength',0,2]]
 // Settings groups which are named in the report on their own.
-const settingGroups={SkinSettings:'skin tone and material',MakeupSettings:'makeup',EyesSettings:'eye settings'}
+const settingGroups={SkinSettings:'skin tone and material',MakeupSettings:'makeup'}
 const editorData=/^(ViewportSettings|Thumbnail|InternalCollection|Preview|Synthesized.*Info$)/
 const textureSettings=['bEnableTextureOverrides','TextureOverrides','TextureMaterialOverrides','FaceTextureIndex']
 const invalid='The value is not valid.'
@@ -37,12 +38,13 @@ export function capRows(rows){
 export const capWarnings=list=>list.slice(0,maxRows).map(shortText)
 
 // One or more rows which together hold the whole list.
-function listRows(part,items){
+function listRows(part,items,{use='not-applied',source='character',lead='Not carried over'}={}){
   const rows=[]
   let text=''
-  const flush=()=>{if(text)rows.push(row(part,'read','not-applied','character','Not carried over: '+text+'.'));text=''}
+  const flush=()=>{if(text)rows.push(row(part,'read',use,source,lead+': '+text+'.'));text=''}
   for(const item of items){
-    if(text.length+item.length>maxText-30)flush()
+    // With the colon, the comma and the full stop.
+    if(lead.length+text.length+item.length+5>maxText)flush()
     text+=(text?', ':'')+item
   }
   flush()
@@ -102,7 +104,8 @@ function settingRows(settings,head,factor,reliefs){
   const used=new Set(headSettings.map(x=>x[0]))
   const rest=Object.keys(values).filter(key=>!used.has(key)),data=[]
   for(const [key,value] of Object.entries(settings)){
-    if(key==='FaceEvaluationSettings')continue
+    // Both are read on their own.
+    if(key==='FaceEvaluationSettings'||key==='EyesSettings')continue
     if(editorData.test(key))data.push(key)
     else if(!Object.hasOwn(settingGroups,key))rest.push(key)
     else if(key==='SkinSettings'?Object.keys(object(value)).some(name=>!textureSettings.includes(name)):sets(value))
@@ -110,6 +113,21 @@ function settingRows(settings,head,factor,reliefs){
   }
   if(data.length)rows.push(row('editor data','read','not-applied','settings',notCarried))
   return [...rows,...listRows('other settings',rest)]
+}
+
+// The eyes of the file and what the report says about them.
+function eyeSettings(input){
+  const {eyes,missing,limited,invalid,unknown}=readEyes(input)
+  const part='eye settings'
+  const list=(use,lead,items)=>listRows(part,items,{use,source:'settings',lead})
+  return {eyes,rows:[
+    ...eyes?[row(part,'read','applied','settings',undefined,
+      'Drawn with Humanoit\'s own iris and sclera maps, so the eyes can differ from Unreal.')]:[],
+    ...list('replaced','Not read from the file, Humanoit\'s values are used',missing),
+    ...list('replaced','Outside the range of the editor, changed',limited),
+    ...list('not-applied','The value is not valid',invalid),
+    ...list('not-applied','Not carried over',unknown)
+  ]}
 }
 
 function bodyRows(data){
@@ -173,7 +191,8 @@ async function assemble({result,images},{body,save,tools}){
   }
 
   const head={}
-  const fromSettings=settingRows(result.settings,head,factor,body.head?.reliefCount??0)
+  const {eyes,rows:eyeRows}=eyeSettings(result.settings.EyesSettings)
+  const fromSettings=[...settingRows(result.settings,head,factor,body.head?.reliefCount??0),...eyeRows]
   const placed=new Map(maps.map(map=>[map.slot,map]))
   // The reader says what was chosen. Only here is it known what is used.
   const read=result.report.map(item=>{
@@ -207,6 +226,7 @@ async function assemble({result,images},{body,save,tools}){
   for(const {slot,target,image,png} of maps)
     state.attachments[target]=await save(png.bytes,(image.name??slot)+'.png',{width:png.width,height:png.height})
   if(maps.length)state.look={...state.look,textureOverrides:true,shade:'studio',mapFaceDetail:0}
+  if(eyes)state.look={...state.look,creatorEyes:eyes,eyeSource:'creator'}
   // Unreal stores normal maps in the DirectX convention.
   if(maps.some(map=>map.target.endsWith('Normal')))state.look.textureDirectX=true
   return {state,report}

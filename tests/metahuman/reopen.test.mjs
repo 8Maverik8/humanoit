@@ -9,7 +9,7 @@ import {gzipSync} from 'node:zlib'
 import {unzipSync,zipSync} from 'fflate'
 import {readMetaHumanProject,buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {readBodyState,readFaceState,vertices,bones} from '../../src/state/binary.js'
-import {character,body5,body15,face,png,decompress} from './fixture.mjs'
+import {float,struct,character,body5,body15,face,png,decompress} from './fixture.mjs'
 
 const tables={'posing/solver-data.js':{drivers:[],twists:[],count:0,packed:gzipSync(Buffer.alloc(0)).toString('base64')}}
 registerHooks({load(url,ctx,next){
@@ -51,7 +51,9 @@ const solved={
 
 async function imported(given){
   assets.clear()
-  const bytes=character({states:{body:given,face:face(1)},synthesized:{Basecolor:png(32,32),Normal:png(64,64)}})
+  const eye=struct('Group',{Pupil:struct('Group',{Dilation:float(1.125)})})
+  const bytes=character({states:{body:given,face:face(1)},synthesized:{Basecolor:png(32,32),Normal:png(64,64)},
+    props:{EyesSettings:struct('Group',{EyeLeft:eye,EyeRight:eye})}})
   const read=await readMetaHumanProject(bytes,{decompress})
   // A version 15 body passes through the runtime functions of the builder itself.
   const tools=read.result.states.body.version===5?solved:undefined
@@ -64,12 +66,13 @@ async function decoded(state){
   return [readBodyState(await getAsset(state.attachments.body.id)),readFaceState(await getAsset(state.attachments.face.id))]
 }
 const kept=state=>({name:state.name,attachments:state.attachments,head:state.head,prior:state.prior,
-  sourceRaw:state.sourceRaw,maps:[state.look.textureOverrides,state.look.textureDirectX,state.look.mapFaceDetail]})
+  sourceRaw:state.sourceRaw,eyes:state.look.creatorEyes,eyeSource:state.look.eyeSource,maps:[state.look.textureOverrides,state.look.textureDirectX,state.look.mapFaceDetail]})
 
 for(const [version,given] of [[5,body5()],[15,body15()]])test('a version '+version+' body survives save and reopen',async()=>{
   const state=await imported(given)
   assert.equal(state.name,'Hero')
   assert.deepEqual(kept(state).maps,[true,true,0])
+  assert.deepEqual([state.look.eyeSource,state.look.creatorEyes.EyeRight.Pupil.Dilation],['creator',1.125])
   const {width,height,chart}=state.attachments.mapFaceNormal
   assert.deepEqual([width,height,chart],[64,64,'petite-v1'])
   // Nothing asks for a record or a layout when this project is opened.
