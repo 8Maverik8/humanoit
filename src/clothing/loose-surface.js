@@ -104,6 +104,7 @@ export function displayMesh(cloth,pattern){
   }
   if(buttons)uv.set(buttons.uv,2*sewn)
   const attrs={position:rendered,normal:new Float32Array(rendered.length)}
+  if(pattern.topstitch)attrs.edgeDistance=sample(pattern.topstitch,1)
   // Keep the waist binding parallel to the cut even with a scalloped hem.
   if(pattern.pleats){
     const depth=Float32Array.from({length:base},(_,i)=>Math.abs(pattern.rest2d[2*i+1]))

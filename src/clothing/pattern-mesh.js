@@ -261,6 +261,7 @@ export function meshPattern(pattern,options={}){
   const {refs,pairs,gathers}=boundaries(pattern),arrange=arrangement(pattern,options)
   const draft=[]
   const tackPoints=[...(pattern.tacks??[]).flatMap(({a,b})=>[a,b]),...pattern.buttons??[]],vertices=new Map()
+  const topstitch=pattern.shirt?[]:null
   const pinnedElastic=new Set()
   const positions=[],rest=[],uv=[],indices=[],pins=new Set(),elastic=[],groups=[],panelIds=[]
   for(const [index,panel] of pattern.panels.entries()){
@@ -300,7 +301,16 @@ export function meshPattern(pattern,options={}){
     const p0=project(points[0]),p1=project({x:points[0].x,y:points[0].y+1})
     const metres=Math.hypot(p1.u-p0.u,p1.v-p0.v)
     const hems=skirt?hemBins(points,boundary):null
+    // Follow the two turned edges of the placket and cuffs in the flat
+    // pattern. Grain rotation and a moving sleeve must not move the thread.
+    const trim=topstitch&&panel.points.length===4&&['placket','cuffLeft','cuffRight'].includes(panel.id)
+    const first=panel.id==='placket'?1:0
+    const inset=(pt,i)=>{
+      const a=panel.points[i],b=panel.points[(i+1)%4]
+      return Math.abs(cross(a,b,pt))/Math.max(.001,Math.hypot(b.x-a.x,b.y-a.y))
+    }
     for(const pt of points){
+      if(topstitch)topstitch.push(trim ? .001*Math.min(inset(pt,first),inset(pt,first+2)):1)
       const {x,y,z,u,v}=project(pt)
       positions.push(x,y,z);rest.push(u,v);panelIds.push(index)
       if(skirt){
@@ -315,6 +325,7 @@ export function meshPattern(pattern,options={}){
       }else uv.push(u,v)
     }
     groups.push({id:panel.id,start:indices.length,count:tri.indices.length})
+    if(trim)groups.at(-1).topstitch=true
     const back=panel.placement==='back'
     for(let k=0;k<tri.indices.length;k+=3){
       const a=offset+tri.indices[k],b=offset+tri.indices[k+1],c=offset+tri.indices[k+2]
@@ -326,6 +337,7 @@ export function meshPattern(pattern,options={}){
   const rest2d=Float32Array.from(rest)
   const mesh={positions:Float32Array.from(positions),rest2d,rest:rest2d,uv:Float32Array.from(uv),indices:Uint32Array.from(indices),
     seams,seamPairs,pins:[...pins],pinnedElastic,elastic,panelIds:Uint16Array.from(panelIds),groups}
+  if(topstitch)mesh.topstitch=Float32Array.from(topstitch)
   joinSleeves(pattern,mesh)
   bindTacks(pattern,mesh,vertices)
   bindButtons(pattern,mesh,vertices)

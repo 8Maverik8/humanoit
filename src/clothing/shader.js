@@ -12,6 +12,7 @@ import {installFabric,knitShadowShader} from './shader-glsl.js'
 import {bindTwill} from './shader-twill.js'
 import {bindWool} from './shader-wool.js'
 import {bindTextile} from './shader-textile.js'
+import {garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 
 export * from './shader-settings.js'
 
@@ -198,20 +199,30 @@ function releaseImage(state,key){
   state.uniforms['g_'+key].value=null
   state.uniforms['g_'+key+'Set'].value=false
 }
+// A sparse cutout atlas can average below the alpha cutoff at distant mips.
+export function preserveCutoutSampling(texture){
+  texture.generateMipmaps=false
+  texture.minFilter=T.LinearFilter
+  texture.magFilter=T.LinearFilter
+  texture.needsUpdate=true
+  return texture
+}
 function assignImage(state,key,uri){
   // A compile-only material needs the map defines, never the image bytes.
   if(state.precompile)return
-  if(uri===state.images.get(key)?.uri)return
+  const role=garmentTextureRole(key,state.settings,state.rigidShoe)
+  const srgb=role==='color',cutoutOpacity=role==='cutout'
+  const id=role+':'+uri
+  if(uri===state.images.get(key)?.uri&&id===state.images.get(key)?.resource.id)return
   releaseImage(state,key)
   if(!uri||typeof Image==='undefined')return
-  const srgb=key==='colorMap'||key==='emissionMap'
-  const id=(srgb?'color:':'data:')+uri
   let resource=textures.get(id)
   if(!resource){
     const image=new Image(),texture=new T.Texture(image)
     texture.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace
     texture.wrapS=texture.wrapT=T.RepeatWrapping
     texture.anisotropy=4
+    if(cutoutOpacity)preserveCutoutSampling(texture)
     resource={id,texture,listeners:new Set(),ready:false}
     textures.set(id,resource)
     resource.loaded=new Promise(resolve=>{
@@ -219,7 +230,7 @@ function assignImage(state,key,uri){
       image.onload=()=>{
         resolve()
         if(!resource.listeners.size)return
-        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>512||image.naturalHeight>512)){
+        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>4096||image.naturalHeight>4096)){
           resource.failed=true
           return
         }
@@ -362,7 +373,23 @@ export function updateGarmentMaterial(material,input,options={}){
     material.needsUpdate=true
   }
   const sheer=!!hosiery||settings.shader==='lace'
-  const translucent=!mode&&(sheer||settings.opacity<1||!!settings.opacityMap)
+  // A rigid opaque leather shoe uses its opacity map as a cutout, not as
+  // blended transparent leather; otherwise a sheer stocking can draw over it.
+  const cutout=!mode&&settings.opacity===1&&!!settings.opacityMap&&(settings.opacityCutout===true||state.rigidShoe&&settings.shader==='leather')
+  if(!!material.defines.CLOTH_RIGID_SHOE_CUTOUT!==cutout){
+    if(cutout)material.defines.CLOTH_RIGID_SHOE_CUTOUT=1
+    else delete material.defines.CLOTH_RIGID_SHOE_CUTOUT
+    material.needsUpdate=true
+  }
+  const translucent=!mode&&!cutout&&(sheer||settings.opacity<1||!!settings.opacityMap)
+  if(state.rigidShoe){
+    // Match the stocking's existing physical-depth tie bias for opaque
+    // cutout shoe walls. A common offset cancels from shoe-vs-knit depth;
+    // the stocking's strict depth test leaves ties to the opaque wall.
+    material.polygonOffset=cutout
+    material.polygonOffsetUnits=cutout?-4:0
+    material.polygonOffsetFactor=0
+  }
   const side=settings.twoSided===false?T.FrontSide:T.DoubleSide
   if(material.transparent!==translucent||material.side!==side){
     material.transparent=translucent
@@ -377,18 +404,21 @@ export function createGarmentMaterial(input,options={}){
   const design=nightDesigns[options.type]
   const material=design?.materialFor?.(options.region)??new T.MeshStandardMaterial({side:T.DoubleSide})
   material.name=options.region||'Fabric'
-  // The covered ankle can be just 0.07 mm below the knit. At long focal
-  // lengths both surfaces round to the same depth. Bias only the stocking
-  // by depth-buffer units, with no slope term to flare at grazing angles.
+  // The covered ankle can be just 0.07 mm below the knit. Keep its
+  // depth-unit tie bias against skin; opaque cutout shoes share that bias.
+  // Only a strictly nearer stocking fragment may cover a shoe depth tie.
   if(options.type==='stocking'){
     material.polygonOffset=true
     material.polygonOffsetUnits=-4
+    material.polygonOffsetFactor=0
+    material.depthFunc=T.LessDepth
   }
   if(options.type==='stocking'&&options.region!=='band')material.defines.CLOTH_TEAR=1
   material.defaultAttributeValues={tearSupport:[0,0,0],occlusion:[0],ankleRest:[0,0,0],waleStrain:[0],knitMagnitude:[0],strain:[0],contact:[0],lift:[0],damage:[0],foot:[0],footBlend:[-1],edgeDistance:[1],toeClearance:[0],uv:[0,0]}
   const couture=['suntunic','sunveil','sandTop','sandShorts'].includes(options.type)&&!['gold','jewel','snaps'].includes(options.region)
   const interlock=couture&&['sandTop','sandShorts'].includes(options.type)
-  const state={couture,interlock,pleated:!!options.pleated,precompile:options.precompile,uniforms:newUniforms(),images:new Map()}
+  const rigidShoe=rigidShoeMaterial(options.type,options.region)
+  const state={couture,interlock,rigidShoe,pleated:!!options.pleated,precompile:options.precompile,uniforms:newUniforms(),images:new Map()}
   const profile=surfaceProfile(options.type,options.region,design)
   if(profile&&textileURL(profile.name)){
     state.swatch=profile
@@ -404,6 +434,7 @@ export function createGarmentMaterial(input,options={}){
     ['hardware','eyelets','snaps'].includes(options.region)&&options.type!=='eyeletBelt'
   owners.set(material,state)
   if(metal)material.defines.CLOTH_TRIM=1
+  if(options.topstitch)material.defines.CLOTH_TOPSTITCH=1
   // Three includes define order in the program key. Reserve the slot
   // before any optional maps so fabric swaps can reuse the same program.
   material.defines.CLOTH_HOSIERY_SURFACE=0

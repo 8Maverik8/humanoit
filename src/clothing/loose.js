@@ -112,9 +112,9 @@ function surface(pattern,cloth,item,refresh){
     geo.setAttribute(key,new BufferAttribute(values,size).setUsage(DynamicDrawUsage))
   }
   const panels=pattern.groups
-  const materials=panels.map(({id,start,count},i)=>{
+  const materials=panels.map(({id,start,count,topstitch},i)=>{
     geo.addGroup(4*start,4*count,i)
-    return createGarmentMaterial((item.regions[id]??item.regions.whole).material,{region:id,type:item.type,refresh,pleated:!!display.grain})
+    return createGarmentMaterial((item.regions[id]??item.regions.whole).material,{region:id,type:item.type,refresh,topstitch,pleated:!!display.grain})
   })
   const mesh=new Mesh(geo,materials)
   mesh.castShadow=mesh.receiveShadow=true

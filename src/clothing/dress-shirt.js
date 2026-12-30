@@ -44,15 +44,16 @@ export function measureShirt(body,frame){
     if(i<0)throw Error('A fitted body with neck, arm and hip joints is required.')
     return new Vector3().fromArray(j,3*i).multiplyScalar(1000)
   }
-  const neck=joint('neck_01'),shoulder=joint('upperarm_l'),elbow=joint('lowerarm_l'),wrist=joint('hand_l'),hip=joint('thigh_l')
+  const neck=joint('neck_01'),shoulder=joint('upperarm_l'),hip=joint('thigh_l')
   const scale=(neck.y-hip.y)/515
   if(!(scale>.45&&scale<2))throw Error('A fitted body with neck, arm and hip joints is required.')
-  const trunk=[],arm=[]
+  const trunk=[],arms={Left:[],Right:[]},right=joint('upperarm_r')
   for(let i=0;i<p.length;i+=3){
     const v=new Vector3(p[i]*1000,p[i+1]*1000,p[i+2]*1000),r=body.regions
     const limb=r?['arms','bicep','forearm','hand'].reduce((s,k)=>s+(r[k]?.[i/3]||0),0):0
     if(v.y<hip.y-160*scale||v.y>neck.y+130*scale)continue
-    if(v.x>shoulder.x-12*scale)arm.push(v)
+    if(v.x>shoulder.x-12*scale)arms.Left.push(v)
+    if(v.x<right.x+12*scale)arms.Right.push(v)
     if(limb<.35&&Math.abs(v.x)<shoulder.x+18*scale)trunk.push(v)
   }
   const up=new Vector3(0,1,0),middle=y=>new Vector3(0,y,neck.z)
@@ -68,9 +69,15 @@ export function measureShirt(body,frame){
   const collar=Math.min(...[.2,.3,.4,.5,.6].map(t=>girth(trunk,neck.clone().lerp(head,t),axis,90*scale)))*1.04
   const tip=shoulder.x+20*scale,ridge=top(collar*.175+22*scale),edge=top(shoulder.x-4*scale)
   const slope=clamp((ridge.y-edge.y)/(edge.x-ridge.x),.12,.6)
-  const upper=elbow.clone().sub(shoulder).normalize(),lower=wrist.clone().sub(elbow).normalize()
-  const bicep=girth(arm,shoulder.clone().addScaledVector(upper,shoulder.distanceTo(elbow)*.5),upper,95*scale)
-  const cuff=girth(arm,wrist.clone().addScaledVector(lower,-12*scale),lower,70*scale)
+  function sleeve(side,start,points){
+    const elbow=joint('lowerarm_'+side),wrist=joint('hand_'+side)
+    const upper=elbow.clone().sub(start).normalize(),lower=wrist.clone().sub(elbow).normalize()
+    const bicep=girth(points,start.clone().lerp(elbow,.5),upper,95*scale)
+    const cuff=girth(points,wrist.clone().addScaledVector(lower,-12*scale),lower,70*scale)
+    return {bicep,cuff,arm:start.distanceTo(elbow)+elbow.distanceTo(wrist),joint:Math.abs(start.x)}
+  }
+  const sleeves={Left:sleeve('l',shoulder,arms.Left),Right:sleeve('r',right,arms.Right)}
+  const bicep=Math.max(sleeves.Left.bicep,sleeves.Right.bicep)
   // Stay a little below the armpit, lower for a heavier arm.
   const chestY=shoulder.y-(bicep*.42+30*scale)
   const chest=Math.max(...[-20,0,20,40].map(d=>girth(trunk,middle(chestY-d*scale),up,400*scale)))
@@ -84,9 +91,9 @@ export function measureShirt(body,frame){
     if(z.length)front.push({y,z:Math.max(...z),back:Math.min(...z)})
   }
   if(!front.length)throw Error('Cannot measure the neck of this body.')
-  return {scale,collar,chest,waist,seat,bicep,cuff,tip,slope,front,ridge:{x:ridge.x,z:ridge.z},edge:{x:edge.x,z:edge.z},
+  return {scale,collar,chest,waist,seat,bicep,sleeves,tip,slope,front,ridge:{x:ridge.x,z:ridge.z},edge:{x:edge.x,z:edge.z},
     top:ridge.y+5*scale,chestY,waistY,hipY:hip.y,z:(ridge.z+edge.z)/2,neck,
-    arm:shoulder.distanceTo(elbow)+elbow.distanceTo(wrist),joint:shoulder.x}
+    joint:shoulder.x}
 }
 
 const placket=17,gap=8,stand=[30,37],cuffHeight=66,forward=28
@@ -221,19 +228,21 @@ export function draftShirt(body,frame,options={}){
     Right:{front:[['yoke',9,1,0],['frontRight',1],['frontRight',2]],back:[['yoke',10],['back',12,1,0],['back',11,1,0]]}
   }
   const length=chain=>chain.reduce((sum,[id,...e])=>sum+edgeLength(panels.find(p=>p.id===id),...e),0)
-  const target=(length(holes.Left.front)+length(holes.Left.back))/2+3*k
-  const w=(m.bicep+shirt.sleeveEase)/2
-  const cap=h=>[[0,0,w*.28,0],[w*.5,h*.44,w*.742,h*.924],[w,h]]
-  let lo=30*k,hi=230*k
-  for(let i=0;i<24;i++){
-    const h=(lo+hi)/2,q=cap(h).map(([x,y,cx,cy])=>({x,y,cx,cy}))
-    if(edgeLength({points:q},0)+edgeLength({points:q},1)<target)lo=h;else hi=h
-  }
-  const rise=(lo+hi)/2,wrist=(m.cuff+shirt.cuffEase)/2
-  // The shoulder joint is the origin of the arm. The cap starts at the tip.
-  const start=m.tip-m.joint,cuffTop=m.arm+shirt.sleeveLength+4*k-cuffHeight*k-start
-  const opening=wrist+27*k
+  const cuffButtons=[]
   for(const [index,id] of ['Left','Right'].entries()){
+    const sleeve=m.sleeves[id]
+    const target=(length(holes[id].front)+length(holes[id].back))/2+3*k
+    const w=(sleeve.bicep+shirt.sleeveEase)/2
+    const cap=h=>[[0,0,w*.28,0],[w*.5,h*.44,w*.742,h*.924],[w,h]]
+    let lo=30*k,hi=230*k
+    for(let i=0;i<24;i++){
+      const h=(lo+hi)/2,q=cap(h).map(([x,y,cx,cy])=>({x,y,cx,cy}))
+      if(edgeLength({points:q},0)+edgeLength({points:q},1)<target)lo=h;else hi=h
+    }
+    const rise=(lo+hi)/2,wrist=(sleeve.cuff+shirt.cuffEase)/2
+    // The shoulder joint is the origin of the arm. The cap starts at the tip.
+    const start=m.tip-sleeve.joint,cuffTop=sleeve.arm+shirt.sleeveLength+4*k-cuffHeight*k-start
+    const opening=wrist+27*k
     const s=id==='Left'?1:-1,x=1880+index*480
     const p=at(x,0),[,mid,end]=cap(rise)
     const placement=s>0?'leftArm':'rightArm'
@@ -245,6 +254,7 @@ export function draftShirt(body,frame,options={}){
     add('cuff'+id,id+' cuff',placement,x,-start,[
       p(-wrist,cuffTop),p(wrist,cuffTop),p(wrist,cuffTop+cuffHeight*k),p(-wrist,cuffTop+cuffHeight*k)
     ],{spacing:9})
+    cuffButtons.push({panel:'cuff'+id,...p(s*wrist*.55,cuffTop+cuffHeight*k*.5)})
     const front=s>0?[['sleeve'+id,1,1,0],['sleeve'+id,0,1,0]]:[['sleeve'+id,2],['sleeve'+id,3]]
     const back=s>0?[['sleeve'+id,2],['sleeve'+id,3]]:[['sleeve'+id,1,1,0],['sleeve'+id,0,1,0]]
     sewChains(panels,seams,holes[id].front,front)
@@ -278,8 +288,7 @@ export function draftShirt(body,frame,options={}){
   const buttons=[{panel:'collarStand',...q(gap,-low*.5)}]
   const first=neckEnd+62*k,last=hem(F)-125*k,rows=Math.max(1,Math.round((last-first)/(88*k)))
   for(let i=0;i<=rows;i++)buttons.push({panel:'placket',...c(0,mix(first,last,i/rows))})
-  for(const [index,id] of ['Left','Right'].entries())
-    buttons.push({panel:'cuff'+id,...at(1880+index*480,0)((index?-1:1)*wrist*.55,cuffTop+cuffHeight*k*.5)})
+  buttons.push(...cuffButtons)
   return {kind:'custom',shirt,panels,seams,pins:[],spacing:14,buttons:buttons.map(b=>({...b,size:11}))}
 }
 

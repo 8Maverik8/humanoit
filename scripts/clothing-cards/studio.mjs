@@ -110,11 +110,12 @@ function sew(id){
   g.setAttribute('position',new T.BufferAttribute(view.attrs.position,3))
   g.setAttribute('uv',new T.BufferAttribute(view.uv,2))
   for(const key of ['strain','damage','contact'])g.setAttribute(key,new T.BufferAttribute(view.attrs[key],1))
+  if(view.attrs.edgeDistance)g.setAttribute('edgeDistance',new T.BufferAttribute(view.attrs.edgeDistance,1))
   g.setIndex(new T.BufferAttribute(view.indices,1))
   g.computeVertexNormals()
-  const materials=pattern.groups.map(({id:region,start,count},i)=>{
+  const materials=pattern.groups.map(({id:region,start,count,topstitch},i)=>{
     g.addGroup(4*start,4*count,i)
-    return createGarmentMaterial(item.regions[region].material,{type:item.type,region})
+    return createGarmentMaterial(item.regions[region].material,{type:item.type,region,topstitch})
   })
   const mesh=new T.Mesh(g,materials)
   mesh.userData.type=item.type
@@ -162,6 +163,13 @@ function lights(scene,r,id){
   scene.add(key,rim,fill,new T.HemisphereLight(0xfffeff,0xf0e7e0,.44))
   scene.environment=jewelry?silver:studio
   scene.environmentIntensity=jewelry?.28:.78
+  if(id==='dressShirt'){
+    key.position.set(-3.1,3.5,2.9)
+    key.shadow.normalBias=.004*r
+    key.shadow.bias=-.00026*r
+    key.intensity=2.62;rim.intensity=2.1;fill.intensity=.61
+    scene.environmentIntensity=.60
+  }
   if(jewelry){
     key.intensity=1.4;rim.intensity=.8;fill.intensity=.27
   }

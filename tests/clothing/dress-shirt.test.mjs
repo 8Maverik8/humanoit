@@ -93,7 +93,9 @@ function crossings(p,mesh,surface){
 test('shirt sizing comes from the wearer and survives pose edits',()=>{
   const [a,b,c]=sizes.map(s=>wearer(...s)),m=measureShirt(a.body,a.frame)
   const large=measureShirt(b.body,b.frame),small=measureShirt(c.body,c.frame)
-  for(const key of ['collar','chest','waist','bicep','cuff','arm'])assert.ok(small[key]<m[key]&&m[key]<large[key],key)
+  for(const key of ['collar','chest','waist','bicep'])assert.ok(small[key]<m[key]&&m[key]<large[key],key)
+  for(const side of ['Left','Right'])for(const key of ['arm','cuff','bicep'])
+    assert.ok(small.sleeves[side][key]<m.sleeves[side][key]&&m.sleeves[side][key]<large.sleeves[side][key],side+key)
   a.frame.positions.fill(0)
   a.frame.joints=a.frame.joints.map(()=>0)
   assert.deepEqual(measureShirt(a.body,a.frame),m)
@@ -115,7 +117,7 @@ test('every fit sews into a closed shirt with a collar and two cuffs',()=>{
       const xs=p.panels.find(q=>q.id===id).points.map(q=>q.x)
       return Math.max(...xs)-Math.min(...xs)
     }
-    assert.ok(Math.abs(width('cuffLeft')-m.cuff-p.shirt.cuffEase)<1)
+    assert.ok(Math.abs(width('cuffLeft')-m.sleeves.Left.cuff-p.shirt.cuffEase)<1)
     assert.ok(width('collarStand')>m.collar)
   }
 })
@@ -179,6 +181,8 @@ test('buttons follow the cloth outside the solver and keep their own dye',()=>{
     strain:new Float32Array(n),damage:new Float32Array(n),contact:new Float32Array(n)}
   const view=displayMesh(cloth,mesh),{start,count}=mesh.groups.at(-1)
   view.sync(null,[])
+  assert.deepEqual(mesh.groups.filter(g=>g.topstitch).map(g=>g.id),['placket','cuffLeft','cuffRight'])
+  assert.ok(view.attrs.edgeDistance.every(Number.isFinite))
   assert.equal(view.indices.length,4*(start+count))
   assert.equal(4*count/3,buttonFaces*item.pattern.buttons.length)
   const p=view.attrs.position
@@ -236,4 +240,67 @@ test('a shirt tucks behind a fitted waistband and hangs freely above it',()=>{
     if(p[k+1]>.05){free++;assert.ok(Math.abs(p[k+2]-.03)<1e-6)}
   }
   assert.ok(free>100&&tail>10)
+})
+
+test('each sleeve follows the length and wrist of its own arm',()=>{
+  for(const [side,other,sign] of [['Right','Left',-1],['Left','Right',1]]){
+    const {body,frame,armStart}=wearer()
+    const before=draftShirt(body,frame),p=frame.restPositions,j=frame.restJoints
+    const hand=3*body.jointNames.indexOf(sign>0?'hand_l':'hand_r')
+    for(let i=armStart;i<p.length;i+=3){
+      if(sign*p[i]<.453)continue
+      const t=Math.min(1,(sign*p[i]-.453)/.217)
+      p[i]+=sign*.08*t
+      p[i+1]+=(p[i+1]-j[hand+1])*.16*t
+    }
+    j[hand]+=sign*.08
+    const after=draftShirt(body,frame)
+    const panel=(pattern,name)=>pattern.panels.find(a=>a.id===name)
+    for(const key of ['sleeve','cuff'])assert.deepEqual(panel(before,key+other),panel(after,key+other))
+    const start=panel(before,'cuff'+side).points,end=panel(after,'cuff'+side).points
+    assert.ok(Math.abs((end[0].y-start[0].y)-80)<1)
+    assert.ok(end[1].x-end[0].x>start[1].x-start[0].x)
+    assert.notDeepEqual(panel(before,'sleeve'+side),panel(after,'sleeve'+side))
+  }
+})
+
+test('a cloth panel called buttons still takes whole-garment dye and fabric',()=>{
+  const pattern={kind:'custom',spacing:30,panels:[{id:'buttons',points:[
+    {x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}]}],seams:[],pins:[]}
+  const item=createGarment('custom',{pattern})
+  editRegion(item,'whole','material','color','#aabbcc')
+  assert.equal(item.regions.buttons.material.color,'#aabbcc')
+  setFabric(item,'whole','denim')
+  assert.equal(item.regions.buttons.fabric,'denim')
+})
+
+test('Dynamic starts the shirt on the first moving pose, even after a raised-arm fitting',async t=>{
+  const {previewCloth}=await import('../../src/motion/preview-cloth.js')
+  const {patternSurface}=await import('../../src/clothing/loose.js')
+  const {body,frame,armStart}=wearer(),first=lowerArms(body,frame,armStart,64)
+  const item=sewnPreset({id:'dressShirt',name:'Dress shirt'},{body,frame})
+  const pattern=meshPattern(item.pattern,{body,frame,item})
+  const view=displayMesh(patternSurface(pattern,item),pattern)
+  const count=view.attrs.position.length/3
+  const layouts=[{meshes:[{id:item.id,count}]}]
+  const samples=[0,1].map(()=>{
+    const positions=[first.positions]
+    positions[6]=new Float32Array(count*3)
+    positions[6].set(pattern.positions)
+    return {id:0,positions,joints:first.joints,rotations:Float32Array.of(0,0,0,1),strain:[new Float32Array(count)]}
+  })
+  // Echo the solver's starting positions to isolate the pose transfer.
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    const data=JSON.parse(body),start=Buffer.from(data.positions,'base64')
+    return Response.json({result:Buffer.concat(Array(data.count).fill(start)).toString('base64'),stats:{backend:'cpu'}})
+  })
+  await previewCloth({body,model:frame,items:[item],rebuild:true},samples,layouts)
+  for(const [id,hand] of [['cuffLeft','hand_l'],['cuffRight','hand_r']]){
+    const {start,count}=pattern.groups.find(group=>group.id===id)
+    const ids=new Set(pattern.indices.subarray(start,start+count))
+    const center=new Vector3()
+    for(const i of ids)center.add(new Vector3().fromArray(samples[0].positions[6],3*i))
+    const wrist=new Vector3().fromArray(first.joints,3*body.jointNames.indexOf(hand))
+    assert.ok(center.divideScalar(ids.size).distanceTo(wrist)<.075,id)
+  }
 })

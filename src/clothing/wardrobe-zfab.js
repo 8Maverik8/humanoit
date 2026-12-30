@@ -124,7 +124,7 @@ export function applyZfab(item,key,bytes){
   const source=readZfab(bytes)
   const preview=physicalPreview(source)
   for(const [id,region] of Object.entries(item.regions)){
-    if(key==='whole'?id===buttonRegion:id!==key)continue
+    if(key==='whole'?id===buttonRegion&&item.pattern.buttons?.length:id!==key)continue
     region.zfab=structuredClone(source)
     Object.assign(region.physical,preview)
   }

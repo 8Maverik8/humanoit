@@ -3,7 +3,7 @@ import {draftShirt} from './dress-shirt.js'
 
 // Library garments cut to the measurements of their wearer. The result is
 // a normal sewn layer, open to pattern, fabric and region edits.
-const poplin={shader:'woven',color:'#dde1e7',roughness:.85}
+const poplin={shader:'woven',color:'#dde1e7',roughness:.85,weaveContrast:.035,weaveNormalStrength:.32,weaveTiling:18}
 const cloth={weight:125,bend:34,warp:92,weft:88,shear:60,damping:43}
 // A fused interlining keeps these parts crisp.
 const crisp={physical:{weight:170,bend:100,warp:100,weft:100,shear:100}}

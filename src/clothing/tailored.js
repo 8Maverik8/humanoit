@@ -1,5 +1,5 @@
 import {previewSurfaceMesh} from './preview-geometry.js'
-import {poseProjectGeometry} from './project-geometry.js'
+import {poseProjectGeometry,projectAnchorPose,preservesProjectShape,rigidClearance} from './project-geometry.js'
 import {nightDesigns} from './night.js'
 import {garmentSlot,templates,usesPulloverGrid} from './definitions.js'
 import {contactPanels,supportsPullover} from './pullover-contact.js'
@@ -12,6 +12,7 @@ import {bind} from './tailored-bind.js'
 import {bindGarment} from './leg-bind.js'
 import {createPoser} from '../posing/index.js'
 import {bodyColliders} from './cloth-contact.js'
+import {fittingBody} from './support.js'
 import {stretchCuts,cutPanels,project} from './stretch-fit.js'
 import {normals} from '../math/mesh.js'
 import {jacketBody} from './jacket-body.js'
@@ -89,7 +90,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   const group=new Group(),pins=new Map()
   let key,geometry,rest,ref,mesh,cut,pose,collar,base,positions,strain,cloth,last,drag,peak=0,dirty=false
   const support={triangles:body.triangles}
-  let contacts,previewPositions,previewNormals,worker
+  let contacts,previewPositions,previewNormals,worker,clearanceIssues=[],refAnchors,lastAnchors
   function cancelFit(){
     worker?.terminate()
     worker=null
@@ -161,9 +162,14 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     // edited pose can still have horizontal arms, so always pose from rest
     // and avoid cached library cuts and the current-frame refit shortcut.
     const canonical=item.type==='projectGarment'
-    const initial=canonical?null:prepared?.(body,model,frame,item)
+    const initial=canonical||preservesProjectShape(item)?null:prepared?.(body,model,frame,item)
     prepared=null
-    ref=initial?.ref??fittingPose(body,model,canonical)
+    // A saved pose can have horizontal arms and a turned head or foot.
+    // Bind rigid geometry to the same rest pose after reopening or refitting.
+    const bindRigid=preservesProjectShape(item)&&!!model.rest
+    ref=initial?.ref??fittingPose(body,model,canonical||bindRigid)
+    refAnchors=preservesProjectShape(item)?projectAnchorPose(body,ref,item):null
+    lastAnchors=null
     const next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
     const geo=new BufferGeometry()
     const materials=next.groups.map(({name,start,count},i)=>{
@@ -178,7 +184,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     original=applied=delta=null
     collar=item.type==='sweater'?bindSweaterCollar(body,ref,item,cut):null
     positions=cut.positions.slice()
-    contacts=initial?.contacts??(!still&&!body.dynamicPreview?new Float32Array(positions.length):null)
+    contacts=preservesProjectShape(item)?null:initial?.contacts??(!still&&!body.dynamicPreview?new Float32Array(positions.length):null)
     previewPositions=previewNormals=null
     base=initial?.base??positions.slice()
     strain=new Float32Array(cut.regions.length)
@@ -212,7 +218,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   // A new gesture, pose, project or garment update supersedes this job.
   function finishStretch(model,fit){
     const next=fittingPose(body,model)
-    const {positions:points,joints,stature,samples}=next
+    const {positions:points,joints,stature,tapes}=next
     const regions=Object.fromEntries(Object.entries(item.regions).map(([k,r])=>[k,{fit:r.fit}]))
     const job=worker=new Worker(new URL('./stretch-worker.js',import.meta.url),{type:'module'})
     job.onmessage=({data})=>{
@@ -236,8 +242,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       update(model,item,0)
       refresh?.(true)
     }
-    job.postMessage({body:{triangles:body.triangles,jointNames:body.jointNames},
-      ref:{positions:points,joints,stature,samples:{4:samples?.[4]}},item:{type:item.type,regions,geometry:item.geometry}})
+    job.postMessage({body:fittingBody(body),
+      ref:{positions:points,joints,stature,tapes},item:{type:item.type,regions,geometry:item.geometry}})
     positions.set(previewPositions)
     mesh.geometry.attributes.position.array=positions
     previewPositions=null
@@ -251,7 +257,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const changed=key!==signature||geometry!==item.geometry
     if(changed||rest!==model.restPositions){
       const fit=fitKey(model.restPositions,body,item)
-      if(item.type!=='projectGarment'&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
+      if(item.type!=='projectGarment'&&!preservesProjectShape(item)&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
         !pins.size&&!drag&&spreadArms(body,model)&&typeof Worker!=='undefined'){
         return finishStretch(model,fit)
       }
@@ -269,13 +275,20 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     if(usesPulloverGrid(item.type))supports=layers.filter(layer=>layer.contactSurface)
     settings=currentKey()
     let current
-    if(!still)current=null
+    if(!still||preservesProjectShape(item))current=null
     else if(body.dynamicPreview){
       const match=drape&&(drape.key===settings||drape.key===legacyFit+settings.slice(8))
       current=match&&drape.offsets.length===base.length/3*8&&drape.rotations.length===rotations.length?drape:null
       if(usesPulloverGrid(item.type))mesh.userData.preSettled=!!current
     }else current=still.choose(drape,settings,rotations,base.length,rest)
     let moved=!last||current!==applied,same=true
+    const anchorPose=refAnchors&&projectAnchorPose(body,frame,item)
+    if(anchorPose){
+      // A joint can rotate or translate without changing any body sample.
+      // In that case neither the no-op nor the canonical-cut shortcut is valid.
+      moved||=!lastAnchors||anchorPose.some((v,i)=>v!==lastAnchors[i])
+      same=anchorPose.every((v,i)=>v===refAnchors[i])
+    }
     if(current!==applied){
       applied=current
       delta=applied?readDrape(applied):null
@@ -295,6 +308,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     previewPositions=null
     if(!moved&&!dirty)return
     if(moved){
+      lastAnchors=anchorPose
       if(!last)last=p.slice()
       else last.set(p)
       if(same)base.set(cut.positions)
@@ -307,7 +321,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
       const tree=bodyColliders(support,{positions:p})[0].tree
-      project(tree,base,contacts,nightDesigns[item.type]?.clearance)
+      if(preservesProjectShape(item))clearanceIssues=rigidClearance(tree,base,cut.regions,.002,cut.indices)
+      else{clearanceIssues=[];project(tree,base,contacts,nightDesigns[item.type]?.clearance)}
       if(applied){
         original.set(base)
         if(rotations.every((v,i)=>Math.abs(v-applied.rotations[i])<1e-6)){
@@ -333,9 +348,12 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         peak=Math.max(peak,strain[i/3])
       }
     }
-    for(const [i,target] of pins)lift(i,target)
-    if(drag)lift(drag.index,drag.target)
-    if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
+    if(preservesProjectShape(item)){pins.clear();drag=null}
+    else{
+      for(const [i,target] of pins)lift(i,target)
+      if(drag)lift(drag.index,drag.target)
+      if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
+    }
     publish()
   }
   function publish(){
@@ -350,16 +368,17 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     dirty=false
   }
   return {group,update,previewSurface:still?undefined:previewSurface,bakeInput:still?bakeInput:undefined,rest:still,get baked(){return !!applied&&applied===item.drape&&applied.key===settings},dispose:clear,get cloth(){return cloth},get positions(){return positions},
-    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0}),
+    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0,rigidClearance:clearanceIssues}),
     pick(hit){
       if(hit.object!==mesh||!hit.face)return
       const {a,b,c,materialIndex}=hit.face,local=group.worldToLocal(hit.point.clone()),v=new Vector3()
       const dist=i=>v.fromArray(positions,i*3).distanceToSquared(local)
       return {index:[a,b,c].sort((i,j)=>dist(i)-dist(j))[0],region:cut.groups[materialIndex].name}
     },
-    pull(index,target){drag={index,target};dirty=true},
+    pull(index,target){if(preservesProjectShape(item))return false;drag={index,target};dirty=true},
     release(){drag=null;dirty=true},
     pin(index,enabled){
+      if(preservesProjectShape(item))return false
       const set=enabled??!pins.has(index)
       if(set)pins.set(index,positions.slice(index*3,index*3+3))
       else pins.delete(index)
