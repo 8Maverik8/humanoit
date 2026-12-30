@@ -19,7 +19,11 @@ export const curlSchema=z.strictObject({
   groups:z.array(title).min(1).max(128).optional().describe('Exact lock names, default to long locks')
 })
 const row=z.tuple([mm,mm,mm]).refine(([,a,b])=>b>a)
+const sections=z.array(z.tuple([z.number().positive().max(1),z.number().min(1).max(100),
+  z.number().min(1).max(60),z.number().min(-180).max(180)])).min(1).max(23)
+  .refine(rows=>rows.every(([u],i)=>!i||u>rows[i-1][0]),'Use increasing root-to-tip arc fractions.')
 const path=z.strictObject({
+  sections:sections.optional().describe('Rows of [arc fraction, width mm, depth mm, roll degrees]. The root stays fixed.'),
   curled:z.boolean().optional().describe('Preserve existing bends during shoulder contact without adding curl.'),
   variation:z.number().min(0).max(1).optional(),
   name:title,points:z.array(z.tuple([mm,mm,mm])).min(2).max(64),
