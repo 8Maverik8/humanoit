@@ -1,3 +1,4 @@
+import {imageMap} from './image-map.js'
 import {stockingDetail} from './stocking-pack.js'
 import {presetRegions} from './atelier.js'
 import {setPleats} from './pleated-skirt.js'
@@ -6,7 +7,8 @@ import {normalizePattern,validateGathers} from './pattern.js'
 // Bind against the active document at each read. A save replaces the checkpoint
 // while this inspector stays mounted. Imported items may have no checkpoint.
 import {attr,button,div,h,info,pressed,readFile,row,section,select,slider,span,toggle,tool} from '../app/ui.js'
-import {defaultRegion,editRegion,maxBandHeight,maxIndentation,packWardrobe,setBaseCoverage,syncRegions} from './wardrobe.js'
+import {checkTextureRoleEdit,defaultRegion,editRegion,maxBandHeight,maxIndentation,setBaseCoverage,syncRegions} from './wardrobe.js'
+import {checkWardrobeSize} from './wardrobe-size.js'
 import {materialControls,shaderOptions,stockingFoldSlot} from './shader-settings.js'
 import {damageHold,damageRegions,surfaceFamily,templates} from './definitions.js'
 import {canUpgradeSheerKnit,upgradeSheerKnit} from './stocking-material.js'
@@ -16,29 +18,12 @@ const find=(state,id)=>state?.wardrobe?.items.find(item=>item.id===id)
 const field=(key,label,min,max,step=1,unit='%',initial=0)=>({key,label,min,max,step,unit,default:initial})
 const swatches=['#211f29','#494857','#384761','#406b63','#7f354a','#bd8d70','#ece3d8']
 
-async function imageMap(file){
-  if(!['image/png','image/webp','image/jpeg'].includes(file.type))throw Error('Choose a PNG, JPEG or WebP image.')
-  if(file.size>24*1024*1024)throw Error('Choose a texture smaller than 24 MB.')
-  const bitmap=await createImageBitmap(file,{colorSpaceConversion:'none'})
-  try{
-    const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height))
-    const canvas=document.createElement('canvas')
-    canvas.width=Math.max(1,Math.round(bitmap.width*scale))
-    canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-    const context=canvas.getContext('2d')
-    context.imageSmoothingQuality='high'
-    context.drawImage(bitmap,0,0,canvas.width,canvas.height)
-    const src=canvas.toDataURL('image/png')
-    if(src.length>1500000)throw Error('This texture exceeds the map limit. Try a smaller image.')
-    return src
-  }finally{bitmap.close()}
-}
 
 function texture(ctx,label,value,write,builtIn){
   const image=h('img','garment-map')
   image.alt=''
   if(value)image.src=value
-  const tip=builtIn?'Use a custom normal map. Clear it to restore the built-in stocking pattern.':'PNG, JPEG or WebP · Fitted to 512 × 512 px'
+  const tip=builtIn?'Use a custom normal map. Clear it to restore the built-in stocking pattern.':'PNG, JPEG or WebP · Preserved up to 4096 × 4096 px'
   const load=button(value?'Replace':builtIn?'Built-in':'Load map',async()=>{
     const file=await readFile('image/png,image/webp,image/jpeg')
     if(!file||!load.isConnected)return
@@ -107,6 +92,10 @@ export function garmentFields(ctx,item,key,active){
     // edit so the editor rolls back invalid spacing and knife-pleat changes.
     if(target.pattern&&(!target.visible||s.look.clothing===false))validateGathers(target.pattern)
   },phase,{panel})
+  const finish=(target,s,change)=>{
+    checkTextureRoleEdit(s.wardrobe,target,change)
+    change(target)
+  }
   const preset=presetRegions(item)
   const initial=Object.fromEntries(Object.keys(item.regions).map(k=>[k,preset?.[k]??defaultRegion(item,k)]))
   const fields=(group,list)=>list.map(d=>{
@@ -116,8 +105,10 @@ export function garmentFields(ctx,item,key,active){
     if(item.type==='ribbon'&&key==='band'&&group==='fit'&&d.key==='height')
       return number(ctx,d,read,(value,phase)=>ui.ribbonHeight(id,value,phase))
     const write=(v,phase,panel)=>edit((target,s)=>{
-      editRegion(target,key,group,d.key,v)
-      if(d.type==='texture')packWardrobe(s.wardrobe)
+      const change=i=>editRegion(i,key,group,d.key,v)
+      if(d.key==='opacity'||d.key==='opacityCutout')finish(target,s,change)
+      else change(target)
+      if(d.type==='texture')checkWardrobeSize(s.wardrobe)
     },phase,panel)
     switch(d.type){
       case 'color':return color(ctx,d.label,()=>read(ctx.s),write)
@@ -134,8 +125,10 @@ export function garmentFields(ctx,item,key,active){
         const keys=regions.filter(k=>Object.hasOwn(item.regions[k][group],d.key))
         return number(ctx,d,read,write,{
           saved:s=>keys.map(k=>read(s,k)),
-          restore:base=>edit(target=>{
-            for(const k of keys)editRegion(target,k,group,d.key,read(base,k))
+          restore:base=>edit((target,s)=>{
+            const change=i=>{for(const k of keys)editRegion(i,k,group,d.key,read(base,k))}
+            if(d.key==='opacity')finish(target,s,change)
+            else change(target)
           })
         })
       }
@@ -169,7 +162,7 @@ export function garmentFields(ctx,item,key,active){
   if(active==='Material'){
     const shader=region.material.shader
     contents.push(div('garment-shader',row('Shader',select('Garment shader',shaderOptions,shader,
-      v=>edit(target=>editRegion(target,key,'material','shader',v),'commit',true)),'read-row')))
+      v=>edit((target,s)=>finish(target,s,i=>editRegion(i,key,'material','shader',v)),'commit',true)),'read-row')))
     if(canUpgradeSheerKnit(item))contents.push(div('garment-shader',
       button('Upgrade knit response',()=>edit(upgradeSheerKnit,'commit',true),'RefreshCw','secondary small',
         'Apply stretch thinning to all sheer knit regions on this garment. Undo to restore the original appearance.')))
