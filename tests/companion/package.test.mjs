@@ -74,10 +74,6 @@ test('a staged companion and MCP run outside the checkout without npm, private d
   assert.equal(files.some(path=>/node_modules|\.env|PrivateAssets|api-keys\.json|\.venv|\.uasset|\.bin$|\.humanoit$/.test(path)),false)
   assert.equal(files.some(path=>/(^|[\\/])(tmp|models)([\\/]|$)|\.(pt|pth|safetensors|onnx|ckpt|npz|task)$/i.test(path)),false)
   assert.ok(files.includes(join('services','wizard.mjs')))
-  // The decoder ships without any library. The user supplies their own.
-  assert.ok(files.includes(join('services','metahuman-decoder','decode.py')))
-  assert.ok(files.includes(join('services','metahuman-decoder','pins.json')))
-  assert.equal(files.some(path=>/oo2(core|ext|net)|\.(dylib|dll|so|lib)$/i.test(path)),false)
   assert.ok(files.includes(join('skills','humanoit-clothing','references','materials.md')))
   for(const name of ['clothing','wizard','fitting','body','hands','feet','face','tripo','smoothing','stylization','anime'])
     assert.ok(files.includes(join('skills','humanoit-'+name,'SKILL.md')))

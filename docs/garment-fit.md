@@ -51,6 +51,31 @@ is the body its author made it on. With it the garment is refitted to a
 character with the same vertices and skeleton. A wearer without a skin is
 refused, and so is version 2. Version 1 is stored as before.
 
+For an importer, use the existing single-item `.garment.json` envelope.
+Set the item's `type` to `projectGarment`. In `geometry.parts[0]`, supply a
+region name, XYZ `positions` in millimetres in the bind pose, and triangle
+`indices`. Put the following fields in `geometry.skin`.
+
+| Field | Value |
+|---|---|
+| `version` | `1` |
+| `joints` | Unique joint names matching the destination skeleton |
+| `bindJoints` | Flat XYZ triples **in metres**, one per joint, in the same space as the mesh |
+| `influences` | Fixed number of slots per vertex, from 1 to 12 |
+| `indices` | Base64 of little-endian unsigned 16-bit indices into `joints`, in vertex order |
+| `weights` | Same encoding and count as `indices`. Fill unused slots with zero weight and a valid index. Each vertex needs a positive total. Weights are normalized on import. |
+
+When refitting across builds, use [encodeWearer](../src/clothing/garment-wearer.js)
+on the source body's frame in metres in the same bind pose. Set the result
+as `geometry.wearer`. Keep this project data private. The
+[synthetic sleeve test](../tests/clothing/wearer-fit.test.mjs) shows the
+complete record and checks both arm poses after reopening. This input format
+requires a conversion step for a loose FBX or GLB.
+
+The live editor shows a joint-driven preview while a worker computes the
+refit. Judge the fit once the garment settles. Repeated body changes supersede
+older work and each finished fit follows the latest pose.
+
 The refit moves cloth with the skin around it. Beside skin of another part of
 the body, such as a wide skirt by the hands, cloth follows the nearest skin of
 its own part. With none of that in reach, or far from all skin, it follows its
@@ -65,8 +90,10 @@ the wearer, leaves the layer out and the panel names the reason.
 
 The `wearer` record is the shape of a body. A `.garment.json` with one cannot
 be saved, and the website keeps no outfit with one. Community presets take
-neither record. Model exports stop while the project holds a garment with a
-skin, hidden or not.
+neither record. Hide a garment with its own skin weights before exporting a
+model. Visible weighted garments prevent model export. Even when they are
+hidden, save the editable project separately. Local assembly omits the
+editable project so it cannot include the original wearer.
 
 The refit clears the skin in the rest pose only. A posed garment follows its
 joints and nothing collides it with the body, so skin can show in wide poses
@@ -88,7 +115,9 @@ shows `Imported map` instead of a picture.
 
 A garment uses up to 4 stored maps and a project up to 12, under 100 MB
 together. Each is a PNG of 1 to 4096 pixels a side. The bytes are not part of
-the wardrobe and do not count toward its budget. They are kept in the browser's
+the 32 MB wardrobe file. Stored maps and embedded images share one 512 MiB
+decoded texture budget, including mip levels. Identical texture and sampler
+pairs count once, including the two slots of a shared ORM image. They are kept in the browser's
 store and travel in the project archive under `assets/`, for as long as a slot
 or the look of the author names them.
 

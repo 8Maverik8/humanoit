@@ -260,7 +260,13 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
   const selected=new Map()
   // Set when a selection may be missing, so that its slot is not called absent.
   let partial=false
-  for(const item of asset.exports.filter(e=>instanceClasses.includes(e.cls))){
+  // Several instances can carry entirely different outfits. Keep reporting
+  // every selection, but only fit the sole instance or an unambiguous default.
+  const instances=asset.exports.filter(e=>instanceClasses.includes(e.cls))
+  const defaults=instances.filter(e=>e.name==='DefaultInstance')
+  const wearer=instances.length===1?instances[0]:defaults.length===1?defaults[0]:null
+  const outfit=new Map()
+  for(const item of instances){
     const source='instance: '+item.name
     try{
       const instance=readProperties(asset,item)
@@ -282,6 +288,10 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
         if(slot==='Character'||path==='None'||path==='None.None')continue
         if(!selected.has(slot))selected.set(slot,new Set())
         selected.get(slot).add(path)
+        if(item===wearer){
+          if(!outfit.has(slot))outfit.set(slot,new Set())
+          outfit.get(slot).add(path)
+        }
       }
     }catch(e){partial=true;add('slot selections','unread','not-applied',source,e.message)}
   }
@@ -293,7 +303,9 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
     else for(const path of selected.get(slot)){
       let reason=notCarried
       if(!groomSlots.includes(slot)&&!epic(path)){
-        if(result.garmentItems.length<maxGarments)result.garmentItems.push({slot,item:path})
+        if(!outfit.get(slot)?.has(path))reason=wearer?'Clothing from another instance was skipped.':
+          'Multiple instances have no unique default. Export one character instance with its clothing.'
+        else if(result.garmentItems.length<maxGarments)result.garmentItems.push({slot,item:path})
         else reason='Only '+maxGarments+' items of clothing are read.'
       }
       add(slot,'unread','not-applied',path,reason)

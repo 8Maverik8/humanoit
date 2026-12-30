@@ -2,15 +2,17 @@
 // to the preview. A missing wardrobe keeps the original Style project intact.
 import {nightDesigns} from './night.js'
 import {checkRigidObject,meshRegions,readProjectGeometry} from './project-geometry.js'
+import {buttonRegion} from './pattern-buttons.js'
 import {normalizeDrape} from './drape.js'
 import {createPattern,normalizePattern,validateGathers} from './pattern.js'
 import {isTextile,materialFields,normalizeMaterial,shaderDefaults} from './shader-settings.js'
+import {garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 import {normalizeZfab} from './wardrobe-zfab.js'
 import {fingers,toes} from '../extremities/controls.js'
 import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
 import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts} from './definitions.js'
 import {normalizeDamageBake,wardrobeVersion} from './damage-record.js'
-import {storedMap,storedMapIds} from './stored-maps.js'
+import {storedMap,storedMapIds,wardrobeTextureBudget} from './stored-maps.js'
 
 export {templates}
 
@@ -212,6 +214,12 @@ function panelRegion(whole,name){
   return {...region(name,whole.fabric),material:{...whole.material},physical:{...whole.physical},
     ...(whole.zfab?{zfab:structuredClone(whole.zfab)}:{})}
 }
+// Sewn-on buttons are not cut from the garment's cloth.
+function buttonsRegion(){
+  const r=region('Buttons','woven',{color:'#e9e6de'})
+  r.material=normalizeMaterial({...r.material,roughness:.27,weaveNormalStrength:0,weaveContrast:0},r.material)
+  return r
+}
 function normalizeRegion(base,source,maps,type,region,digit){
   if(!isRecord(source))return base
   if(source.zfab!=null)base.zfab=normalizeZfab(source.zfab)
@@ -313,7 +321,7 @@ function buildGarment(type,options,maps){
     item.pattern=options.pattern==null?createPattern(type):normalizePattern(options.pattern,type,true)
     if(item.pattern.kind!==type)throw Error('Pattern does not match its garment type.')
     syncRegions(item)
-    for(const panel of item.pattern.panels)normalizeRegion(item.regions[panel.id],read(options.regions,panel.id),maps)
+    for(const key of Object.keys(item.regions))if(key!=='whole')normalizeRegion(item.regions[key],read(options.regions,key),maps)
   }
   if(geometry?.skin){
     const author=readAuthor(options.author)
@@ -339,6 +347,7 @@ export function syncRegions(item){
     r.name=name
     next[key]=r
   }
+  if(item.pattern.buttons?.length)next[buttonRegion]=read(item.regions,buttonRegion)??buttonsRegion()
   item.regions=next
   if(!Object.hasOwn(next,item.region))item.region='whole'
   return item
@@ -405,6 +414,7 @@ function defaultRegions(item){
 export function defaultRegion(item,key=item.region){
   if(!Object.hasOwn(item.regions,key))throw Error('Select a garment region first.')
   const defaults=defaultRegions(item)
+  if(key===buttonRegion&&item.pattern?.buttons?.length)return buttonsRegion()
   return read(defaults,key)??panelRegion(defaults.whole,item.regions[key].name)
 }
 export function resetRegion(item,key=item.region,defaults){
@@ -437,9 +447,11 @@ export function applyFabric(target,id){
   target.material=newFinish(target.material,preset.shader)
   return target
 }
-function affected(item,key,all){
+export function affected(item,key,all){
   if(!Object.hasOwn(item.regions,key))throw Error('Select a garment region first.')
-  return key==='whole'&&all?Object.values(item.regions):[item.regions[key]]
+  if(key!=='whole'||!all)return [item.regions[key]]
+  // A new cloth or dye for the garment must not turn its buttons to fabric.
+  return Object.entries(item.regions).filter(([k])=>k!==buttonRegion||!item.pattern?.buttons?.length).map(([,r])=>r)
 }
 export function setFabric(item,key,id){
   for(const target of affected(item,key,true))applyFabric(target,id)
@@ -467,8 +479,8 @@ export function editRegion(item,key,group,property,value){
   return item.regions[key]
 }
 
-// Stored maps never count toward the wardrobe budget, so their number is
-// limited here.
+// Stored maps live outside wardrobe.json. Limit their count in addition
+// to checking the encoded bytes and the shared decoded texture budget.
 function checkStored(items){
   for(const item of items){
     const {length}=storedMapIds([item])
@@ -476,6 +488,26 @@ function checkStored(items){
     if(length>4)throw Error('Use up to 4 stored maps on one garment.')
   }
   if(storedMapIds(items).length>12)throw Error('Use up to 12 stored garment maps in one project.')
+}
+
+// Opacity, cutout and finish changes can allocate an extra copy of the
+// same image. Probe only those fields on detached regions before a live
+// edit. A slider tick within the same role need not repack the wardrobe.
+export function checkTextureRoleEdit(wardrobe,item,change){
+  if(!Object.values(item.regions).some(r=>r.material.opacityMap))return
+  const regions={}
+  for(const [key,r] of Object.entries(item.regions))regions[key]={...r,material:{...r.material}}
+  const staged={...item,regions}
+  change(staged)
+  for(const [key,{material}] of Object.entries(regions)){
+    if(!material.opacityMap)continue
+    const shoe=rigidShoeMaterial(item.type,key)
+    const role=m=>garmentTextureRole('opacityMap',m,shoe)
+    if(role(material)!==role(item.regions[key].material)){
+      packWardrobe({...wardrobe,items:wardrobe.items.map(i=>i===item?staged:i)})
+      return
+    }
+  }
 }
 
 // In the archive, store each image once even if panels share a print.
@@ -486,7 +518,7 @@ function textureTable(){
   function intern(uri){
     if(indices.has(uri))return indices.get(uri)
     size+=uri.length
-    if(uri.length>1.5e6||size>maxTextures)throw Error('Garment textures exceed the project budget.')
+    if(size>maxTextures)throw Error('Garment textures exceed the project budget.')
     const ref='@map:'+maps.length
     indices.set(uri,ref)
     maps.push(uri)
@@ -497,13 +529,15 @@ function textureTable(){
 export function packWardrobe(wardrobe){
   if(wardrobe==null)return undefined
   checkStored(wardrobe.items)
-  const {maps,intern}=textureTable()
+  const {maps,intern}=textureTable(),decoded=wardrobeTextureBudget()
   const items=wardrobe.items.map(item=>{
+    if(item.author)decoded.material(item.author.material)
     // Check gather density on hidden layers too, without rebuilding a mesh.
     if(item.pattern)validateGathers(item.pattern)
     const regions={}
     for(const [key,region] of Object.entries(item.regions)){
       const material={...region.material}
+      decoded.material(material,{type:item.type,region:key})
       for(const [id,val] of Object.entries(material)){
         if(typeof val==='string'&&val.startsWith('data:image/'))material[id]=intern(val)
       }
@@ -519,12 +553,13 @@ export function packWardrobe(wardrobe){
 export function normalizeWardrobe(input){
   if(input==null)return undefined
   if(!isRecord(input)||![1,2,3].includes(input.version)||!Array.isArray(input.items)||input.items.length>maxItems)throw Error('Invalid wardrobe or unsupported wardrobe version.')
-  const {intern}=textureTable()
+  const {intern}=textureTable(),decoded=wardrobeTextureBudget()
   if(input.maps!==undefined){
     if(!Array.isArray(input.maps))throw Error('Invalid garment texture table.')
     for(const uri of input.maps){
       if(typeof uri!=='string'||!uri.startsWith('data:image/'))throw Error('Invalid garment texture.')
       intern(uri)
+      decoded.check(uri)
     }
   }
   const result=createWardrobe()
@@ -533,12 +568,14 @@ export function normalizeWardrobe(input){
     if(!isRecord(item)||!safeId(item.id)||ids.has(item.id))throw Error('Invalid or duplicate garment ID.')
     ids.add(item.id)
     const garment=buildGarment(item.type,item,input.maps)
+    if(garment.author)decoded.material(garment.author.material)
     // Older stockings used twice the nylon thickness as their default.
     // Upgrade only that preset. A later explicit 0.7 mm edit must round-trip.
     const whole=garment.regions.whole
     if(item.type==='stocking'&&item.fitVersion==null&&whole.fabric==='hosiery'&&whole.fit.offset===.7)
       whole.fit.offset=stockingClearance
-    for(const r of Object.values(garment.regions)){
+    for(const [region,r] of Object.entries(garment.regions)){
+      decoded.material(r.material,{type:garment.type,region})
       for(const value of Object.values(r.material)){
         if(typeof value==='string'&&value.startsWith('data:image/'))intern(value)
       }

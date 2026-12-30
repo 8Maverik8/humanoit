@@ -9,13 +9,14 @@ import {stockingDetail} from './stocking-pack.js'
 import {receiveSoftbox} from '../studio/softbox.js'
 import {shaderOptions,materialFields,normalizeMaterial,stockingFoldSlot,isSheer} from './shader-settings.js'
 import {installFabric,knitShadowShader,readOrmRoughness} from './shader-glsl.js'
-import {storedMap} from './stored-maps.js'
+import {measureStoredMap,storedMap} from './stored-maps.js'
 // Read the store directly: storage.js would pull the whole editor into every
 // bundle which draws a garment.
 import {tx} from '../app/project-library.js'
 import {bindTwill} from './shader-twill.js'
 import {bindWool} from './shader-wool.js'
 import {bindTextile} from './shader-textile.js'
+import {garmentTextureRole,rigidShoeMaterial,rgbaMipBytes,maxDecodedMaps} from './texture-budget.js'
 
 export * from './shader-settings.js'
 
@@ -211,13 +212,23 @@ export function preserveCutoutSampling(texture){
   texture.needsUpdate=true
   return texture
 }
+// Local library restores bypass the archive reader. Reserve a stored image
+// before giving it to the browser. The resource key already includes the
+// sampler role, and disposal removes it from the live texture table.
+function reserveMap(resource,width,height,cutout=false){
+  const bytes=cutout?4*width*height:rgbaMipBytes(width,height)
+  let total=bytes
+  for(const other of textures.values())if(other!==resource)total+=other.bytes??0
+  if(total>maxDecodedMaps)return false
+  resource.bytes=bytes
+  return true
+}
 function assignImage(state,key,uri){
   // A compile-only material needs the map defines, never the image bytes.
   if(state.precompile)return
-  const srgb=key==='colorMap'||key==='emissionMap'
-  const cutoutOpacity=key==='opacityMap'&&state.settings?.opacity===1&&
-    (state.settings.opacityCutout===true||state.rigidShoe&&state.settings.shader==='leather')
-  const id=(srgb?'color:':cutoutOpacity?'cutout:':'data:')+uri
+  const role=garmentTextureRole(key,state.settings,state.rigidShoe)
+  const srgb=role==='color',cutoutOpacity=role==='cutout'
+  const id=role+':'+uri
   if(uri===state.images.get(key)?.uri&&id===state.images.get(key)?.resource.id)return
   releaseImage(state,key)
   if(!uri||typeof Image==='undefined')return
@@ -241,8 +252,11 @@ function assignImage(state,key,uri){
       image.onload=()=>{
         settle()
         if(!resource.listeners.size)return
-        const limit=stored?4096:512
-        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>limit||image.naturalHeight>limit)){
+        if(uri!==stockingFolds&&uri!==stockingWeave&&(image.naturalWidth>4096||image.naturalHeight>4096)){
+          resource.failed=true
+          return
+        }
+        if(uri.startsWith('data:image/')&&!reserveMap(resource,image.naturalWidth,image.naturalHeight,cutoutOpacity)){
           resource.failed=true
           return
         }
@@ -254,6 +268,8 @@ function assignImage(state,key,uri){
       if(stored)tx('assets','readonly',t=>t.get(stored)).then(bytes=>{
         if(!bytes)return image.onerror()
         if(!resource.listeners.size)return resolve()
+        const {width,height}=measureStoredMap(stored,bytes instanceof Uint8Array?bytes:new Uint8Array(bytes))
+        if(!reserveMap(resource,width,height))return image.onerror()
         url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}))
         image.src=url
       }).catch(image.onerror)
@@ -442,7 +458,7 @@ export function createGarmentMaterial(input,options={}){
   material.defaultAttributeValues={tearSupport:[0,0,0],occlusion:[0],ankleRest:[0,0,0],waleStrain:[0],knitMagnitude:[0],strain:[0],contact:[0],lift:[0],damage:[0],foot:[0],footBlend:[-1],edgeDistance:[1],toeClearance:[0],uv:[0,0]}
   const couture=['suntunic','sunveil','sandTop','sandShorts'].includes(options.type)&&!['gold','jewel','snaps'].includes(options.region)
   const interlock=couture&&['sandTop','sandShorts'].includes(options.type)
-  const rigidShoe=options.type==='projectShoes'||options.type==='projectProp'&&options.region==='shoe'
+  const rigidShoe=rigidShoeMaterial(options.type,options.region)
   const state={couture,interlock,rigidShoe,pleated:!!options.pleated,precompile:options.precompile,uniforms:newUniforms(),images:new Map()}
   const profile=surfaceProfile(options.type,options.region,design)
   if(profile&&textileURL(profile.name)){
@@ -459,6 +475,7 @@ export function createGarmentMaterial(input,options={}){
     ['hardware','eyelets','snaps'].includes(options.region)&&options.type!=='eyeletBelt'
   owners.set(material,state)
   if(metal)material.defines.CLOTH_TRIM=1
+  if(options.topstitch)material.defines.CLOTH_TOPSTITCH=1
   // Three includes define order in the program key. Reserve the slot
   // before any optional maps so fabric swaps can reuse the same program.
   material.defines.CLOTH_HOSIERY_SURFACE=0

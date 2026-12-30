@@ -19,13 +19,11 @@ If you missed the prompt or blocked access in Chrome, click the sliders icon bes
 
 If Companion stops, the editor shows **Start Companion again**. Use either copy button or the restart command printed in the terminal. The command verifies the installed release and starts it without downloading it again. It resumes unfinished tool setup when needed. Leave that terminal open. The editor reconnects automatically with a valid saved approval and never resubmits an interrupted job.
 
-When a feature connects to Companion, the editor checks package compatibility and the minimum security revision. Optional features check their own API when you use them. A different ZIP checksum, a new guide or an editor change alone never requires an update. If a newer capability is required, the editor requests the verified release. The CLI verifies and installs an update in a separate release directory, reloads its services and reconnects the tab using its existing approval. A temporary connection may need approval again after an update that brings new [permissions](#permissions). Active jobs defer the update until the next request for that capability. An interrupted or invalid update leaves the running release available.
+When a feature connects to Companion, the editor checks package compatibility and the minimum security revision. Optional features check their own API when you use them. A different ZIP checksum, a new guide or an editor change alone never requires an update. If a newer capability is required, the editor requests the verified release. The CLI verifies and installs an update in a separate release directory, reloads its services and reconnects the tab using its existing approval. Active jobs defer the update until the next request for that capability. An interrupted or invalid update leaves the running release available.
 
 The official CLI checks the manifest directly at `https://humanoit.dev/companion/manifest.json` and verifies the archive and installed files. Local development uses a separate channel. Both `npm run dev` and `npm run build:web` stage the local build under `~/Humanoit/Companion/.local`. A page on localhost can request only the staged digest. The CLI never takes a URL or command from a tab.
 
 If you see **Update Humanoit Companion**, finish active jobs and choose **Copy update command**. Press **Ctrl+C** in the terminal running Companion, run the copied command, leave it open and choose **Check again**. Reconnect if prompted. Older CLIs need this one-time upgrade. **Continue for now** keeps compatible features available. Source checkouts and standalone native launchers have a separate release lifecycle. The installer adds no login item. Previous releases, projects and private packages stay on disk.
-
-If an import asks you to update Companion, press **Ctrl+C** in the terminal running Companion, wait for **Start Companion again** (or choose **Connect** in **Settings → Integrations → Companion**), then choose **Copy Terminal command** (**Copy PowerShell command** on Windows). Run it, which gets the current release, leave that terminal open and import the file again.
 
 ## Where Companion keeps files
 
@@ -34,10 +32,9 @@ Everything Companion installs or downloads lives in one folder: `HUMANOIT_HOME` 
 | Folder | Contents |
 | --- | --- |
 | `Companion/<release>` | Installed releases |
-| `Tools` | Node.js downloaded by the install command when no compatible one is present |
+| `Tools` | Node.js downloaded when needed and any [Python installer archive](#if-the-python-installer-download-fails) you save here |
 | `PrivateAssets/Companion` | Character packages (`Packages`, `Imported`), saved connections (`connections.json`) and Nano Banana and Tripo job records (`hair-jobs`) |
 | `PrivateAssets/Epic`, `Speech`, `Motion`, `Models` | Local source packs and licensed models |
-| `PrivateAssets/Oodle`, or `HUMANOIT_OODLE` if set | Your own copy of the [Oodle library](packages.md#oodle-library). Companion reads it and never downloads it |
 | `Runtimes/safe-hair`, `Runtimes/cloth-bake`, `Runtimes/python` | Portrait hair runtime, cloth solvers and the Python that uv downloads for them |
 | `Caches/uv`, `Caches/warp`, `Caches/cloth-native` | uv downloads, Warp kernels and the compiled contact library |
 | `Logs` | `Companion.log` from the Mac launcher |
@@ -96,6 +93,16 @@ Do not delete the data root itself. `PrivateAssets` holds your character package
 | Nano Banana, Meshy and Tripo | The companion manages credentials and jobs locally. Cloud requests can send prompts or images to the selected provider and incur charges on the user's account. |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
 
+### If the Python installer download fails
+
+Companion uses Astral’s uv to install a private Python for portrait hair and character conversion. If the **Downloading the Python installer** step fails, try saving the same archive through your browser.
+
+1. Use the exact GitHub download link in the error. For Windows x64 with uv 0.12.23, the file is [uv-x86_64-pc-windows-msvc.zip](https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-pc-windows-msvc.zip). Keep the original filename and leave the archive packed.
+2. Create the folder shown in the error. For this version on Windows, enter `%USERPROFILE%\Humanoit` in File Explorer and create `Tools\uv-0.12.23` there. On macOS and Linux the default folder is `~/Humanoit/Tools/uv-0.12.23`. If you set `HUMANOIT_HOME`, use that folder in place of `~/Humanoit`.
+3. Copy the archive there and retry the original setup. For hair, review the terms and choose **Download** again. Companion checks the exact file size and SHA-256 before unpacking a temporary copy. If the file is incomplete or for another platform, replace it or remove it to resume automatic downloads.
+
+Only the installer download is skipped. Python, the required packages and any models still need a connection. You can delete the archive after setup. Leave your system Python and Node settings unchanged.
+
 ### Optional models and solvers
 
 **Packages** checks installed files. Choose **Set up editor files** and press **Download** once for every missing component. Progress covers the whole set. See the [package guide](packages.md) for the inventory, local installation paths and restrictions.
@@ -128,15 +135,9 @@ In the Clothing inspector, check the fit and device on the garment itself. **Met
 
 ## Shared architecture
 
-The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. The MetaHuman decoder accepts only a bounded list of compressed blocks and returns their bytes, without paths or file names, and only with its [permission](#permissions). It passes motion prompts to one port on this computer. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
+The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. It passes motion prompts to one port on this computer. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
 
-The [browser client](../src/platform/web/companion.js) waits for explicit use. An unpaired status request reveals the service identifier, protocol and support for remembering connections. Approval is a separate, non-embeddable loopback window. It validates the requested origin and uses a single-use challenge. The page verifies the popup, its origin and a random nonce. The grant is bound to the exact editor origin. The popup explicitly states when the grant can survive restarts. For a remembered connection, Companion stores the origin and a SHA-256 hash of the token in `~/Humanoit/PrivateAssets/Companion/connections.json`. This browser keeps the encrypted token in the site’s IndexedDB and checks it with Companion before use. Turning off remembering removes both saved records and leaves a temporary session in memory. Temporary sessions end on disconnect, page exit, Companion restart or after twelve hours. URLs and projects never include the grant. Approval grants the trusted editor access to the companion services, including provider settings, except those which need a [permission](#permissions). It does not authorize an MCP assistant to use them.
-
-### Permissions
-
-Some services stay closed to an approved editor until you allow them on a separate Companion page. Connections approved earlier do not have them either. The only one so far is unpacking compressed [MetaHuman packages](packages.md#oodle-library) with your Oodle library. When an import needs it, the editor offers to ask, and Companion's page names the site and what it will be able to do. The permission belongs to that connection and lasts as long as it does. **Disconnect** removes it.
-
-Turning on **Remember this connection** issues a new token, so Companion asks for the permission again. A remembered connection with a permission is stored in a form which an older Companion does not read. After going back to one, approve the editor again.
+The [browser client](../src/platform/web/companion.js) waits for explicit use. An unpaired status request reveals the service identifier, protocol and support for remembering connections. Approval is a separate, non-embeddable loopback window. It validates the requested origin and uses a single-use challenge. The page verifies the popup, its origin and a random nonce. The grant is bound to the exact editor origin. The popup explicitly states when the grant can survive restarts. For a remembered connection, Companion stores the origin and a SHA-256 hash of the token in `~/Humanoit/PrivateAssets/Companion/connections.json`. This browser keeps the encrypted token in the site’s IndexedDB and checks it with Companion before use. Turning off remembering removes both saved records and leaves a temporary session in memory. Temporary sessions end on disconnect, page exit, Companion restart or after twelve hours. URLs and projects never include the grant. Approval grants the trusted editor access to all companion services, including provider settings. It does not authorize an MCP assistant to use them.
 
 Preview workers use a dedicated [message channel](../src/platform/companion.js) to ask the owning tab for cloth jobs. The tab transfers the progress stream and keeps the grant. An automatic cache miss cannot open an installation dialog. [MCP](browser-and-mcp.md) has a separate one-time code and listener on port 5867, 15867 or 25867. The copied instructions include the installed executable and script paths, editor origin, selected port and guide URI. The agent gets only the editor tools exposed by the chosen session.
 

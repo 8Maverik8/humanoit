@@ -3,6 +3,15 @@
 import {unzipSync} from 'fflate'
 
 export const limits={archive:1024**3,entries:512,entry:384*2**20,total:1024**3,manifest:2**20}
+
+// A worker holds the full archive while reading it. Require an explicit
+// memory estimate before allowing large files, including on direct imports.
+export function packageSizeRefusal(size,deviceMemory=globalThis.navigator?.deviceMemory){
+  if(size>256e6&&(!Number.isFinite(deviceMemory)||deviceMemory<8))
+    return 'This device may not have enough memory for this package. Choose a .mhpkg file up to 256 MB.'
+  if(size>limits.archive)return 'This package is too large. Choose a .mhpkg file up to 1 GiB.'
+}
+
 const refused={
   CharacterAssembly:'assembled characters are not supported',
   SkeletalClothing:'clothing packages are not supported',

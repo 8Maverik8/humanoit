@@ -1,16 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createReader,canvasMap} from '../../src/metahuman/worker.js'
-import {blake3} from '../../src/metahuman/blake3.js'
-import {character,characterAsset,archive,manifest,body5,face,png,path,decompress,rawHash} from './fixture.mjs'
+import {character,characterAsset,archive,manifest,body5,face,png,path} from './fixture.mjs'
 
 const states={body:body5(),face:face(1)}
-const solid=(size=32)=>({width:size,height:size,stored:new Uint8Array(4*size*size).fill(255)})
+const solid=(size=32)=>({payload:{method:0},width:size,height:size,stored:new Uint8Array(4*size*size).fill(255)})
 const plain=records=>records.forEach(record=>{if(record)record.method=0})
 const file=bytes=>({name:'Hero.mhpkg',arrayBuffer:async()=>bytes.slice().buffer})
 
-// The page side of the protocol, with the given decompressor.
-async function run(bytes,{unpack,options,garments}={}){
+async function run(bytes,{options,garments}={}){
   const messages=[]
   let handle
   const done=new Promise(resolve=>{
@@ -18,16 +16,10 @@ async function run(bytes,{unpack,options,garments}={}){
       // Fails like a real postMessage when the message cannot be sent.
       const sent=structuredClone(message,{transfer:transfer??[]})
       messages.push(sent)
-      if(sent.id!==undefined)queueMicrotask(async()=>{
-        let p=0
-        const blocks=sent.sizes.map(([length,rawSize])=>({data:sent.data.subarray(p,p+=length),rawSize}))
-        try{handle({id:sent.id,data:await unpack({...sent,blocks}),hashChecked:false})}
-        catch(e){handle({id:sent.id,error:e.message,code:e.code})}
-      })
-      else if(sent.result||sent.garments||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+      if(sent.result||sent.garments||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
     },options)
   })
-  handle({file:file(bytes),decompress:!!unpack,...garments&&{garments}})
+  handle({file:file(bytes),garments})
   return {final:await done,messages}
 }
 
@@ -40,82 +32,42 @@ test('a package without compressed data opens without a decompressor',async()=>{
   assert.deepEqual(messages[0],{progress:0})
 })
 
-test('compressed data without a decompressor gives its own code',async()=>{
-  const {final}=await run(character({states}))
-  assert.equal(final.code,'decompressor')
-  assert.equal(final.result,undefined)
-})
-
-test('compressed buffers are unpacked by the page one at a time',async()=>{
-  const {final,messages}=await run(character({states,synthesized:{Normal:png(32,32)}}),{unpack:decompress})
-  assert.ok(!final.result.cannotAssemble)
-  const requests=messages.filter(message=>message.id!==undefined)
-  assert.deepEqual(requests.map(r=>r.id),requests.map((_,i)=>i+1))
-  assert.ok(requests.length>=2&&requests.every(r=>r.method===3&&r.sizes.length&&r.rawHash.length===32))
-})
-
-test('a failing decompressor leaves a report and no character',async()=>{
-  const {final}=await run(character({states}),{unpack:()=>{throw Error('broken')}})
-  assert.match(final.result.cannotAssemble,/Decompression failed · broken/)
-  assert.ok(final.result.cannotAssemble.length<=300)
-})
-
-// One buffer through the Worker's request, with the answer of the page.
-async function verified(raw,expected,answer,options={}){
-  let handle,sent
-  const read=async(bytes,{decompress})=>{
-    const out=await decompress({method:3,compressor:8,rawSize:raw.length,rawHash:expected,
-      blocks:[{data:new Uint8Array(1),rawSize:raw.length}]})
-    return {result:{report:[],warnings:[],cannotAssemble:null,slots:{},checked:out.hashChecked},images:{}}
+test('the worker checks package size before allocating the archive',async()=>{
+  let response
+  const read=createReader(message=>{response=message})
+  await read({file:{size:256e6+1,arrayBuffer:()=>assert.fail('oversized file read')}})
+  assert.match(response.error,/256 MB/)
+  const prior=Object.getOwnPropertyDescriptor(navigator,'deviceMemory')
+  Object.defineProperty(navigator,'deviceMemory',{configurable:true,value:8})
+  try{
+    await read({file:{size:1024**3+1,arrayBuffer:()=>assert.fail('oversized file read')}})
+    assert.match(response.error,/1 GiB/)
+  }finally{
+    if(prior)Object.defineProperty(navigator,'deviceMemory',prior)
+    else delete navigator.deviceMemory
   }
-  await new Promise(resolve=>{
-    handle=createReader(message=>{
-      if(message.id!==undefined)queueMicrotask(()=>handle({id:message.id,...answer}))
-      else if(message.progress===undefined){sent=message;resolve()}
-    },{read,...options})
-    handle({file:file(new Uint8Array(1)),decompress:true})
-  })
-  return sent
-}
+})
 
-test('a whole buffer is verified with BLAKE3, all 32 bytes of it',async()=>{
-  const raw=Uint8Array.from({length:3000},(_,i)=>i%251),expected=blake3(raw)
-  assert.equal((await verified(raw,expected,{data:raw})).result.checked,true)
-  for(const i of [0,31]){
-    const other=expected.slice()
-    other[i]^=1
-    assert.equal((await verified(raw,other,{data:raw,hashChecked:true})).error,'The unpacked data does not match its checksum.')
+test('compressed states and maps stop the import with the same explanation',async()=>{
+  const texture={...solid(),payload:{method:3}}
+  for(const bytes of [character({states}),character({states,records:plain,
+    overrides:{face:{Basecolor:path('T_D')}},textures:{T_D:texture}})]){
+    const {final,messages}=await run(bytes)
+    assert.equal(final.code,'compressed')
+    assert.match(final.error,/uncompressed character data/)
+    assert.equal(final.result,undefined)
+    assert.ok(messages.every(message=>message.id===undefined))
   }
-  const changed=raw.slice()
-  changed[2999]^=1
-  assert.match((await verified(raw,expected,{data:changed})).error,/does not match its checksum/)
-})
-
-test('a buffer without its hash keeps the answer of the page',async()=>{
-  const raw=new Uint8Array(8)
-  const options={hash:()=>assert.fail('There is nothing to compare with.')}
-  for(const hashChecked of [false,true])
-    assert.equal((await verified(raw,undefined,{data:raw,hashChecked},options)).result.checked,hashChecked)
-  assert.equal((await verified(raw,new Uint8Array(32),{error:'broken'},options)).error,'broken')
-})
-
-test('the report says which payloads were verified',async()=>{
-  const rows=async unpack=>(await run(character({states}),{unpack,options:{hash:raw=>unpack.hash(raw)}})).final.result.report
-  const state=list=>list.find(row=>row.part==='face state')
-  assert.equal(state(await rows(Object.assign(input=>decompress(input),{hash:rawHash}))).deviation,undefined)
-  const wrong=Object.assign(input=>decompress(input),{hash:()=>new Uint8Array(32)})
-  assert.match(state(await rows(wrong)).reason,/does not match its checksum/)
 })
 
 test('only the maps of the project are sent',async()=>{
-  const {final}=await run(character({states,
+  const {final}=await run(character({states,records:plain,
     synthesized:{Normal:png(32,32),Cavity:png(32,32),Body_Basecolor:png(32,32),Chest_Basecolor:png(32,32)},
     overrides:{face:{Basecolor:path('T_D'),Basecolor_Animated_CM1:path('T_N')}},
-    textures:{T_D:solid(),T_N:solid()}}),{unpack:decompress})
+    textures:{T_D:solid(),T_N:solid()}}))
   assert.deepEqual(Object.keys(final.images),[final.result.slots.Basecolor.texture])
   assert.deepEqual(Object.keys(final.result.synthesized),['Normal'])
-  const off=await run(character({states,enabled:false,overrides:{face:{Basecolor:path('T_D')}},textures:{T_D:solid()}}),
-    {unpack:decompress})
+  const off=await run(character({states,records:plain,enabled:false,overrides:{face:{Basecolor:path('T_D')}},textures:{T_D:solid()}}))
   assert.deepEqual(off.final.images,{})
 })
 
@@ -130,10 +82,10 @@ test('the rows and warnings which go back are capped',async()=>{
 })
 
 test('a package of another kind keeps the words of the reader',async()=>{
-  const {final}=await run(character({info:{assetType:'Groom',details:{}}}),{unpack:decompress})
+  const {final}=await run(character({info:{assetType:'Groom',details:{}}}))
   assert.equal(final.error,'Unsupported or damaged MetaHuman package · hair packages are not supported')
   const outfit=archive({'Hero.uasset':characterAsset()},manifest({assetType:'OutfitClothing'}))
-  assert.equal((await run(outfit,{unpack:decompress})).final.error,
+  assert.equal((await run(outfit)).final.error,
     'Unsupported or damaged MetaHuman package · clothing packages are not supported')
 })
 
@@ -206,7 +158,7 @@ test('the clothing is read on its own request and its arrays are moved to the pa
     await tools.encode({})
     return [{...items[0],used:[],clothing:{positions:wide.subarray(1,3),maps:{orm:{bytes:whole}}}}]
   }
-  const {final,messages}=await run(character({states}),{garments,unpack:decompress,
+  const {final,messages}=await run(character({states}),{garments,
     options:{read:noCharacter,clothes,encode}})
   assert.deepEqual(asked.items,garments)
   assert.ok(asked.pkg.read&&asked.tools.hash&&asked.tools.decompress)
@@ -219,19 +171,14 @@ test('the clothing is read on its own request and its arrays are moved to the pa
   assert.equal(wide.buffer.byteLength,16)
 })
 
-test('a clothing request which fails says why, and the reader gets the code of the decompressor',async()=>{
-  const failing=async(clothes,options={encode},unpack=decompress)=>
-    (await run(character({states}),{garments,unpack,options:{read:noCharacter,clothes,...options}})).final
+test('a clothing request which fails says why, including unsupported compressed data',async()=>{
+  const failing=async(clothes,options={encode})=>
+    (await run(character({states}),{garments,options:{read:noCharacter,clothes,...options}})).final
   assert.equal((await failing(async()=>[],{encode:undefined})).error,'This browser cannot prepare the garment maps.')
   const memory=async()=>{throw new RangeError('Array buffer allocation failed')}
   assert.equal((await failing(memory)).error,'Could not read this package. Close other projects and try again.')
-  const gone=()=>{throw Object.assign(Error('no library'),{code:'decompressor'})}
-  // The page ends the request on this code. The reader stops asking on it too.
-  const asks=async(pkg,items,{decompress})=>{
-    try{await decompress({method:3,compressor:8,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})}
-    catch(e){return [{...items[0],reason:e.message+', '+e.code}]}
-  }
-  assert.equal((await failing(asks,{encode},gone)).garments[0].reason,'no library, decompressor')
+  const asks=async(pkg,items,{decompress})=>decompress({})
+  assert.match((await failing(asks)).error,/Compressed MetaHuman data/)
 })
 
 test('the first request lists the clothing and reads none of it',async()=>{

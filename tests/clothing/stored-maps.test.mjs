@@ -237,6 +237,7 @@ test('an embedded image in the look of the author is dropped',()=>{
 })
 
 // What this wardrobe was written as before stored maps.
+const embedded=side=>'data:image/png;base64,'+base64(png(side))
 const written='{"version":1,"items":[{"id":"shirt","type":"projectGarment","name":"Shirt","visible":true,"side":"both",'+
   '"region":"whole","regions":{"whole":{"name":"Whole","fabric":"woven","material":{"shader":"woven","color":"#3c3230",'+
   '"opacity":1,"roughness":0.79,"metalness":0,"rotation":0,"normalStrength":1,"weaveTiling":12,'+
@@ -257,12 +258,12 @@ const written='{"version":1,"items":[{"id":"shirt","type":"projectGarment","name
   '"bulge":35,"grip":68,"recovery":160},"damage":{"enabled":false,"threshold":150,"rate":4}}},"geometry":{"version":3,'+
   '"parts":[{"region":"cloth","positions":[0,1000,0,100,1000,0,0,1100,0],"indices":[0,1,2]}],"skin":{"version":1,'+
   '"joints":["a"],"bindJoints":[0,1,0],"influences":1,"indices":"AAAAAAAA","weights":"////////"}}}],"selected":"shirt",'+
-  '"maps":["data:image/png;base64,AA==","data:image/png;base64,AQ=="]}'
+  '"maps":["'+embedded(1)+'","'+embedded(2)+'"]}'
 
 test('a wardrobe with embedded maps is written as before',async()=>{
-  const item=shirt(),map='data:image/png;base64,AA=='
+  const item=shirt(),map=embedded(1)
   Object.assign(item.regions.whole.material,{colorMap:map,roughnessMap:map})
-  item.regions.cloth.material.normalMap='data:image/png;base64,AQ=='
+  item.regions.cloth.material.normalMap=embedded(2)
   assert.equal(JSON.stringify(packWardrobe(only(item))),written)
   assert.equal(JSON.stringify(packWardrobe(normalizeWardrobe(JSON.parse(written)))),written)
   rows.clear()
@@ -288,10 +289,10 @@ const requested=async image=>{while(!image.src)await tick()}
 const load=(image,size=16)=>{image.naturalWidth=image.naturalHeight=size;image.onload()}
 const meshOf=material=>({traverseVisible:visit=>visit({isMesh:true,material})})
 
-test('data maps load up to 512 px and stored maps up to 4096 px, with their colour space',async t=>{
+test('embedded and stored maps load up to 4096 px with their colour space',async t=>{
   store()
   const images=pendingImages(t),revoked=t.mock.method(URL,'revokeObjectURL')
-  for(const [size,loads,payload] of [[512,true,'AA=='],[513,false,'AQ==']]){
+  for(const [size,loads,payload] of [[4096,true,'AA=='],[4097,false,'AQ==']]){
     const material=make({colorMap:'data:image/png;base64,'+payload})
     load(images.at(-1),size)
     assert.equal(garmentUniforms(material).g_colorMapSet.value,loads,String(size))
@@ -422,4 +423,55 @@ test('roughness and occlusion of an ORM image are replaced and cleared apart',as
   const ordinary=make({roughnessMap:other})
   assert.equal(fragment(shader=>ordinary.onBeforeCompile(shader)),usual)
   ordinary.dispose()
+})
+
+test('stored and embedded maps share the 512 MiB decoded budget across hidden layers, resets and edits',async()=>{
+  const list=Array.from({length:7},(_,i)=>png(4096,4096,64,80+i))
+  const ids=list.map(hash)
+  const s=state(ids)
+  const first=s.wardrobe.items[0],second=shirt({id:'second',visible:false})
+  s.wardrobe.items.push(second)
+  const ref=i=>'asset:'+ids[i]
+  Object.assign(second.regions.whole.material,{colorMap:ref(3),normalMap:ref(4),roughnessMap:ref(6)+':orm',occlusionMap:ref(6)+':orm'})
+  second.author={material:{...second.regions.whole.material,colorMap:ref(5)}}
+  const files=await projectFiles(s)
+  for(const bytes of list)files['assets/'+hash(bytes)]=bytes
+  const archive=zipSync(files)
+  rows.clear()
+  await assert.rejects(readProject(archive),/decoded project budget/)
+  assert.equal(rows.size,0)
+  await assert.rejects(validate(archive,hash),/incomplete or invalid/)
+  store(list)
+  await assert.rejects(bundle(s),/decoded project budget/)
+  delete second.author
+  // Six 4K mip chains fit by eight bytes. Paired ORM slots share a texture.
+  await bundle(s)
+  first.regions.cloth.material.colorMap=embedded(4096)
+  assert.throws(()=>packWardrobe(s.wardrobe),/decoded project budget/)
+  first.regions.cloth.material.colorMap=ref(1)
+  // The normal map now needs an additional sRGB resource.
+  assert.throws(()=>packWardrobe(s.wardrobe),/decoded project budget/)
+})
+
+test('a browser restore checks the live budget before decoding another stored PNG',async t=>{
+  const list=Array.from({length:7},(_,i)=>png(4096,4096,64,101+i))
+  store(list)
+  const images=pendingImages(t)
+  const materials=list.map(bytes=>make({colorMap:'asset:'+hash(bytes)}))
+  try{
+    await tick()
+    assert.equal(images.filter(image=>image.src).length,6)
+    assert.equal(garmentMapStatus(materials[6],'colorMap').failed,true)
+    assert.equal(images[6].src,undefined)
+    for(const image of images.slice(0,6))load(image,4096)
+    materials.shift().dispose()
+    materials.pop().dispose()
+    materials.push(make({colorMap:'asset:'+hash(list[6])}))
+    await tick()
+    assert.ok(images.at(-1).src)
+    load(images.at(-1),4096)
+    assert.equal(garmentMapStatus(materials.at(-1),'colorMap').ready,true)
+  }finally{
+    for(const material of materials)material.dispose()
+  }
 })

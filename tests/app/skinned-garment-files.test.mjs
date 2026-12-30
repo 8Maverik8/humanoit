@@ -23,7 +23,7 @@ registerHooks({load(url,context,next){
   return next(url,context)
 }})
 const {project}=await import('../../src/app/models.js')
-const {bundle,normalizeProject,readProject,saveOutfit,saveProject}=await import('../../src/app/storage.js')
+const {assemblyProjectFiles,bundle,normalizeProject,readProject,saveOutfit,saveProject}=await import('../../src/app/storage.js')
 const {exportAsset}=await import('../../src/app/export.js')
 const {voiceLibrary}=await import('../../src/app/voice-panel.js')
 const {run}=await import('../../src/automation/files.js')
@@ -121,8 +121,11 @@ test('a saved outfit worn on a second body is refitted there, or named as unfit'
 const models=['glb','obj','assembly','animation','game','vrm']
 const others=['csv','maps','faceMaps','faceCurves','bodyState','faceState','templates']
 
-test('every model export stops while the project holds such a garment, hidden or not',async()=>{
-  for(const item of [shirt(false),shirt(true,{visible:false})]){
+test('only visible weighted garments prevent model export',async()=>{
+  const hidden=shirt(true,{visible:false})
+  assert.deepEqual(await assemblyProjectFiles({wardrobe:{items:[hidden]}}),{})
+  for(const kind of [...models,'voice'])assert.equal(skinExportBlock([hidden],kind),undefined,kind)
+  for(const item of [shirt(false),shirt(true)]){
     const ctx={s:{engine:'epic',look:{},wardrobe:{items:[createGarment('boots'),item]}}}
     for(const kind of models)await assert.rejects(exportAsset(ctx,kind,()=>assert.fail(kind)),/skin weights/,kind)
     for(const kind of others)assert.equal(skinExportBlock(ctx.s.wardrobe.items,kind),undefined,kind)

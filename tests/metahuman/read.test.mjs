@@ -557,3 +557,17 @@ test('older trailers and engines 5.4 and 5.5 are read',async()=>{
     assert(out.states.body&&Buffer.from(out.states.body.bytes).equals(states.body),JSON.stringify(options))
   }
 })
+
+test('clothing follows only one default instance, never the union of outfits',async()=>{
+  const outfits=names=>read(archive({'Hero.uasset':asset({custom:[[characterGuid,1]],exports:[
+    {cls:'MetaHumanCharacter',name:'Hero',records:Array(4+faceSlots.length+bodySlots.length).fill(null)},
+    ...names.map((name,i)=>({cls:'MetaHumanCharacterInstance',name,
+      props:{SlotSelections:list([selection('Outfits',path('Shirt'+i))])}}))]})}))
+  const choice=await outfits(['Preview','DefaultInstance','Spare'])
+  assert.deepEqual(choice.garmentItems,[{slot:'Outfits',item:path('Shirt1')}])
+  assert.equal(entries(choice,'Outfits').filter(r=>/another instance/.test(r.reason)).length,2)
+  const ambiguous=await outfits(['A','B'])
+  assert.deepEqual(ambiguous.garmentItems,[])
+  assert.match(entries(ambiguous,'Outfits')[0].reason,/no unique default/)
+  assert.deepEqual((await outfits(['A'])).garmentItems,[{slot:'Outfits',item:path('Shirt0')}])
+})

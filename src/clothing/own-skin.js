@@ -142,8 +142,8 @@ export function seamNormals(skin,normals){
 
 // Exports without the worn mesh. Every other kind is blocked, a later one too.
 const bodyOnly=new Set(['csv','maps','faceMaps','faceCurves','bodyState','faceState','templates'])
-// A model file would take the garment without its own skinning, hidden or not.
+// Only visible layers contribute a mesh to the model.
 export function skinExportBlock(items,kind){
-  if(bodyOnly.has(kind)||!items?.some(item=>item.geometry?.skin))return
-  return 'A garment with its own skin weights cannot be exported in a model. Remove it from the wardrobe, or save the project.'
+  if(bodyOnly.has(kind)||!items?.some(item=>item.visible!==false&&item.geometry?.skin))return
+  return 'A garment with its own skin weights cannot be exported in a model. Hide it before exporting, or save the project.'
 }

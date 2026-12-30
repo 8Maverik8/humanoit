@@ -192,7 +192,7 @@ export async function addMetaHumanClothing(ctx,items,{start=ctx.s,read,signal=ne
           addGarment(next,'projectGarment',garment.options)
           checkWardrobeSize(next)
           const held=new Map([...maps,...garment.maps])
-          checkStoredMaps([...held.values()])
+          checkStoredMaps(held,next)
           wardrobe=next
           maps=held
           worn.push(i)

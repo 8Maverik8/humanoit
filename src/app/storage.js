@@ -1,3 +1,4 @@
+import {validateSet,encodeSet,decodeSet,accessoryBudget} from '../accessories/contract.mjs'
 import {validAge,setAge} from '../character/age.js'
 import {checkPipelines,isFillPipeline} from '../studio/preview-pipelines.js'
 import {globalScale} from '../character/global-scale.js'
@@ -48,6 +49,7 @@ import {validateFaceChroma} from '../skin/face-chroma.js'
 import {paintSlots,legacyTextureSlots} from '../studio/overrides.js'
 import {verifiedQuality} from '../studio/quality.js'
 import {normalizeCloseLights} from '../studio/close-light.js'
+import {backgroundSlot,checkedBackgroundAsset,checkedBackground,lightingResolution} from '../studio/background-settings.js'
 import {readViewpoint} from '../studio/view.js'
 import {validateGroom,retiredCut} from '../hair-studio/curves.js'
 import {project,names,faceSettings,lookFor,presetsFor} from './models.js'
@@ -60,6 +62,7 @@ import {validateSections} from '../survey/sections.js'
 import {mergeSections} from './section-editor.js'
 import {clamp,slug} from './ui.js'
 import {unzipSync,zipSync,strToU8,strFromU8} from 'fflate'
+import {projectArchiveLimit,projectArchiveBudget} from '../platform/project-file.js'
 
 const current='forma.current.v4'
 const json=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}}
@@ -126,7 +129,7 @@ export function normalizeProject(input,library){
   const engine=savedEngine(input)
   if(!plain(input)||!input.preset&&!input.targets)throw Error('Choose a Humanoit project or MetaHuman DNA file')
   // Garment images and pattern records have their own validation and size limits.
-  const {wardrobe,faceLibrary,lipLibrary,...ordinary}=input
+  const {wardrobe,accessories,faceLibrary,lipLibrary,...ordinary}=input
   // Only these fixed-size, validated charts can exceed the normal string
   // budget. Keep that budget even for matching keys elsewhere in the file.
   const maps={}
@@ -145,7 +148,15 @@ export function normalizeProject(input,library){
     ordinary.head={...ordinary.head}
     delete ordinary.head.partOffsets
   }
+  // The bounded attachment size can exceed the ordinary numeric limit.
+  // Validate only this exact slot, rather than broadening safe() globally.
+  const background=ordinary.attachments?.[backgroundSlot]
+  if(background!==undefined){
+    ordinary.attachments={...ordinary.attachments}
+    delete ordinary.attachments[backgroundSlot]
+  }
   const source=safe(ordinary)
+  if(background!==undefined)source.attachments[backgroundSlot]=checkedBackgroundAsset(background)
   if(offsets!==undefined)source.head.partOffsets={...offsets}
   if(plain(source.look))Object.assign(source.look,maps)
   const key=engine==='epic'&&source.version===3&&source.preset==='petite'?'asian':source.preset||'neutral'
@@ -164,6 +175,10 @@ export function normalizeProject(input,library){
     if(new Set(s.lipLibrary.map(row=>row.id)).size!==s.lipLibrary.length)throw Error('Duplicate lip preset identifier.')
   }
   if(engine==='epic'&&(source.startClip==='SunDance'||source.startClip==='Footsie'))s.startClip=source.startClip
+  if(accessories!==undefined){
+    if(engine!=='epic')throw Error('This accessory rig needs the original character engine.')
+    s.accessories=validateSet(accessories,source.attachments)
+  }
   if(wardrobe!=null){
     if(engine!=='epic')throw Error('An editable wardrobe needs the MetaHuman body.')
     s.wardrobe=normalizeWardrobe(wardrobe)
@@ -339,7 +354,9 @@ export function normalizeProject(input,library){
   if(typeof s.name!=='string')s.name=base.name
   s.name=s.name.trim().slice(0,80)||base.name
   if(!Object.hasOwn(engine==='momentum'?momentumPoses:poses,s.pose))s.pose=base.pose
-  if(!['nocturne','sand','daylight','graphite','softbox'].includes(s.look.light))s.look.light='nocturne'
+  if(!['nocturne','sand','daylight','graphite','softbox','none'].includes(s.look.light))s.look.light='nocturne'
+  if(!['nocturne','sand','daylight','graphite','softbox'].includes(s.look.sceneRigPreset))delete s.look.sceneRigPreset
+  if(s.look.environmentResolution!==undefined)s.look.environmentResolution=lightingResolution(s.look.environmentResolution)
   checkPipelines(s.look)
   for(const key of ['animeFace','drawingFit','calibrateDrawings','sideArmPose']){
     if(typeof s.look[key]!=='boolean')delete s.look[key]
@@ -371,13 +388,17 @@ export function normalizeProject(input,library){
   if('globalScale' in source)s.globalScale=globalScale(source)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
-  const slots=['outer','head','bottom','body','face','groom',...paintSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
+  const slots=['outer','head','bottom','body','face','groom',backgroundSlot,...paintSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
   for(const [slot,x] of Object.entries(s.attachments)){
     if(!plain(x)||typeof x.id!=='string'||!/^[0-9a-f]{64}$/.test(x.id))throw Error('Invalid attachment reference')
     if(voiceSlot(slot))checkVoice(slot,x)
     else if(performanceSlot(slot))checkPerformance(slot,x)
     else if(!slots.includes(slot))throw Error('Invalid attachment reference')
   }
+  if(s.attachments[backgroundSlot])s.attachments[backgroundSlot]=checkedBackgroundAsset(s.attachments[backgroundSlot])
+  const sceneBackground=checkedBackground(s.look.sceneBackground,s.attachments[backgroundSlot],{stored:true})
+  if(sceneBackground)s.look.sceneBackground=sceneBackground
+  else delete s.look.sceneBackground
   validatePoseCharts(s.attachments)
   if(s.attachments.mapFaceChroma)validateFaceChroma(s.attachments.mapFaceChroma)
   validateRig(s)
@@ -414,6 +435,7 @@ export function forkProjectHistory(from,id){
 
 export async function saveProject(state,thumb,id=crypto.randomUUID(),copyHistory=false,cloth=[]){
   // Use the same wardrobe version locally as in the portable project.
+  if(state.accessories)encodeSet(state.accessories,state.attachments)
   if(state.wardrobe)state={...state,wardrobe:checkWardrobeSize(state.wardrobe).data}
   // Fork only the recipes, in the same transaction as the new project.
   await tx('projects','readwrite',(projects,t)=>{
@@ -623,8 +645,13 @@ function readDocument(bytes){
   return doc
 }
 export async function projectFiles(s){
-  const {wardrobe,faceLibrary,lipLibrary,...doc}=s
+  const {wardrobe,accessories,faceLibrary,lipLibrary,...doc}=s
   const files={}
+  if(accessories?.length){
+    const data=encodeSet(accessories,s.attachments)
+    files['accessories.json']=data
+    doc.accessoriesHash=await digest(data)
+  }
   if(faceLibrary?.length){
     const data=strToU8(JSON.stringify(faceLibrary))
     if(data.length>48e6||faceLibrary.length>64)throw Error('Reduce the number of project faces before exporting.')
@@ -652,6 +679,9 @@ export async function projectFiles(s){
   return files
 }
 export function assemblyIncludesProject(s){
+  // A hidden weighted layer can still contain the original wearer's shape
+  // and references to private maps. Keep those in the editable project.
+  if(s.wardrobe?.items?.some(item=>item.geometry?.skin))return false
   return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 
@@ -673,12 +703,15 @@ export async function assemblyProjectFiles(s,read=getAsset){
 export async function garmentMapFiles(wardrobe){
   const ids=storedMapIds(wardrobe?.items)
   const list=await Promise.all(ids.map(async id=>new Uint8Array(await getAsset(id))))
-  checkStoredMaps(list)
+  checkStoredMaps(new Map(ids.map((id,i)=>[id,list[i]])),wardrobe)
   return Object.fromEntries(ids.map((id,i)=>['assets/'+id,list[i]]))
 }
 export async function bundle(s,thumbnail){
   const files=await projectFiles(s)
-  for(const item of Object.values(s.attachments||{}))files['assets/'+item.id]=new Uint8Array(await getAsset(item.id))
+  for(const item of Object.values(s.attachments||{})){
+    const data=await getAsset(item.id)
+    files['assets/'+item.id]=data instanceof Uint8Array?data:new Uint8Array(data)
+  }
   Object.assign(files,await garmentMapFiles(s.wardrobe))
   if(thumbnail)files['thumbnail.jpg']=Uint8Array.from(atob(thumbnail.split(',')[1]),c=>c.charCodeAt(0))
   // Transfer the freshly serialized files and IndexedDB asset copies, but
@@ -712,14 +745,14 @@ async function prepareOlderProject(state,files,changed){
 }
 
 export async function readProject(bytes,library,{referencesOnly=false,faceOnly=false}={}){
-  if(bytes.byteLength>256e6)throw Error('The project is too large to load in this browser')
+  if(bytes.byteLength>projectArchiveLimit)throw Error('The project is too large to load in this browser')
   if(bytes[0]===80&&bytes[1]===75){
-    let total=0
+    const budget=projectArchiveBudget(bytes)
     const files=unzipSync(bytes,{filter:f=>{
-      if(f.name!=='project.json'&&(faceOnly||!['faces.json','lips.json','wardrobe.json'].includes(f.name)&&!/^assets\/[a-f0-9]{64}$/.test(f.name)))return false
-      total+=f.originalSize
+      if(f.name!=='project.json'&&(faceOnly||!['faces.json','lips.json','wardrobe.json','accessories.json'].includes(f.name)&&!/^assets\/[a-f0-9]{64}$/.test(f.name)))return false
+      budget(f)
       if(f.name==='lips.json'&&f.originalSize>lipLibraryBudget)throw Error('The lip preset library exceeds the project budget.')
-      if(total>350e6||f.name==='faces.json'&&f.originalSize>48e6||f.name==='wardrobe.json'&&f.originalSize>wardrobeBudget||f.name==='project.json'&&f.originalSize>projectBudget+lipBudget)throw Error('This archive exceeds the local project budget')
+      if(f.name==='accessories.json'&&f.originalSize>accessoryBudget||f.name==='faces.json'&&f.originalSize>48e6||f.name==='wardrobe.json'&&f.originalSize>wardrobeBudget||f.name==='project.json'&&f.originalSize>projectBudget+lipBudget)throw Error('This archive exceeds the local project budget')
       return true
     }})
     if(!files['project.json'])throw Error('The ZIP has no Humanoit project')
@@ -737,6 +770,12 @@ export async function readProject(bytes,library,{referencesOnly=false,faceOnly=f
       if(!data||await digest(data)!==doc?.lipLibraryHash)throw Error('The lip library is incomplete.')
       doc.lipLibrary=JSON.parse(strFromU8(data))
       delete doc.lipLibraryHash
+    }
+    if(doc?.accessoriesHash!==undefined||files['accessories.json']){
+      const data=files['accessories.json']
+      if(!data||await digest(data)!==doc?.accessoriesHash)throw Error('The accessory set is incomplete.')
+      doc.accessories=decodeSet(data,doc.attachments)
+      delete doc.accessoriesHash
     }
     if(doc?.wardrobeHash!==undefined||files['wardrobe.json']){
       const data=files['wardrobe.json']
@@ -763,7 +802,7 @@ export async function readProject(bytes,library,{referencesOnly=false,faceOnly=f
     }
     const maps=referencesOnly?[]:storedMapIds(s.wardrobe?.items)
     for(const id of maps)await check(id,'garment-map.png')
-    checkStoredMaps(maps.map(id=>files['assets/'+id]))
+    checkStoredMaps(new Map(maps.map(id=>[id,files['assets/'+id]])),s.wardrobe)
     for(const file of wanted)await storeAsset(...file)
     if(web&&!referencesOnly&&s.engine==='epic')return prepareOlderProject(s,files,s.preset!==previous)
     return s

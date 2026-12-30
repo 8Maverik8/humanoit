@@ -778,12 +778,19 @@ export function wearerFit({geometry,points,triangles,body,model}){
   return out
 }
 
+// Only these steering arrays are needed on the editor thread. The full
+// binding also contains a search function that cannot leave the worker.
+export function fitForPreview(input){
+  const positions=wearerFit(input)
+  const {rowStart,rowIds,rowWeights,trust,fallback}=bindings.get(input.geometry).binding
+  return {positions,binding:{rowStart,rowIds,rowWeights,trust,fallback}}
+}
+
 // While the body is dragged: adds to the points on screen the movement of the
 // skin which steers them, or of their joints, as the refit does. delta: the
 // displacement of each body vertex. Returns whether any point moved; false
 // without a fit of this garment.
-export function followWearer(geometry,delta,scale,out){
-  const binding=bindings.get(geometry)?.binding
+export function followWearer(geometry,delta,scale,out,binding=bindings.get(geometry)?.binding){
   if(!binding)return false
   const {rowStart,rowIds,rowWeights,trust,fallback}=binding
   const shifts=fallback&&meanShifts(fallback.sets,delta),shift=[0,0,0]

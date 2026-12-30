@@ -22,7 +22,9 @@ import {Vector3} from 'three'
 import {createDraft} from './draft.js'
 import {checkPortable} from './garment-wearer.js'
 import {storedMapIds} from './stored-maps.js'
-import {addGarment,createWardrobe,editRegion,normalizeWardrobe,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {addGarment,createWardrobe,editRegion,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {readGarmentFile} from './garment-file.js'
+import {checkWardrobeSize} from './wardrobe-size.js'
 import {attr,button,div,download,h,icon,pressed,readFile,slug,span} from '../app/ui.js'
 import {bindGarmentGestures} from './gestures.js'
 import './workspace.css'
@@ -356,7 +358,7 @@ export function clothingWorkspace(ctx){
           }
           stage.render()
         }
-        const instance=createLayer(body,item,frame,layers.length,()=>ctx.model,refresh,library.read)
+        const instance=createLayer(body,item,frame,layers.length,()=>ctx.model,refresh,library.read,!publication)
         const cached=ctx.saved.find(row=>row.id===ctx.saveId)?.cloth?.find(entry=>entry.id===item.id)
         const previous=publication?.get(item.id)?.instance.rest?.snapshot().preview
         if(previous||cached?.preview)instance.rest?.apply(previous??cached.preview)
@@ -487,7 +489,7 @@ export function clothingWorkspace(ctx){
   // the test, solver buffers, pins and draft contact on both success and failure.
   function committed(fn,forceStill=false){
     if(publication)return fn()
-    const testing=tests.hasDraft()||instances().some(({instance:g})=>g.pinCount||g.pulling||g.active||g.pinIndices?.().length)
+    const testing=tests.hasDraft()||instances().some(({instance:g})=>g.pinCount||g.pulling||g.active||g.refitting||g.pinIndices?.().length)
     if(!stage||!forceStill&&!testing&&overlay==='none'&&!ctx.dynamics.recovering())return fn()
     const old=stage.model,look=stage.look,saved=new Map(records)
     publication=saved
@@ -769,11 +771,7 @@ export function clothingWorkspace(ctx){
         importer=await import('./wardrobe-zmod.js')
         item=importer.readZmod(await file.arrayBuffer(),stats=>{omitted=stats.omittedJoins})
       }else{
-        const wardrobe=normalizeWardrobe(JSON.parse(await file.text()))
-        if(wardrobe?.items.length!==1)throw Error('Choose one saved garment.')
-        if(storedMapIds(wardrobe.items).length)
-          throw Error('This garment names maps stored in another project. Open that project instead.')
-        item=wardrobe.items[0]
+        item=await readGarmentFile(JSON.parse(await file.text()))
       }
       if(ctx.s!==project||!editing()||append&&selected()!==target)return
       ctx.edit(s=>{
@@ -783,7 +781,7 @@ export function clothingWorkspace(ctx){
           target.visible=true
           applied=target
         }else applied=addGarment(w,item.type,{...item,id:crypto.randomUUID(),visible:true})
-        packWardrobe(w)
+        checkWardrobeSize(w)
         ui.showOutfit()
         s.look.clothing=true;s.look.shade='studio'
         if(item.type==='stocking')s.look.stockings=0
