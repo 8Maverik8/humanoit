@@ -23,10 +23,15 @@ npm run dev
 
 The files come from `humanoit.dev`, the same source that the hosted editor uses. The download is about 83 MB. Run the command again at any time. It keeps each file that has a valid hash and downloads only the files that are missing or changed.
 
+## Optional face presets
+
+The default setup leaves the local library empty. For Sora 05 and Lexi, run `npm run setup:local -- --faces-only` in the checkout after the first setup. Review the [Humanoit content terms](https://humanoit.dev/licenses/index.html#library) at the prompt. The command verifies about 2.7 MB of presets and previews from humanoit.dev in the existing private Library folder. It leaves your character files and settings unchanged. Reload the editor and choose **Face → Shape → Face presets**. Repeat the command to repair missing or damaged files.
+
 ## Options
 
 | Option | Use |
 |---|---|
+| `--faces-only` | Install just Sora 05 and Lexi in the existing preview. Uses the official library and cannot be combined with `--source`. |
 | `--home <directory>` | Use this directory. The command does not ask. |
 | `--source <url>` | Download from this URL instead of `https://humanoit.dev/character`. |
 | `--yes` | Accept the default directory. The command does not ask for it. This does not accept the terms. |

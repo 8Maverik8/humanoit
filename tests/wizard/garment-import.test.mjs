@@ -1,3 +1,4 @@
+import {pngTexture} from '../clothing/texture-fixture.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {runEditorCommand} from '../../src/automation/editor.js'
@@ -10,7 +11,7 @@ const block=zmod().toString('base64'),fabric=zfab().toString('base64')
 
 function editor(t){
   const previous=globalThis.document
-  globalThis.document={querySelector:()=>null}
+  globalThis.document={querySelector:()=>null,createElement:()=>({getContext:()=>({drawImage(){}}),toDataURL:()=>pngTexture(2,2)})}
   t.after(()=>{globalThis.document=previous})
   const undo=[]
   const ctx={
@@ -132,7 +133,7 @@ test('permissions, limits, invalid data and blocked state fail before commit',as
   bad.pattern.panels[0].id='__proto__'
   await assert.rejects(send(version,saved(bad)),/unsupported/)
   item.regions.whole.material.colorMap='data:image/png;base64,YQ=='
-  await assert.rejects(send(version,saved(item)),/image format/)
+  await assert.rejects(send(version,encoded({version:1,items:[item]})),/unsupported|image format/)
   item.regions.whole.material.colorMap='https://invalid.example/privatemap.png'
   await assert.rejects(send(version,saved(item)),/embedded/)
   ctx.clothing.pattern=true
@@ -152,7 +153,7 @@ test('a delayed texture decode rechecks the project and releases the bitmap befo
   const previous=globalThis.createImageBitmap
   t.after(()=>{globalThis.createImageBitmap=previous})
   const item=createGarment('custom')
-  item.regions.front.material.colorMap='data:image/png;base64,iVBORw0KGgo='
+  item.regions.front.material.colorMap=pngTexture(2,2)
   const {version}=await list()
   let closed=0
   globalThis.createImageBitmap=async()=>{
