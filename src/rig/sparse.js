@@ -32,10 +32,11 @@ function orderImages(images,views,contents){
   for(const image of images)if(move.has(image.bufferView))image.bufferView=move.get(image.bufferView)
 }
 
-export function compactGlb(bytes,{orderTextures=false,posed=false}={}){
+export function compactGlb(bytes,{orderTextures=false,posed=false,restoreImages}={}){
   const {json,bin}=chunks(bytes)
   const views=json.bufferViews
   const contents=views.map(q=>bin.subarray(q.byteOffset||0,(q.byteOffset||0)+q.byteLength))
+  restoreImages?.(json,contents)
   if(orderTextures&&json.images?.length)orderImages(json.images,views,contents)
   if(posed)return repack(json,contents,new Map())
   // glTF skinning is in world space. Keep skinned meshes at scene level so

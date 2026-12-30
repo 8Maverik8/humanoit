@@ -64,6 +64,7 @@ const bundledSources=new Set([...entries,'services/humanoit-home.mjs','src/platf
   'src/automation/face-groom-protocol.js',
   'src/automation/tool-catalog.js','src/automation/hair-guidance.js','src/automation/design-protocol.js','src/hair-studio/design/schema.js',
   'src/studio/preview-fields.js','src/automation/controls-protocol.js','src/automation/files-protocol.js','src/rig/bone-names.js','src/automation/fit-protocol.js','src/automation/headfit-protocol.js','src/platform/project-file.js',
+  'src/accessories/contract.mjs',
   ...['dna','geometry','rig','archive'].map(name=>'services/character-body/'+name+'.mjs')])
 
 async function bundleMcp(stage){
@@ -103,6 +104,7 @@ async function bundleMcp(stage){
       notices.push(notice.replace(/^\/\/ ?/gm,''))
     }
   }
+  notices.push('Humanoit Plugin Suite · accessory project validation',(await read('src/accessories/LICENSE')).trim())
   await writeFile(join(stage,'mcp/Dependencies.txt'),notices.join('\n\n')+'\n')
 }
 
