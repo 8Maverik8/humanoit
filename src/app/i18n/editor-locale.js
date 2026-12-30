@@ -74,7 +74,7 @@ function apply(definition){
 }
 export async function initLocale(){
   const requested=new URLSearchParams(location.search).get('lang')
-  apply(await loadLocale(preferredLocale(requested,pref('language'),...(navigator.languages??[navigator.language]))))
+  apply(await loadLocale(preferredLocale(requested,pref('language'))))
 }
 export function currentLanguage(){return language}
 export function applyLanguage(definition){

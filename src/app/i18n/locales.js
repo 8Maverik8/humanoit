@@ -23,14 +23,12 @@ export async function loadLocale(id){
   return entry.load()
 }
 
-// English is the source language and the fallback. Startup priority is a
-// ?lang= link, then the saved Settings choice, then the browser languages:
-// the first supported tag wins, so a Vietnamese browser opens in Vietnamese.
+// Only explicit links and saved preferences override English.
 export function preferredLocale(...ids){
   for(const id of ids){
     const entry=findLocale(id)
     if(entry)return entry.id
-    // Browser tags carry a region ("vi-VN", "de-AT"); match the language part.
+    // Explicit links can carry a region ("vi-VN", "de-AT"); match the language part.
     if(typeof id==='string'){
       const language=findLocale(id.split('-')[0])
       if(language)return language.id

@@ -20,7 +20,9 @@ import {createLayer,underLayer} from './layers.js'
 import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
-import {addGarment,createWardrobe,editRegion,normalizeWardrobe,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {addGarment,createWardrobe,editRegion,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {readGarmentFile} from './garment-file.js'
+import {checkWardrobeSize} from './wardrobe-size.js'
 import {attr,button,div,download,h,icon,pressed,readFile,slug,span} from '../app/ui.js'
 import {bindGarmentGestures} from './gestures.js'
 import './workspace.css'
@@ -764,9 +766,7 @@ export function clothingWorkspace(ctx){
         importer=await import('./wardrobe-zmod.js')
         item=importer.readZmod(await file.arrayBuffer(),stats=>{omitted=stats.omittedJoins})
       }else{
-        const wardrobe=normalizeWardrobe(JSON.parse(await file.text()))
-        if(wardrobe?.items.length!==1)throw Error('Choose one saved garment.')
-        item=wardrobe.items[0]
+        item=await readGarmentFile(JSON.parse(await file.text()))
       }
       if(ctx.s!==project||!editing()||append&&selected()!==target)return
       ctx.edit(s=>{
@@ -776,7 +776,7 @@ export function clothingWorkspace(ctx){
           target.visible=true
           applied=target
         }else applied=addGarment(w,item.type,{...item,id:crypto.randomUUID(),visible:true})
-        packWardrobe(w)
+        checkWardrobeSize(w)
         ui.showOutfit()
         s.look.clothing=true;s.look.shade='studio'
         if(item.type==='stocking')s.look.stockings=0

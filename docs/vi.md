@@ -1,6 +1,6 @@
 # Giao diện Humanoit bằng tiếng Việt
 
-Editor tự nhận diện ngôn ngữ trình duyệt khi mở lần đầu (trình duyệt tiếng Việt sẽ vào thẳng tiếng Việt). Để đổi thủ công, mở **Cài đặt → Chung → Editor** (Settings → General → Editor), chọn **Tiếng Việt** ở mục **Ngôn ngữ** (Language), rồi bấm **Lưu** (Save). Giao diện đổi ngay mà không cần tải lại dự án, và trình duyệt sẽ nhớ lựa chọn của bạn. Bấm **Hủy** (Cancel) để hủy thay đổi.
+Ngôn ngữ mặc định là tiếng Anh. Để chuyển sang tiếng Việt, mở **Cài đặt → Chung → Editor** (Settings → General → Editor), chọn **Tiếng Việt** ở mục **Ngôn ngữ** (Language), rồi bấm **Lưu** (Save). Giao diện đổi ngay mà không cần tải lại dự án, và trình duyệt sẽ nhớ lựa chọn của bạn. Bấm **Hủy** (Cancel) để hủy thay đổi.
 
 ## Chạy cục bộ
 

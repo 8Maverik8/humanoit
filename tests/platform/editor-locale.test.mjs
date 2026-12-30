@@ -8,7 +8,7 @@ import turkish from '../../src/app/i18n/tr.json' with {type:'json'}
 import german from '../../src/app/i18n/de.json' with {type:'json'}
 import vietnamese from '../../src/app/i18n/vi.json' with {type:'json'}
 
-test('startup priority is ?lang, saved choice, then browser languages',()=>{
+test('startup priority is ?lang, saved choice, then English',()=>{
   assert.equal(base,'en')
   assert.equal(preferredLocale(),'en')
   assert.equal(preferredLocale(null,undefined,''),'en')
@@ -19,11 +19,8 @@ test('startup priority is ?lang, saved choice, then browser languages',()=>{
   assert.equal(preferredLocale('ZH-cn'),'zh-CN')
   assert.equal(preferredLocale('unknown','zh-CN'),'zh-CN')
   assert.equal(preferredLocale('unknown','de'),'de')
-  // Browser detection: navigator.languages tags after ?lang and saved choice.
-  assert.equal(preferredLocale(null,null,'zh-CN','zh'),'zh-CN')
-  assert.equal(preferredLocale(null,null,'vi-VN','vi'),'vi')
-  assert.equal(preferredLocale(null,'de','zh-CN'),'de')
-  assert.equal(preferredLocale('vi-VN','de','zh-CN'),'vi')
+  assert.equal(preferredLocale(null,'vi'),'vi')
+  assert.equal(preferredLocale('vi-VN','de'),'vi')
   assert.equal(findLocale('de').label,'Deutsch')
   assert.equal(findLocale('zh-CN').label,'简体中文')
   assert.equal(findLocale('xx'),null)
