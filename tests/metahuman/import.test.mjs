@@ -7,7 +7,16 @@ import {createReader} from '../../src/metahuman/worker.js'
 import {buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {noBodyColour} from '../../src/metahuman/read.js'
 import {vertices,bones} from '../../src/state/binary.js'
-import {character,manifest,body5,face,png} from './fixture.mjs'
+import {character,manifest,body5,face,png,struct,soft,list,bool,object,nameValue} from './fixture.mjs'
+
+// The full layout of a selection as a real file has it.
+const itemKey=item=>struct('PaletteItemKey',{Variation:nameValue('None'),
+  PrincipalAssetOrExternalWardrobeItem:soft(item),bReferencesExternalWardrobeItem:bool(false)})
+const fullSelections=selections=>({SlotSelections:list(Object.entries(selections).map(([slot,item])=>struct('SlotSelection',{
+  Selection:struct('PipelineSlotSelection',{SlotName:nameValue(slot),
+    ParentItemPath:struct('MetaHumanPaletteItemPath',{ParentItems:list([]),Item:itemKey('None.None')}),
+    SelectedItem:itemKey(item)}),
+  OverridePipelineInstance:object('')})))})
 
 // The character runtime, the store, the map layout and the browser are not here.
 // These stand in for them.
@@ -248,7 +257,7 @@ test('the import opens a new project and says what was not carried over',async()
   assert.ok(dialogs[0].x.disabled)
   assert.equal(ctx.importingMetaHuman,false)
   const text=dialogs[1].main.textContent
-  assert.match(text,/Mouth and skin materials, hair, brows and lashes are not part of this import/)
+  assert.match(text,/Mouth and skin materials, brows and lashes are not part of this import/)
   assert.match(text,/Carried over.*Face color map/)
   assert.match(text,/Not carried over/)
   assert.ok(text.includes(noBodyColour))
@@ -531,4 +540,186 @@ test('a step of clothing which does not load names every item and keeps the char
   assert.deepEqual(titles(view.dialogs),[['Import MetaHuman',false],['MetaHuman imported',true]])
   assert.match(view.summary(),/Plain shirt: The garment could not be worn: Failed to fetch a module\./)
   assert.doesNotMatch(view.summary(),/Outfits/)
+})
+
+const hairPath='/Game/Characters/Hero/Hero/WI_H.WI_H'
+const hairEntries=['Hero/WI_H.uasset','Hero/Strands.uasset']
+const hairReader=read=>({
+  files:()=>({used:hairEntries}),
+  read:read??(async()=>({bytes:new Uint8Array(3),strands:2,points:4,loose:0}))
+})
+
+// An import of a character with a hairstyle, and with clothing unless that is
+// turned off. addHair and add stand for the steps of the page, and without
+// addHair the real one runs. answers: whether the Worker of the hair answers.
+function styled({addHair,add=wearing,clothing=true,answers=true,hair=hairReader(),save}={}){
+  const view=editor(),sent=[],starts=[]
+  const head=width=>{
+    const out=new Float32Array(3*vertices)
+    out[3*9958]=width
+    return out
+  }
+  Object.assign(view.ctx,{model:{restPositions:head(.3)},origin:{},files:{recovery:{changed:()=>{}}},
+    snapshot:()=>structuredClone(view.ctx.s),setup:async state=>{view.ctx.s=state}})
+  const {deps,workers}=setup({
+    createWorker:()=>{
+      const step=workers.length>0,w=worker(step?{hair,encode:async()=>assert.fail('encode')}:undefined)
+      const post=w.postMessage
+      w.postMessage=(message,transfer)=>{
+        if(message.file)sent.push(message)
+        if(!message.hair||answers)post(message,transfer)
+      }
+      workers.push(w)
+      return w
+    },
+    addClothing:(ctx,items,options)=>{
+      starts.push(options.start)
+      return add(ctx,items,options)
+    },
+    ...addHair&&{addHair},
+    hair:{skin:async()=>head(.2),save:save??(async(bytes,name)=>({id:name,name}))}
+  })
+  const source=file(character({records:plain,states:{body:body5(),face:face(1)},
+    instance:fullSelections({Hair:hairPath,...clothing&&{Outfits:shirtPath}}),info:manifest({},{bContainsGrooms:true}),
+    files:Object.fromEntries(hairEntries.map(name=>[name,new Uint8Array(1)]))}))
+  const done=importMetaHuman(view.ctx,view.modal,source,{deps})
+  const summary=()=>view.dialogs[1].main.textContent
+  return {...view,done,workers,sent,starts,source,summary}
+}
+const hairRow=reason=>({rows:[{part:'Hair',read:'unread',use:'not-applied',source:hairPath,reason}],used:[]})
+
+test('the hair is added before the clothing, each by its own Worker',async()=>{
+  let given
+  const view=styled({addHair:async(ctx,item,{read,start})=>{
+    assert.equal(start,ctx.s)
+    given=item
+    await read({item,target:new Float32Array(3),scale:1})
+    ctx.s={...ctx.s,haired:true}
+    return hairRow('Added.')
+  }})
+  assert.equal(await view.done,true)
+  assert.equal(given,hairPath)
+  assert.deepEqual(view.sent.map(message=>Object.keys(message).sort()),
+    [['file'],['file','hair'],['file','garments']])
+  assert.deepEqual(view.sent[1],{file:view.source,hair:{item:hairPath,target:new Float32Array(3),scale:1}})
+  // The clothing is for the project which already has the hair.
+  assert.ok(view.starts[0].haired)
+  assert.ok(view.workers.length===3&&view.workers.every(w=>w.terminated))
+  assert.match(view.summary(),/Hair: Added\./)
+  assert.match(view.summary(),/Plain shirt: Worn\./)
+})
+
+test('Skip hair ends its Worker and the clothing is still read',async()=>{
+  const view=styled({answers:false,addHair:async(ctx,item,{read,signal})=>{
+    const [dialog]=view.dialogs
+    assert.equal(press(dialog,'Skip hair').disabled,false)
+    assert.match(dialog.main.textContent,/Adding hair…/)
+    setImmediate(()=>press(dialog,'Skip hair').onclick())
+    await assert.rejects(read({item}),{name:'AbortError'})
+    assert.ok(signal.aborted)
+    return hairRow('The hair was skipped.')
+  },add:async(ctx,items,options)=>{
+    assert.ok(!options.signal.aborted)
+    assert.ok(press(view.dialogs[0],'Skip clothing'))
+    return wearing(ctx,items,options)
+  }})
+  assert.equal(await view.done,true)
+  assert.ok(view.workers.length===3&&view.workers[1].terminated)
+  assert.match(view.summary(),/Hair: The hair was skipped\./)
+  assert.match(view.summary(),/Plain shirt: Worn\./)
+})
+
+test('a double click on Skip hair does not skip the clothing',async()=>{
+  let second,keyboard
+  const view=styled({addHair:async()=>{
+    press(view.dialogs[0],'Skip hair').onclick({detail:1})
+    return hairRow('The hair was skipped.')
+  },add:async(ctx,items,{signal})=>{
+    const skip=press(view.dialogs[0],'Skip clothing')
+    skip.onclick({detail:2})
+    second=signal.aborted
+    // A click made by the keyboard has no count.
+    skip.onclick({detail:0})
+    keyboard=signal.aborted
+    return {rows:[],used:[]}
+  }})
+  assert.equal(await view.done,true)
+  assert.deepEqual([second,keyboard],[false,true])
+})
+
+for(const [name,stop] of [
+  ['X',dialog=>dialog.close()],
+  ['Esc',dialog=>{
+    assert.equal(dialog.dialog.emit('cancel').prevented,false)
+    dialog.dialog.emit('close')
+  }]
+])test(name+' during the hair skips the clothing too, and the summary is shown',async()=>{
+  let skipped
+  const view=styled({answers:false,addHair:async(ctx,item,{read,signal})=>{
+    setImmediate(()=>stop(view.dialogs[0]))
+    await assert.rejects(read({item}),{name:'AbortError'})
+    assert.ok(signal.aborted)
+    return hairRow('The hair was skipped.')
+  },add:async(ctx,items,{signal})=>{
+    skipped=signal.aborted
+    return {rows:[],used:[]}
+  }})
+  assert.equal(await view.done,true)
+  assert.equal(skipped,true)
+  assert.deepEqual(titles(view.dialogs),[['Import MetaHuman',false],['MetaHuman imported',true]])
+  assert.match(view.summary(),/Hair: The hair was skipped\./)
+})
+
+test('the buttons are off while the hair is applied',async()=>{
+  let applied,enabled
+  const view=styled({addHair:async(ctx,item,{onApply,signal})=>{
+    const [dialog]=view.dialogs
+    onApply()
+    assert.equal(press(dialog,'Skip hair').disabled,true)
+    assert.equal(dialog.x.disabled,true)
+    assert.equal(dialog.dialog.emit('cancel').prevented,true)
+    assert.ok(!signal.aborted)
+    applied=true
+    return hairRow('Added.')
+  },add:async()=>{
+    const [dialog]=view.dialogs
+    enabled=!press(dialog,'Skip clothing').disabled&&!dialog.x.disabled
+    return {rows:[],used:[]}
+  }})
+  assert.equal(await view.done,true)
+  assert.ok(applied&&enabled)
+})
+
+test('hair without clothing',async()=>{
+  const view=styled({clothing:false,add:()=>assert.fail('There is nothing to wear.')})
+  assert.equal(await view.done,true)
+  assert.equal(view.workers.length,2)
+  assert.ok(view.ctx.s.attachments.groomHair&&view.ctx.s.attachments.groomSkin)
+  assert.match(view.summary(),/Carried over.*Hair: 2 strands, 4 points\./)
+})
+
+test('a failed hairstyle keeps the character and its clothing',async t=>{
+  t.mock.method(console,'error',()=>{})
+  for(const [options,reason] of [
+    [{hair:hairReader(async()=>{throw Error('broken')})},/Hair: broken/],
+    [{hair:hairReader(async(files,{decompress})=>decompress({}))},/Hair: Compressed MetaHuman data is not supported/],
+    [{addHair:async()=>{throw Error('gone')}},/Hair: The hairstyle could not be added: gone/]]){
+    const view=styled(options)
+    assert.equal(await view.done,true)
+    assert.equal(view.ctx.s.name,'Hero')
+    assert.ok(!view.ctx.s.attachments.groomHair)
+    assert.match(view.summary(),reason)
+    assert.match(view.summary(),/Plain shirt: Worn\./)
+  }
+})
+
+test('the files which were read lose their rows only when the hair was applied',async()=>{
+  const added=styled({clothing:false})
+  assert.equal(await added.done,true)
+  assert.doesNotMatch(added.summary(),/Strands\.uasset|WI_H\.uasset|Hair inside the package/)
+  const failed=styled({clothing:false,save:async()=>{throw Error('quota')}})
+  assert.equal(await failed.done,true)
+  assert.match(failed.summary(),/Hero\/Strands\.uasset/)
+  assert.doesNotMatch(failed.summary(),/Hair inside the package/)
+  assert.match(failed.summary(),/Hair: Could not store the hairstyle\./)
 })

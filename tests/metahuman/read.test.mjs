@@ -2,8 +2,26 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {strToU8} from 'fflate'
 import {readMetaHuman,faceSlots,bodySlots,mapSlots,noBodyColour,notCarried} from '../../src/metahuman/read.js'
-import {character,characterAsset,textureAsset,textureSet,selection,archive,manifest,decompress,body5,face,png,path,container,
-  struct,soft,list,map,bool,int,float,asset,characterGuid,damaged,rawHash} from './fixture.mjs'
+import {character as plainCharacter,characterAsset,textureAsset,textureSet,archive,manifest,decompress,body5,face,png,path,
+  container,struct,soft,list,map,bool,int,float,object,asset,characterGuid,damaged,rawHash,nameValue} from './fixture.mjs'
+
+// The full layout of a selection as a real file has it, the item as a text
+// before 5.8 and structured as the struct of 5.8.
+const assetReference=item=>struct('EditorOnlyAssetReference',{Asset:soft(item),AssetIdentifier:soft(item)})
+const key=(item,{structured=false,external=false,variation='None',value}={})=>struct('PaletteItemKey',{
+  Variation:nameValue(variation),
+  PrincipalAssetOrExternalWardrobeItem:value??(structured?assetReference(item):soft(item)),
+  bReferencesExternalWardrobeItem:bool(external)})
+const parentPath=({parents=[],item='None.None',...options}={})=>struct('MetaHumanPaletteItemPath',
+  {ParentItems:list(parents.map(int)),Item:key(item,options)})
+const element=properties=>struct('SlotSelection',{Selection:struct('PipelineSlotSelection',properties),
+  OverridePipelineInstance:object('')})
+const selection=(slot,item,options={})=>element({SlotName:nameValue(slot),
+  ParentItemPath:parentPath({structured:options.structured}),SelectedItem:key(item,options)})
+// Puts the selections of the options into an instance of the full layout.
+const layout=options=>!options?.selections||options.instance?options:{...options,instance:{
+  SlotSelections:list(Object.entries(options.selections).map(([slot,item])=>selection(slot,item)))}}
+const character=options=>plainCharacter(layout(options))
 
 const states={body:body5(),face:face()}
 const pixels=new Uint8Array([1,2,3,255,4,5,6,255,7,8,9,255,10,11,12,255])
@@ -15,7 +33,7 @@ const full=options=>character({states,textures,synthesized,
   overrides:{face:{Basecolor:'T_D'},body:{Body_Normal:'T_N'}},...options})
 const red=n=>new Uint8Array([0,0,n,255])
 const tile=n=>textureAsset({width:1,height:1,stored:red(n)})
-const hero=(options,files={},info)=>archive({'Hero.uasset':characterAsset(options),...files},info)
+const hero=(options,files={},info)=>archive({'Hero.uasset':characterAsset(layout(options)),...files},info)
 const read=(bytes,options={})=>readMetaHuman(bytes,{decompress,...options})
 const counting=()=>{const use=o=>{use.calls++;return decompress(o)};use.calls=0;return use}
 
@@ -300,11 +318,192 @@ test('a declared size above the limit is refused before unpacking',async()=>{
   assert(!called)
 })
 
+const outsideHair='This is a reference to Unreal content which is not in the package.'
+
+test('a hairstyle in the package is listed for reading, its row left for the page',async()=>{
+  const out=await read(hero({selections:{Hair:path('WI_H')}},{'Hero/WI_H.uasset':new Uint8Array(1)}))
+  assert.equal(out.hairItem,path('WI_H'))
+  assert.deepEqual([only(out,'Hair').read,only(out,'Hair').source,only(out,'Hair').reason],['unread',path('WI_H'),notCarried])
+})
+
+const hairFilesOf={'Hero/A.uasset':new Uint8Array(1),'Hero/B.uasset':new Uint8Array(1)}
+// variation and parents: a value, or raw for a property of the file as it is.
+const choice=(name,{variation='None',parents,structured,raw={}}={})=>element({
+  SlotName:nameValue('Hair'),
+  ParentItemPath:raw.ParentItemPath??parentPath({parents,structured}),
+  SelectedItem:struct('PaletteItemKey',{Variation:raw.Variation??nameValue(variation),
+    PrincipalAssetOrExternalWardrobeItem:structured?assetReference(path(name)):soft(path(name)),
+    bReferencesExternalWardrobeItem:bool(false)})})
+const variation='The selected variation of this hairstyle is not read.'
+const otherInstance='Hair from another instance was skipped.'
+const noDefault='Multiple instances have no unique default. Export one character instance with its hair.'
+const instances=named=>read(archive({'Hero.uasset':asset({custom:[[characterGuid,1]],exports:[
+  {cls:'MetaHumanCharacter',name:'Hero',records:Array(4+faceSlots.length+bodySlots.length).fill(null)},
+  ...named.map(([name,choices])=>({cls:'MetaHumanCharacterInstance',name,props:{SlotSelections:list(choices)}}))]}),
+  ...hairFilesOf}))
+const hairRows=out=>entries(out,'Hair').map(row=>[row.source,row.reason])
+
+test('the hairstyle is that of the default instance, not the union of all',async()=>{
+  const out=await instances([['Preview',[choice('A')]],['DefaultInstance',[choice('B')]]])
+  assert.equal(out.hairItem,path('B'))
+  assert.deepEqual(hairRows(out),[[path('A'),otherInstance],[path('B'),notCarried]])
+})
+
+test('without a unique default no hairstyle is read',async()=>{
+  const out=await instances([['A',[choice('A')]],['B',[choice('B')]]])
+  assert.equal(out.hairItem,null)
+  assert.deepEqual(hairRows(out),[[path('A'),noDefault],[path('B'),noDefault]])
+})
+
+test('a default without hair takes none of another instance',async()=>{
+  const out=await instances([['Preview',[choice('A')]],['DefaultInstance',[]]])
+  assert.equal(out.hairItem,null)
+  assert.deepEqual(hairRows(out),[[path('A'),otherInstance]])
+})
+
+test('the same hairstyle in two instances is one row, read from the default',async()=>{
+  const out=await instances([['Preview',[choice('A')]],['DefaultInstance',[choice('A')]]])
+  assert.equal(out.hairItem,path('A'))
+  assert.deepEqual(hairRows(out),[[path('A'),notCarried]])
+})
+
+test('only a variation of the default instance stops its hairstyle',async()=>{
+  const other=await instances([['Preview',[choice('A',{variation:'Red'})]],['DefaultInstance',[choice('A')]]])
+  assert.equal(other.hairItem,path('A'))
+  const own=await instances([['Preview',[choice('A')]],['DefaultInstance',[choice('A',{variation:'Red'})]]])
+  assert.equal(own.hairItem,null)
+  assert.deepEqual(hairRows(own),[[path('A'),variation]])
+})
+
+test('a variation or a parent which could not be read stops the hairstyle',async()=>{
+  const unread=[['TextProperty'],0,()=>{}]
+  for(const key of ['Variation','ParentItemPath']){
+    const raw={[key]:unread}
+    const out=await read(hero({instance:{SlotSelections:list([choice('A',{raw})])}},hairFilesOf))
+    assert.equal(out.hairItem,null,key)
+    assert.deepEqual(hairRows(out),[[path('A'),variation]],key)
+    const other=await instances([['Preview',[choice('A',{raw})]],['DefaultInstance',[choice('A')]]])
+    assert.equal(other.hairItem,path('A'),key)
+  }
+})
+
+const lost='The hair selection could not be read completely.'
+const odd=[['TextProperty'],0,()=>{}]
+const picked=(properties={})=>element({ParentItemPath:parentPath(),...properties})
+const item=value=>key(null,{value})
+const reference=properties=>struct('EditorOnlyAssetReference',properties)
+const worn=async(choices,more={})=>read(hero({instance:{SlotSelections:list(choices),...more.instance},props:more.props},hairFilesOf))
+
+test('unread properties past the list of names stop the hairstyle',async()=>{
+  const props=Object.fromEntries(Array.from({length:256},(_,i)=>['L'+i,odd]))
+  for(const key of ['Variation','ParentItemPath']){
+    const out=await worn([choice('A',{raw:{[key]:odd}})],{props})
+    assert.equal(out.hairItem,null,key)
+    assert.deepEqual(hairRows(out),[[path('A'),lost]],key)
+  }
+})
+
+test('a second selection which could be hair and was not read stops the hairstyle',async()=>{
+  const hair=nameValue('Hair'),other=item(soft(path('B')))
+  const cases={
+    'item path':picked({SlotName:hair,SelectedItem:item(odd)}),
+    'asset of a 5.8 item':picked({SlotName:hair,SelectedItem:item(reference({Asset:odd,AssetIdentifier:soft(path('B'))}))}),
+    'selected item':picked({SlotName:hair,SelectedItem:odd}),
+    'unexpected item':picked({SlotName:hair,SelectedItem:item(int(1))}),
+    'selected item as a name':picked({SlotName:hair,SelectedItem:nameValue('B')}),
+    'selected item as a number':picked({SlotName:hair,SelectedItem:int(1)}),
+    'slot name':picked({SlotName:odd,SelectedItem:other}),
+    'selection':struct('SlotSelection',{Selection:odd}),
+    'unexpected selection':struct('SlotSelection',{Selection:int(1)})
+  }
+  for(const [name,second] of Object.entries(cases)){
+    const out=await worn([choice('A'),second])
+    assert.equal(out.hairItem,null,name)
+    assert.deepEqual(hairRows(out),[[path('A'),lost]],name)
+    const alone=await worn([second])
+    assert.equal(alone.hairItem,null,name)
+    assert.equal(only(alone,'Hair').reason,lost,name)
+  }
+})
+
+test('an ordinary selection has no parent, in both forms of the item',async()=>{
+  for(const structured of [false,true]){
+    const paths={
+      full:parentPath({structured}),
+      'no item':struct('P',{ParentItems:list([])}),
+      'nothing':struct('P',{}),
+      'a further field':struct('P',{ParentItems:list([]),Item:key('None.None',{structured}),Other:int(1)})
+    }
+    for(const [name,ParentItemPath] of Object.entries(paths)){
+      const out=await worn([choice('A',{structured,raw:{ParentItemPath}})])
+      assert.equal(out.hairItem,path('A'),name+' '+structured)
+      assert.deepEqual(hairRows(out),[[path('A'),notCarried]],name+' '+structured)
+    }
+  }
+})
+
+test('an item or a variation on the path is a parent, and an unread part of it refuses',async()=>{
+  for(const structured of [false,true]){
+    const below=Item=>struct('P',{ParentItems:list([]),Item})
+    const paths={
+      item:parentPath({structured,item:path('B')}),
+      variation:parentPath({structured,variation:'Red'}),
+      'unread item':below(item(odd)),
+      'unread field':below(struct('PaletteItemKey',{Variation:odd})),
+      'unread further field':struct('P',{ParentItems:list([]),Other:odd})
+    }
+    for(const [name,ParentItemPath] of Object.entries(paths)){
+      const out=await worn([choice('A',{structured,raw:{ParentItemPath}})])
+      assert.equal(out.hairItem,null,name+' '+structured)
+      assert.deepEqual(hairRows(out),[[path('A'),variation]],name+' '+structured)
+    }
+  }
+})
+
+test('a parent path of an unexpected form stops the hairstyle',async()=>{
+  for(const value of [int(1),nameValue('None'),struct('P',{ParentItems:int(1)}),struct('P',{Item:int(1)})]){
+    const out=await worn([choice('A',{raw:{ParentItemPath:value}})])
+    assert.equal(out.hairItem,null)
+    assert.deepEqual(hairRows(out),[[path('A'),lost]])
+  }
+})
+
+test('unread data which cannot be hair keeps the hairstyle',async()=>{
+  const outfits=nameValue('Outfits')
+  const cases={
+    'item of another slot':picked({SlotName:outfits,SelectedItem:item(odd)}),
+    'selected item of another slot':picked({SlotName:outfits,SelectedItem:odd}),
+    'another field':picked({SlotName:outfits,Label:odd,SelectedItem:item(soft(path('B')))})
+  }
+  for(const [name,second] of Object.entries(cases))
+    assert.equal((await worn([choice('A'),second])).hairItem,path('A'),name)
+  const fields=picked({SlotName:nameValue('Hair'),Label:odd,ParentItemPath:struct('P',{}),
+    SelectedItem:item(reference({Asset:soft(path('A')),AssetIdentifier:odd}))})
+  assert.equal((await worn([fields],{instance:{Label:odd}})).hairItem,path('A'))
+})
+
+test('two hairstyles, a variation and an unknown folder each give their reason',async()=>{
+  const files=hairFilesOf
+  const of=async(choices,info)=>{
+    const out=await read(hero({instance:{SlotSelections:list(choices)}},files,info))
+    assert.equal(out.hairItem,null)
+    return entries(out,'Hair').map(row=>row.reason)
+  }
+  assert.deepEqual(await of([choice('A'),choice('B')]),Array(2).fill('More than one hairstyle is selected.'))
+  assert.deepEqual(await of([choice('A',{variation:'Red'})]),[variation])
+  assert.deepEqual(await of([choice('A',{parents:[1]})]),[variation])
+  assert.deepEqual(await of([choice('A')],manifest({assetData:undefined})),['The location of the files is not determined.'])
+  const plain=await read(hero({instance:{SlotSelections:list([choice('A',{variation:'None',parents:[]})])}},files))
+  assert.equal(plain.hairItem,path('A'))
+})
+
 test('selected items are named as not carried over, packaged hair and clothing too',async()=>{
   const item='/MetaHumanCharacter/Hair/WI_A.WI_A'
   const out=await read(character({selections:{Hair:item,Eyebrows:path('WI_B'),Outfits:path('WI_C')}}))
-  for(const [part,source] of [['Hair',item],['Eyebrows',path('WI_B')],['Outfits',path('WI_C')]])
-    assert.deepEqual([only(out,part).read,only(out,part).source,only(out,part).reason],['unread',source,notCarried])
+  for(const [part,source,reason] of [['Hair',item,outsideHair],['Eyebrows',path('WI_B'),notCarried],
+    ['Outfits',path('WI_C'),notCarried]])
+    assert.deepEqual([only(out,part).read,only(out,part).source,only(out,part).reason],['unread',source,reason])
+  assert.equal(out.hairItem,null)
   assert.equal(only(out,'Eyelashes').read,'absent')
   const packed=await read(character({info:manifest({},{bContainsGrooms:true,bContainsClothing:true})}))
   assert.equal(only(packed,'packaged hair').read,'unread')
@@ -321,7 +520,7 @@ test('the items of clothing which are not Epic\'s are listed, the first sixteen 
   assert.deepEqual(out.garmentItems,[...shirts.map(item=>({slot:'Outfits',item})),
     ...tops.slice(0,6).map(item=>({slot:'Tops',item}))])
   const reasons=out.report.filter(r=>['Outfits','Tops','Hair'].includes(r.part)).map(r=>[r.source,r.reason])
-  assert.deepEqual(reasons,[[path('WI_H'),notCarried],...[epicItem,...shirts,...tops.slice(0,6)].map(item=>[item,notCarried]),
+  assert.deepEqual(reasons,[[path('WI_H'),outsideHair],...[epicItem,...shirts,...tops.slice(0,6)].map(item=>[item,notCarried]),
     [tops[6],'Only 16 items of clothing are read.']])
   assert.deepEqual((await read(full())).garmentItems,[])
 })
