@@ -853,6 +853,11 @@ const overlays=/* glsl */`
     diffuseColor.a=1.;
   }
 `
+// A packed ORM image keeps roughness in green (occlusion is already read from
+// red). Applied after installFabric, so other programs keep their text.
+export function readOrmRoughness(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('texture2D(g_roughnessMap,mapUV).r','texture2D(g_roughnessMap,mapUV).g')
+}
 export function installFabric(shader,uniforms,fields,options){
   // Optional inputs for a viewport lighting model. The renderer needs
   // no knowledge of fabric types, library IDs, or diagnostic modes.

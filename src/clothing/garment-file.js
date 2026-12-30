@@ -1,6 +1,7 @@
 import {base64ImageHeader,dataImageHeader} from '../platform/image-header.js'
 import {encodeMapPixels} from './image-map.js'
 import {normalizeWardrobe,packWardrobe} from './wardrobe.js'
+import {storedMapIds} from './stored-maps.js'
 import {materialFields} from './shader-settings.js'
 import {maxDecodedMaps,maxEncodedMaps,maxMapSide} from './texture-budget.js'
 
@@ -41,6 +42,8 @@ export async function readGarmentFile(data,{signal,maxMaps=Infinity,maxPixels=ma
   if(data.maps?.length>maxMaps)throw new GarmentFileError('Use up to '+maxMaps+' distinct garment maps.')
   const wardrobe=normalizeWardrobe(data)
   const item=wardrobe.items[0]
+  if(storedMapIds([item]).length)
+    throw new GarmentFileError('Stored map references cannot be imported separately. Open the original project instead.')
   for(const [region,{material}] of Object.entries(item.regions)){
     const original=data.items[0].regions?.[region]?.material
     for(const {type,key} of materialFields(material.shader,material.knitVersion)){

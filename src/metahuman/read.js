@@ -6,7 +6,7 @@ import {openPackage} from './package.js'
 import {readPackage,readProperties,readRecords,readPayload} from './uasset.js'
 import {readCompressed,maxRawSize} from './compressed.js'
 import {readState} from './states.js'
-import {textureInfo,checkTexture,decodeTexture} from './texture.js'
+import {textureInfo,checkTexture,decodeTexture,sourceField} from './texture.js'
 import {blake3} from './blake3.js'
 
 export const faceSlots=['Basecolor','Basecolor_Animated_CM1','Basecolor_Animated_CM2','Basecolor_Animated_CM3',
@@ -23,6 +23,8 @@ export const noBodyColour="The file has no finished body color. Humanoit's own b
 const replaced='The file also holds a generated version of this map. The texture it names is used instead.'
 const unusable='The file names another texture for this slot, which could not be used.'
 const groomSlots=['Hair','Eyebrows','Eyelashes','Beard','Mustache','Peachfuzz']
+// The most items of clothing which are listed for reading.
+const maxGarments=16
 const groups=[['EFaceTextureType',faceSlots,'Face'],['EBodyTextureType',bodySlots,'Body']]
 // The order of the texture records, after those of the states and the DNA.
 const textureOrder=[...faceSlots,...bodySlots]
@@ -35,8 +37,6 @@ const png=[137,80,78,71,13,10,26,10]
 // Bytes kept for one result, and the largest payloads: a synthesized PNG and a
 // Creator state, whose readers refuse anything above this.
 const maxResult=512*2**20,maxPng=64*2**20,maxState=6e6
-// Texture properties without which the pixels cannot be understood.
-const sourceField=/^Source(\.(SizeX|SizeY|NumSlices|NumMips|Blocks|Format|CompressionFormat)\b.*)?$/
 const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&!ArrayBuffer.isView(v)
 const object=v=>plain(v)?v:{}
 const filled=v=>Array.isArray(v)?v.length>0:plain(v)?Object.values(v).some(filled):![undefined,null,'None','None.None'].includes(v)
@@ -109,7 +109,7 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
   // textures is keyed by the path in the archive, as slots[slot].texture is.
   // slots has only the slots with a synthesized picture or an override to use.
   const result={name:archive.name,engineVersion:archive.engineVersion,settings,cannotAssemble:null,
-    states:{face:null,body:null},synthesized:{},textures:Object.create(null),slots:{},report,warnings}
+    states:{face:null,body:null},synthesized:{},textures:Object.create(null),slots:{},garmentItems:[],report,warnings}
 
   let held=0
   const room=size=>check(held+size<=budget,'the result would pass '+Math.round(budget/2**20)+' MiB')
@@ -260,7 +260,13 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
   const selected=new Map()
   // Set when a selection may be missing, so that its slot is not called absent.
   let partial=false
-  for(const item of asset.exports.filter(e=>instanceClasses.includes(e.cls))){
+  // Several instances can carry entirely different outfits. Keep reporting
+  // every selection, but only fit the sole instance or an unambiguous default.
+  const instances=asset.exports.filter(e=>instanceClasses.includes(e.cls))
+  const defaults=instances.filter(e=>e.name==='DefaultInstance')
+  const wearer=instances.length===1?instances[0]:defaults.length===1?defaults[0]:null
+  const outfit=new Map()
+  for(const item of instances){
     const source='instance: '+item.name
     try{
       const instance=readProperties(asset,item)
@@ -282,13 +288,28 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
         if(slot==='Character'||path==='None'||path==='None.None')continue
         if(!selected.has(slot))selected.set(slot,new Set())
         selected.get(slot).add(path)
+        if(item===wearer){
+          if(!outfit.has(slot))outfit.set(slot,new Set())
+          outfit.get(slot).add(path)
+        }
       }
     }catch(e){partial=true;add('slot selections','unread','not-applied',source,e.message)}
   }
-  // One entry for every item selected in a slot.
+  // One entry for every item selected in a slot. garmentItems lists the items of
+  // clothing which are not Epic's, for later reading, see readCharacterClothing.
+  // The report does not count them as read.
   for(const slot of new Set([...groomSlots,...selected.keys()])){
     if(!selected.has(slot))add(slot,partial?'unread':'absent','not-applied','character')
-    else for(const path of selected.get(slot))add(slot,'unread','not-applied',path,notCarried)
+    else for(const path of selected.get(slot)){
+      let reason=notCarried
+      if(!groomSlots.includes(slot)&&!epic(path)){
+        if(!outfit.get(slot)?.has(path))reason=wearer?'Clothing from another instance was skipped.':
+          'Multiple instances have no unique default. Export one character instance with its clothing.'
+        else if(result.garmentItems.length<maxGarments)result.garmentItems.push({slot,item:path})
+        else reason='Only '+maxGarments+' items of clothing are read.'
+      }
+      add(slot,'unread','not-applied',path,reason)
+    }
   }
   if(archive.grooms)add('packaged hair','unread','not-applied','package','Hair inside the package is not read.')
   if(archive.clothing)add('packaged clothing','unread','not-applied','package','Clothing inside the package is not read.')

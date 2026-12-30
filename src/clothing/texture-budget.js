@@ -19,17 +19,21 @@ export function garmentTextureRole(key,settings,rigidShoe=false){
  return key==='opacityMap'&&settings?.opacity===1&&
   (settings.opacityCutout===true||rigidShoe&&settings.shader==='leather')?'cutout':'data'
 }
-export function decodedTextureBudget(){
+export function decodedTextureBudget(storedSize){
  const images=new Map(),resources=new Set()
  let bytes=0
  function check(uri){
   if(!images.has(uri))images.set(uri,textureDimensions(uri))
   return images.get(uri)
  }
- function material(m,{type,region}={}){
-  for(const [key,uri] of Object.entries(m)){
-   if(typeof uri!=='string'||!uri.startsWith('data:image/'))continue
-   const {width,height}=check(uri)
+ function material(m,{type,region,maps}={}){
+  for(const [key,value] of Object.entries(m)){
+   if(typeof value!=='string')continue
+   const uri=maps&&/^@map:\d+$/.test(value)?maps[Number(value.slice(5))]:value
+   if(typeof uri!=='string')continue
+   const size=uri.startsWith('data:image/')?check(uri):storedSize?.(key,uri)
+   if(!size)continue
+   const {width,height}=size
    // Every stored garment region counts, even if hidden. Shared exact
    // URI/role resources are counted once; role changes are rechecked on
    // pack/open, and the renderer releases the old binding before reassigning.

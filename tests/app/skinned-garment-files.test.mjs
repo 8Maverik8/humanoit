@@ -221,3 +221,32 @@ test('Save garment writes no file with the shape of a wearer',()=>{
   assert.equal(errors.length,1)
   assert.match(errors[0],/shape of its wearer/)
 })
+
+const reference='asset:'+'a'.repeat(64)
+
+test('Save garment writes no file which names stored maps',()=>{
+  const wardrobe=wardrobeWith(false)
+  wardrobe.items[0].regions.whole.material.colorMap=reference
+  const errors=[]
+  const ctx={s:{engine:'epic',look:{},wardrobe},error:e=>errors.push(e.message)}
+  clothingWorkspace(ctx).saveGarment()
+  assert.equal(errors.length,1)
+  assert.match(errors[0],/maps stored in this project/)
+})
+
+test('MCP import refuses references to stored maps, in a region or in the look of the author',async t=>{
+  const {document}=globalThis
+  globalThis.document={querySelector:()=>null}
+  t.after(()=>{globalThis.document=document})
+  const inRegion=item=>{item.regions.whole.material.colorMap=reference}
+  const inAuthor=item=>{item.author={material:{shader:'woven',colorMap:reference}}}
+  for(const name of [inRegion,inAuthor]){
+    const file=packWardrobe(wardrobeWith(false))
+    name(file.items[0])
+    const ctx={s:{engine:'epic',look:{},wardrobe:createWardrobe()},edit:()=>assert.fail('imported')}
+    const data=Buffer.from(JSON.stringify(file)).toString('base64')
+    await assert.rejects(importGarment(ctx,'humanoit_import_garment',
+      {version:versionOf(ctx),format:'garment.json',chunk:{offset:0,data,final:true}},
+      {signal:new AbortController().signal,guard(){}}),{message:/Stored map references cannot be imported/})
+  }
+})

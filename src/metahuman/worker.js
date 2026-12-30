@@ -1,11 +1,29 @@
 // Reads a MetaHuman package off the main thread.
-// In: {file}. Out: {progress} with the number of maps prepared, then {result, images} or {error}.
-import {packageSizeRefusal} from './package.js'
+// The initial job reads the character. A separate optional job receives
+// {file, garments} and returns only those items, so it can be cancelled.
+import {openPackage,packageSizeRefusal} from './package.js'
+import {blake3} from './blake3.js'
+import {readCharacterClothing} from './clothing-source.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
 const unsupported='Compressed MetaHuman data is not supported. Choose an editable .mhpkg with uncompressed character data.'
 const unreadable='Could not read this package. Close other projects and try again.'
+
+// The buffers of all typed arrays in a value, to move them to the page. A view
+// of a part of a buffer is first replaced by its own copy.
+function buffers(value,found=new Set()){
+  if(!value||typeof value!=='object')return found
+  for(const [key,item] of Object.entries(value)){
+    if(!ArrayBuffer.isView(item)){
+      buffers(item,found)
+      continue
+    }
+    const own=item.byteLength===item.buffer.byteLength?item:(value[key]=item.slice())
+    found.add(own.buffer)
+  }
+  return found
+}
 
 // Decoded RGBA pixels as an opaque PNG of at most 4K and 40 MB. The pixels are
 // changed in place.
@@ -40,8 +58,8 @@ export async function canvasMap({data,width,height},{Canvas=OffscreenCanvas,Pixe
 
 // Returns the handler of the messages from the page.
 export function createReader(post,{read=readMetaHumanProject,
-  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap}={}){
-  return async ({file})=>{
+  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3,clothes=readCharacterClothing}={}){
+  return async ({file,garments:items})=>{
     let compressed=false,prepared=0
     // A compressed map can otherwise be reported as an ordinary missing map.
     const decompress=()=>{compressed=true;throw Error(unsupported)}
@@ -54,6 +72,11 @@ export function createReader(post,{read=readMetaHumanProject,
         post({progress:++prepared})
         return encode(image)
       })
+      if(items){
+        if(!counted)throw Error('This browser cannot prepare the garment maps.')
+        const garments=await clothes(openPackage(bytes),items,{decompress,hash,encode:counted})
+        return post({garments},[...buffers(garments)])
+      }
       const {result,images}=await read(bytes,{decompress,...counted&&{encode:counted}})
       if(compressed)return post({error:unsupported,code:'compressed'})
       result.report=capRows(result.report)

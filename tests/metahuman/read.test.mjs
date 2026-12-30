@@ -311,6 +311,21 @@ test('selected items are named as not carried over, packaged hair and clothing t
   assert.equal(only(packed,'packaged clothing').read,'unread')
 })
 
+test('the items of clothing which are not Epic\'s are listed, the first sixteen only',async()=>{
+  const shirts=Array.from({length:10},(_,i)=>path('WI_S'+i)),tops=Array.from({length:7},(_,i)=>path('WI_T'+i))
+  const epicItem='/MetaHumanCharacter/Shirt.Shirt'
+  const choices=[selection('Outfits',epicItem),...shirts.map(item=>selection('Outfits',item)),
+    selection('Hair',path('WI_H')),...tops.map(item=>selection('Tops',item))]
+  const out=await read(hero({instance:{SlotSelections:list(choices)}}))
+  // Epic items and hair take none of the sixteen places.
+  assert.deepEqual(out.garmentItems,[...shirts.map(item=>({slot:'Outfits',item})),
+    ...tops.slice(0,6).map(item=>({slot:'Tops',item}))])
+  const reasons=out.report.filter(r=>['Outfits','Tops','Hair'].includes(r.part)).map(r=>[r.source,r.reason])
+  assert.deepEqual(reasons,[[path('WI_H'),notCarried],...[epicItem,...shirts,...tops.slice(0,6)].map(item=>[item,notCarried]),
+    [tops[6],'Only 16 items of clothing are read.']])
+  assert.deepEqual((await read(full())).garmentItems,[])
+})
+
 test('the selections of a 5.8 instance are read from their struct',async()=>{
   const worn=(slot,item)=>selection(slot,item,{structured:true,external:true})
   const instance={SlotSelections:list([worn('Hair',path('WI_B')),worn('Eyelashes','None.None')])}
@@ -541,4 +556,18 @@ test('older trailers and engines 5.4 and 5.5 are read',async()=>{
     // Not deepEqual: a failing comparison of states this large exhausts memory.
     assert(out.states.body&&Buffer.from(out.states.body.bytes).equals(states.body),JSON.stringify(options))
   }
+})
+
+test('clothing follows only one default instance, never the union of outfits',async()=>{
+  const outfits=names=>read(archive({'Hero.uasset':asset({custom:[[characterGuid,1]],exports:[
+    {cls:'MetaHumanCharacter',name:'Hero',records:Array(4+faceSlots.length+bodySlots.length).fill(null)},
+    ...names.map((name,i)=>({cls:'MetaHumanCharacterInstance',name,
+      props:{SlotSelections:list([selection('Outfits',path('Shirt'+i))])}}))]})}))
+  const choice=await outfits(['Preview','DefaultInstance','Spare'])
+  assert.deepEqual(choice.garmentItems,[{slot:'Outfits',item:path('Shirt1')}])
+  assert.equal(entries(choice,'Outfits').filter(r=>/another instance/.test(r.reason)).length,2)
+  const ambiguous=await outfits(['A','B'])
+  assert.deepEqual(ambiguous.garmentItems,[])
+  assert.match(entries(ambiguous,'Outfits')[0].reason,/no unique default/)
+  assert.deepEqual((await outfits(['A'])).garmentItems,[{slot:'Outfits',item:path('Shirt0')}])
 })

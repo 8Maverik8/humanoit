@@ -24,7 +24,9 @@ const swatches=['#211f29','#494857','#384761','#406b63','#7f354a','#bd8d70','#ec
 function texture(ctx,label,value,write,builtIn){
   const image=h('img','garment-map')
   image.alt=''
-  if(value)image.src=value
+  // A stored map is only a hash here, so it gets a label instead of a picture.
+  const stored=!!value&&value.startsWith('asset:')
+  if(value&&!stored)image.src=value
   const tip=builtIn?'Use a custom normal map. Clear it to restore the built-in stocking pattern.':'PNG, JPEG or WebP · Preserved up to 4096 × 4096 px'
   const load=button(value?'Replace':builtIn?'Built-in':'Load map',async()=>{
     const file=await readFile('image/png,image/webp,image/jpeg')
@@ -37,7 +39,7 @@ function texture(ctx,label,value,write,builtIn){
     finally{load.disabled=false}
   },value?'':'Upload','secondary small',tip)
   attr(load,{'aria-label':'Load '+label+' map'})
-  if(value)load.prepend(image)
+  if(value)load.prepend(stored?h('span','','Imported map'):image)
   return row(label,div('garment-actions',load,value&&tool('X','Clear '+label,()=>write('','commit',true))),'read-row')
 }
 

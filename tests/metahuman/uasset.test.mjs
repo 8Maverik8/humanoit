@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readPackage,readProperties,readRecords,readPayload,maxBlobBytes,maxPath,maxName,maxSoftPath,maxTypeNodes}
-  from '../../src/metahuman/uasset.js'
-import {asset,int,bool,float,enumValue,struct,soft,list,map,nameValue,rawHash,container} from './fixture.mjs'
+import {readPackage,readProperties,readRecords,readPayload,readWired,objectPath,maxBlobBytes,maxPath,maxName,
+  maxSoftPath,maxTypeNodes,maxRefs,maxItems} from '../../src/metahuman/uasset.js'
+import {asset,int,bool,float,enumValue,struct,soft,list,map,nameValue,rawHash,container,object,wire,guid}
+  from './fixture.mjs'
 
 const raw=new Uint8Array([1,2,3,4,5])
 const props={Count:int(7),On:bool(true),Scale:float(.5),Kind:enumValue('EKind','EKind::Two'),
@@ -222,4 +223,112 @@ test('damaged files are refused before anything is allocated',()=>{
   // The stored size in the first table entry, after its id and offset.
   const start=bytes.length-new DataView(bytes.buffer).getUint32(bytes.length-12,true)
   assert.throws(()=>readPackage(patch(bytes,start+28+28,1e9)),/payload offset/)
+})
+
+const floats=(...x)=>w=>{for(const n of x)w.f32(n)}
+const connected=props=>{
+  const pkg=readPackage(asset({exports:[{cls:'Thing',name:'One',props},{cls:'Thing',name:'Two'}]}))
+  return [pkg,pkg.exports[0]]
+}
+
+test('connections of five types are read with their output, mask and constant',()=>{
+  const [pkg,item]=connected({
+    A:wire(2,{output:3,mask:[0,2]}),
+    B:wire(1,{type:'ScalarMaterialInput',value:floats(.5),used:true}),
+    C:wire(0,{type:'Vector2MaterialInput',value:floats(1,2),used:true}),
+    D:wire(0,{type:'VectorMaterialInput',value:floats(1,2,3),used:true}),
+    E:wire(0,{type:'ColorMaterialInput',value:floats(.25,.5,.75,1),used:true}),
+    // An FColor is blue first and sRGB.
+    F:wire(0,{type:'ColorMaterialInput',value:w=>w.raw(new Uint8Array([0,188,255,255])),used:true}),
+    G:wire(2,{type:'ScalarMaterialInput',value:floats(9)}),
+    Id:guid('000102030405060708090a0b0c0d0e0f')})
+  const {values,unread}=readWired(pkg,item)
+  assert.deepEqual(unread,[])
+  assert.deepEqual(values.A,{node:2,output:3,mask:[0,2]})
+  assert.deepEqual(values.B,{node:1,output:0,constant:[.5]})
+  assert.deepEqual(values.C.constant,[1,2])
+  assert.deepEqual(values.D.constant,[1,2,3])
+  assert.deepEqual(values.E.constant,[.25,.5,.75])
+  assert.deepEqual(values.F.constant.map(x=>Math.round(x*1000)/1000),[1,.503,0])
+  assert.deepEqual(values.G,{node:2,output:0})
+  assert.equal(values.Id,'000102030405060708090a0b0c0d0e0f')
+})
+
+test('a connection to an export or import which is not there is not read',()=>{
+  for(const node of [3,-99]){
+    const [pkg,item]=connected({A:wire(node),After:int(1)})
+    const {values,unread}=readWired(pkg,item)
+    assert.equal(values.A,undefined)
+    assert.equal(values.After,1)
+    assert.match(unread[0].reason,/expression index/)
+  }
+})
+
+test('reading connections leaves ordinary reading as it was',()=>{
+  const props={A:wire(2),Count:int(7),Items:list([int(1)])}
+  const [first,item]=connected(props)
+  const before=readProperties(first,item)
+  const wired=readWired(first,item)
+  assert.deepEqual(wired.values.A,{node:2,output:0})
+  assert.equal(readProperties(first,item),before)
+  assert.equal(before.values.A,undefined)
+  assert.deepEqual(before.unread.map(u=>u.path),['A'])
+  const [second,other]=connected(props)
+  readWired(second,other)
+  assert.deepEqual(readProperties(second,other).values,before.values)
+  assert.deepEqual(readProperties(second,other).unread,before.unread)
+})
+
+test('with links imports keep their whole path',()=>{
+  const pkg=readPackage(asset({exports:[{cls:'Thing',name:'One',props:{Parent:object('/Own/Mats/Middle.Middle'),
+    Deep:struct('S',{List:list([object('/Own/Other.Other')])})}}]}),{links:true})
+  const {values,refs}=readProperties(pkg,pkg.exports[0])
+  const index=refs.get('Parent')
+  assert.equal(values.Parent,'Middle')
+  assert.equal(objectPath(pkg,index),'/Own/Mats/Middle.Middle')
+  assert.equal(objectPath(pkg,refs.get('Deep.List[0]')),'/Own/Other.Other')
+  const entry=pkg.importTable[-1-index]
+  assert.deepEqual([entry.className,entry.name,entry.outer<0],['Object','Middle',true])
+  assert.equal(objectPath(pkg,0),undefined)
+  assert.equal(objectPath(pkg,1),undefined)
+  // Three and four levels: one ':' after the object, then dots.
+  const add=(name,outer)=>-pkg.importTable.push({className:'Object',name,outer})
+  const sub=add('Sub',index)
+  assert.equal(objectPath(pkg,sub),'/Own/Mats/Middle.Middle:Sub')
+  assert.equal(objectPath(pkg,add('Inner',sub)),'/Own/Mats/Middle.Middle:Sub.Inner')
+  // A loop of outers ends.
+  entry.outer=index
+  assert.equal(objectPath(pkg,index),undefined)
+})
+
+test('without links nothing of the imports but their names is read or kept',()=>{
+  const bytes=asset({exports:[{cls:'Thing',name:'One',props:{Parent:object('/Own/A.A')}}]})
+  const [pkg,item]=open(bytes)
+  assert(!('importTable' in pkg))
+  assert(!('refs' in readProperties(pkg,item)))
+  // The class name of the first import, which only links need.
+  const at=name=>pkg.names.indexOf(name)
+  const entry=Buffer.from(new Int32Array([at('/Script/CoreUObject'),0,at('Class'),0,0,at('Thing'),0]).buffer)
+  const damaged=patch(bytes,Buffer.from(bytes).indexOf(entry)+8,1e9)
+  assert.equal(readPackage(damaged).imports[0],'Thing')
+  assert.throws(()=>readPackage(damaged,{links:true}),/name index/)
+})
+
+test('the references of one asset are limited, and only a read with links counts them',()=>{
+  const reference=object('/Own/A.A')
+  assert(maxRefs<=maxItems)
+  const bytes=asset({exports:[
+    {cls:'Thing',name:'One',props:{Many:list(Array(maxRefs-1).fill(reference)),Last:reference,Over:reference,After:int(1)}},
+    {cls:'Thing',name:'Two',props:{More:reference,After:int(2)}}]})
+  const pkg=readPackage(bytes,{links:true})
+  const [first,second]=pkg.exports.map(item=>readProperties(pkg,item))
+  assert.equal(first.refs.size,maxRefs)
+  assert.equal(first.values.Last,'A')
+  assert.deepEqual([first.values.After,second.values.After,second.refs.size],[1,2,0])
+  assert.deepEqual([...first.unread,...second.unread].map(u=>u.path),['Over','More'])
+  assert.match(second.unread[0].reason,/more than 65536 references/)
+  // Connections are read with their own count.
+  assert.equal(readWired(pkg,pkg.exports[1]).values.More,'A')
+  const [plain,item]=open(bytes)
+  assert.equal(readProperties(plain,item).values.Over,'A')
 })

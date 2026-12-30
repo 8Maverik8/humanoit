@@ -1,6 +1,7 @@
 // @ts-check
 import {accessoryBudget,decodeSet} from '../accessories/contract.mjs'
 import {unzipSync} from 'fflate'
+import {checkStoredMaps,storedMapIds} from '../clothing/stored-maps.js'
 import {backgroundLimit,backgroundSlot,backgroundKind,checkedBackgroundAsset} from '../studio/background-settings.js'
 
 /** @typedef {import('fflate').Unzipped} Unzipped */
@@ -106,6 +107,17 @@ async function validate(bytes,digest){
       if(typeof id!=='string'||!/^[0-9a-f]{64}$/.test(id))throw Error()
       const asset=files['assets/'+id]
       if(!asset||await digest(asset)!==id)throw Error()
+    }
+    // Garment maps which the wardrobe names by hash.
+    const wardrobe=files['wardrobe.json']&&new TextDecoder().decode(files['wardrobe.json'])
+    if(wardrobe){
+      const outfit=JSON.parse(wardrobe)
+      const ids=storedMapIds(outfit?.items)
+      for(const id of ids){
+        const asset=files['assets/'+id]
+        if(!asset||await digest(asset)!==id)throw Error()
+      }
+      checkStoredMaps(new Map(ids.map(id=>[id,files['assets/'+id]])),outfit)
     }
     return !!thumbnail(files)
   }catch{throw problem(400,'The project bundle is incomplete or invalid. Nothing was saved.')}

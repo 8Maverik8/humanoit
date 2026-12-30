@@ -1,5 +1,6 @@
 // Imports a .mhpkg file as a new project and says what was not carried over.
-// The package is read in a Worker, the project is put together on the page.
+// The package is read in a Worker, the project is put together on the page. The
+// clothing is added to the open character, and can be skipped.
 import {attr,div,h,info,note,button} from './ui.js'
 import {packageSizeRefusal} from '../metahuman/package.js'
 import {mapSlots} from '../metahuman/read.js'
@@ -13,10 +14,11 @@ const runtime={
   build:async(...args)=>(await import('../metahuman/project.js')).buildMetaHumanProject(...args),
   save:async(...args)=>(await import('./storage.js')).saveAsset(...args),
   prepareMigration:async(...args)=>(await import('../character/project-migration.js')).prepareMigration(...args),
-  migrate:async(...args)=>(await import('../character/migrate-paint.js')).migrateTextureMaps(...args)
+  migrate:async(...args)=>(await import('../character/migrate-paint.js')).migrateTextureMaps(...args),
+  addClothing:async(...args)=>(await import('./metahuman-clothing.js')).addMetaHumanClothing(...args)
 }
 
-function readInWorker(file,{signal,onProgress,createWorker}){
+function readInWorker(request,{signal,onProgress,createWorker}){
   signal.throwIfAborted()
   return new Promise((resolve,reject)=>{
     const worker=createWorker()
@@ -36,7 +38,7 @@ function readInWorker(file,{signal,onProgress,createWorker}){
       event?.preventDefault?.()
       end(reject,Error(unreadable))
     }
-    worker.postMessage({file})
+    worker.postMessage(request)
   })
 }
 
@@ -59,7 +61,7 @@ export async function prepareMetaHumanProject(file,{signal=new AbortController()
   const refused=packageSizeRefusal(file.size)
   if(refused)throw Error(refused)
   const tools={...runtime,...deps}
-  const read=await readInWorker(file,{signal,onProgress,createWorker:tools.createWorker})
+  const read=await readInWorker({file},{signal,onProgress,createWorker:tools.createWorker})
   signal.throwIfAborted()
   // A package which cannot be assembled stops before the character is needed.
   const body=read.result.cannotAssemble?undefined:await tools.body()
@@ -103,7 +105,24 @@ export async function prepareMetaHumanProject(file,{signal=new AbortController()
     }
     signal.throwIfAborted()
   }
-  return built
+  return {...built,garments:read.result.garmentItems??[]}
+}
+
+// The name of an item as people read it: 'WI_SportOutfit_Top' is
+// 'Sport outfit · top'.
+export function clothingName(source){
+  const words=source.slice(source.lastIndexOf('.')+1).replace(/^WI_/,'').split('_')
+    .map(word=>word.replace(/([a-z0-9])(?=[A-Z])/g,'$1 ')).join(' · ').toLowerCase()
+  return words.charAt(0).toUpperCase()+words.slice(1)
+}
+
+// The rows of the clothing take the place of those which the reading of the
+// character gave about it. used: entries of the package which were read since.
+function withClothing(report,items,{rows,used}){
+  const read=new Set(used)
+  const gone=row=>items.some(({slot,item})=>row.part===slot&&row.source===item.slice(0,300))||
+    row.source==='package'&&read.has(row.part)||row.part==='packaged clothing'
+  return {...report,rows:[...report.rows.filter(row=>!gone(row)),...rows]}
 }
 
 // Parts of the report which have a plainer name.
@@ -115,7 +134,7 @@ const headings={applied:'Carried over',replaced:'Replaced or recalculated','not-
 function showSummary(modal,report){
   const {main,close}=modal('MetaHuman imported')
   main.style.overflowWrap='anywhere'
-  main.append(note('Mouth and skin materials, hair, brows, lashes and clothing are not part of this import.'))
+  main.append(note('Mouth and skin materials, hair, brows and lashes are not part of this import.'))
   for(const [use,heading] of Object.entries(headings)){
     // Parts with the same explanation share one line.
     const groups=new Map()
@@ -156,33 +175,37 @@ export async function importMetaHuman(ctx,modal,file,options={}){
     return false
   }
   const start=ctx.s,control=new AbortController()
-  // Closing the window cancels the reading. The opening cannot be cancelled.
-  let opening=false
-  const abort=()=>{if(!opening)control.abort()}
+  // Closing the window cancels the reading, or skips the clothing. The opening
+  // and the adding of the clothing cannot be stopped.
+  let stop=control
+  const abort=()=>stop?.abort()
   const {main,dialog,close}=modal('Import MetaHuman',{onDismiss:abort})
   // A click beside the window does not cancel the import.
   dialog.setAttribute('aria-busy','true')
   dialog.addEventListener('cancel',e=>{
-    if(opening)e.preventDefault()
-    else abort()
+    if(stop)abort()
+    else e.preventDefault()
   })
   dialog.addEventListener('close',abort)
   const status=attr(info('Reading the package…'),{role:'status','aria-live':'polite'})
   const cancel=button('Cancel',close,'','secondary')
   main.append(info(file.name),status,div('modal-bottom',cancel))
   const sameProject=()=>{if(ctx.s!==start)throw Error(changed)}
+  const x=dialog.querySelector('.modal-top button')
+  const stopWith=controller=>{
+    stop=controller
+    cancel.disabled=!controller
+    if(x)x.disabled=!controller
+  }
   ctx.importingMetaHuman=control
   try{
-    const {state,report}=await prepareMetaHumanProject(file,{...options,signal:control.signal,
+    let {state,report,garments}=await prepareMetaHumanProject(file,{...options,signal:control.signal,
       onProgress:n=>{if(n)status.textContent='Preparing map '+n+'…'},
       onLayout:()=>{status.textContent='The map layout is needed. Companion may ask for it under the title “Open older project”.'}})
     control.signal.throwIfAborted()
     sameProject()
     if(ctx.loading)throw Error('Another task is running. Import the file again.')
-    opening=true
-    cancel.disabled=true
-    const x=dialog.querySelector('.modal-top button')
-    if(x)x.disabled=true
+    stopWith(null)
     status.textContent='Opening the character…'
     // The task reports its own errors, so they are kept for the window here.
     let failure
@@ -193,6 +216,25 @@ export async function importMetaHuman(ctx,modal,file,options={}){
       }catch(e){failure=e}
     })
     if(failure)throw failure
+    if(opened&&garments.length){
+      const skip=new AbortController(),tools={...runtime,...options.deps}
+      stopWith(skip)
+      cancel.textContent='Skip clothing'
+      // A second Worker reads the same file again. The character stays open
+      // whatever happens to its clothing.
+      const read=onProgress=>readInWorker({file,garments},{signal:skip.signal,onProgress,createWorker:tools.createWorker})
+      let made
+      try{
+        made=await tools.addClothing(ctx,garments,{read,signal:skip.signal,deps:options.deps?.clothing,start:ctx.s,
+          onProgress:text=>{status.textContent=text},onApply:()=>stopWith(null)})
+      }catch(e){
+        console.error(e)
+        made={used:[],rows:garments.map(({item})=>({part:clothingName(item),read:'unread',use:'not-applied',
+          reason:('The garment could not be worn: '+e.message).slice(0,300)}))}
+      }
+      report=withClothing(report,garments,made)
+      stop=null
+    }
     close()
     // The user declined to leave the open project.
     if(!opened)return false
@@ -202,7 +244,7 @@ export async function importMetaHuman(ctx,modal,file,options={}){
   }catch(e){
     // The dialog is gone after Cancel.
     if(control.signal.aborted)return false
-    opening=true
+    stop=null
     close()
     showFailure(modal,e)
     return false

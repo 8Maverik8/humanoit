@@ -21,6 +21,7 @@ import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
 import {checkPortable} from './garment-wearer.js'
+import {storedMapIds} from './stored-maps.js'
 import {addGarment,createWardrobe,editRegion,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
 import {readGarmentFile} from './garment-file.js'
 import {checkWardrobeSize} from './wardrobe-size.js'
@@ -749,6 +750,8 @@ export function clothingWorkspace(ctx){
     if(!item)return
     try{
       checkPortable([item])
+      if(storedMapIds([item]).length)
+        throw Error('This garment uses maps stored in this project and cannot be saved as a file. Save the project instead.')
       const data=packWardrobe({items:[item],selected:item.id})
       const blob=new Blob([JSON.stringify(data)],{type:'application/json'})
       if(blob.size>maxFile)throw Error('Reduce the garment image size before saving.')

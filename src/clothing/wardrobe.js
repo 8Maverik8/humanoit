@@ -6,12 +6,13 @@ import {buttonRegion} from './pattern-buttons.js'
 import {normalizeDrape} from './drape.js'
 import {createPattern,normalizePattern,validateGathers} from './pattern.js'
 import {isTextile,materialFields,normalizeMaterial,shaderDefaults} from './shader-settings.js'
-import {decodedTextureBudget,garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
+import {garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 import {normalizeZfab} from './wardrobe-zfab.js'
 import {fingers,toes} from '../extremities/controls.js'
 import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
 import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts} from './definitions.js'
 import {normalizeDamageBake,wardrobeVersion} from './damage-record.js'
+import {storedMap,storedMapIds,wardrobeTextureBudget} from './stored-maps.js'
 
 export {templates}
 
@@ -268,6 +269,18 @@ export function setBaseCoverage(item,value){
   if(value==='none')delete item.baseCoverage
   else item.baseCoverage=value
 }
+// The look of the author of a garment with its own skin, which Reset returns
+// to. It names stored maps only, so that no embedded image passes by the
+// texture table.
+function readAuthor(source){
+  if(!isRecord(source)||!isRecord(source.material))return
+  const material=normalizeMaterial(source.material)
+  for(const {type,key} of materialFields(material.shader,material.knitVersion)){
+    if(type==='texture'&&!storedMap(key,material[key]))material[key]=''
+  }
+  const {baseCoverage}=source
+  return {material,...['top','bottom','both'].includes(baseCoverage)&&{baseCoverage}}
+}
 function buildGarment(type,options,maps){
   if(!read(templates,type))throw Error('Unknown garment type.')
   const template=templates[type]
@@ -309,6 +322,10 @@ function buildGarment(type,options,maps){
     if(item.pattern.kind!==type)throw Error('Pattern does not match its garment type.')
     syncRegions(item)
     for(const key of Object.keys(item.regions))if(key!=='whole')normalizeRegion(item.regions[key],read(options.regions,key),maps)
+  }
+  if(geometry?.skin){
+    const author=readAuthor(options.author)
+    if(author)item.author=author
   }
   if(options.baseCoverage!==undefined)setBaseCoverage(item,options.baseCoverage)
   if(typeof options.region==='string'&&Object.hasOwn(item.regions,options.region))item.region=options.region
@@ -391,6 +408,7 @@ function defaultRegions(item){
     if(knitVersion!==undefined&&region.material.shader==='hosiery')
       region.material=normalizeMaterial({...region.material,knitVersion})
   }
+  if(item.author)for(const region of Object.values(defaults))region.material={...item.author.material}
   return defaults
 }
 export function defaultRegion(item,key=item.region){
@@ -402,6 +420,7 @@ export function defaultRegion(item,key=item.region){
 export function resetRegion(item,key=item.region,defaults){
   if(key==='whole'){
     delete item.baseCoverage
+    if(item.author?.baseCoverage)item.baseCoverage=item.author.baseCoverage
     item.regions=defaults??defaultRegions(item)
     syncRegions(item)
   }else item.regions[key]=defaults?.[key]??defaultRegion(item,key)
@@ -460,6 +479,17 @@ export function editRegion(item,key,group,property,value){
   return item.regions[key]
 }
 
+// Stored maps live outside wardrobe.json. Limit their count in addition
+// to checking the encoded bytes and the shared decoded texture budget.
+function checkStored(items){
+  for(const item of items){
+    const {length}=storedMapIds([item])
+    if(length&&!item.geometry?.skin)throw Error('Only a garment with its own skin weights can use stored maps.')
+    if(length>4)throw Error('Use up to 4 stored maps on one garment.')
+  }
+  if(storedMapIds(items).length>12)throw Error('Use up to 12 stored garment maps in one project.')
+}
+
 // Opacity, cutout and finish changes can allocate an extra copy of the
 // same image. Probe only those fields on detached regions before a live
 // edit. A slider tick within the same role need not repack the wardrobe.
@@ -498,8 +528,10 @@ function textureTable(){
 }
 export function packWardrobe(wardrobe){
   if(wardrobe==null)return undefined
-  const {maps,intern}=textureTable(),decoded=decodedTextureBudget()
+  checkStored(wardrobe.items)
+  const {maps,intern}=textureTable(),decoded=wardrobeTextureBudget()
   const items=wardrobe.items.map(item=>{
+    if(item.author)decoded.material(item.author.material)
     // Check gather density on hidden layers too, without rebuilding a mesh.
     if(item.pattern)validateGathers(item.pattern)
     const regions={}
@@ -520,8 +552,8 @@ export function packWardrobe(wardrobe){
 }
 export function normalizeWardrobe(input){
   if(input==null)return undefined
-  if(!isRecord(input)||![1,2].includes(input.version)||!Array.isArray(input.items)||input.items.length>maxItems)throw Error('Invalid wardrobe or unsupported wardrobe version.')
-  const {intern}=textureTable(),decoded=decodedTextureBudget()
+  if(!isRecord(input)||![1,2,3].includes(input.version)||!Array.isArray(input.items)||input.items.length>maxItems)throw Error('Invalid wardrobe or unsupported wardrobe version.')
+  const {intern}=textureTable(),decoded=wardrobeTextureBudget()
   if(input.maps!==undefined){
     if(!Array.isArray(input.maps))throw Error('Invalid garment texture table.')
     for(const uri of input.maps){
@@ -536,6 +568,7 @@ export function normalizeWardrobe(input){
     if(!isRecord(item)||!safeId(item.id)||ids.has(item.id))throw Error('Invalid or duplicate garment ID.')
     ids.add(item.id)
     const garment=buildGarment(item.type,item,input.maps)
+    if(garment.author)decoded.material(garment.author.material)
     // Older stockings used twice the nylon thickness as their default.
     // Upgrade only that preset. A later explicit 0.7 mm edit must round-trip.
     const whole=garment.regions.whole
@@ -549,6 +582,7 @@ export function normalizeWardrobe(input){
     }
     result.items.push(garment)
   }
+  checkStored(result.items)
   result.selected=ids.has(input.selected)?input.selected:result.items[0]?.id??null
   return result
 }
