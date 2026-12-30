@@ -175,7 +175,7 @@ export function run(ctx,name,args){
       }
       if(ctx.tab==='Clothing'&&proposal.selected===staged.id)clothing.showOutfit()
     }else if(name==='humanoit_wear_garment'){
-      added=addGarmentPreset(state,args.preset).id
+      added=addGarmentPreset(state,args.preset,{body:ctx.runtime.root,frame:ctx.model}).id
       if(ctx.tab==='Clothing')clothing.showOutfit()
     }else if(name==='humanoit_remove_garment'){
       removeGarment(state.wardrobe,item.id)

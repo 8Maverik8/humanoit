@@ -434,6 +434,7 @@ export function createGarmentMaterial(input,options={}){
     ['hardware','eyelets','snaps'].includes(options.region)&&options.type!=='eyeletBelt'
   owners.set(material,state)
   if(metal)material.defines.CLOTH_TRIM=1
+  if(options.topstitch)material.defines.CLOTH_TOPSTITCH=1
   // Three includes define order in the program key. Reserve the slot
   // before any optional maps so fabric swaps can reuse the same program.
   material.defines.CLOTH_HOSIERY_SURFACE=0

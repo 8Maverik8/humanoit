@@ -1,7 +1,7 @@
 import {previewSurfaceMesh} from './preview-geometry.js'
 import {poseProjectGeometry,projectAnchorPose,preservesProjectShape,rigidClearance} from './project-geometry.js'
 import {nightDesigns} from './night.js'
-import {templates,usesPulloverGrid} from './definitions.js'
+import {garmentSlot,templates,usesPulloverGrid} from './definitions.js'
 import {contactPanels,supportsPullover} from './pullover-contact.js'
 import {restFit} from './rest-fit.js'
 import {sweaterBody,bindSweaterCollar} from './sweater-body.js'
@@ -202,7 +202,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     }else if(!body.dynamicPreview&&nightDesigns[item.type])previewSurfaceMesh(mesh)
     mesh.castShadow=mesh.receiveShadow=true
     group.add(mesh)
-    cloth={positions,indices:cut.indices,thickness:.002}
+    cloth={positions,indices:cut.indices,thickness:.002,waistband:garmentSlot(item.type)==='bottom'}
     if(supportsPullover(item.type)){
       let contact
       cloth.contactKey=[item.type,signature,cutId]

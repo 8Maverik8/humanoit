@@ -2,6 +2,7 @@
 // to the preview. A missing wardrobe keeps the original Style project intact.
 import {nightDesigns} from './night.js'
 import {checkRigidObject,meshRegions,readProjectGeometry} from './project-geometry.js'
+import {buttonRegion} from './pattern-buttons.js'
 import {normalizeDrape} from './drape.js'
 import {createPattern,normalizePattern,validateGathers} from './pattern.js'
 import {isTextile,materialFields,normalizeMaterial,shaderDefaults} from './shader-settings.js'
@@ -212,6 +213,12 @@ function panelRegion(whole,name){
   return {...region(name,whole.fabric),material:{...whole.material},physical:{...whole.physical},
     ...(whole.zfab?{zfab:structuredClone(whole.zfab)}:{})}
 }
+// Sewn-on buttons are not cut from the garment's cloth.
+function buttonsRegion(){
+  const r=region('Buttons','woven',{color:'#e9e6de'})
+  r.material=normalizeMaterial({...r.material,roughness:.27,weaveNormalStrength:0,weaveContrast:0},r.material)
+  return r
+}
 function normalizeRegion(base,source,maps,type,region,digit){
   if(!isRecord(source))return base
   if(source.zfab!=null)base.zfab=normalizeZfab(source.zfab)
@@ -301,7 +308,7 @@ function buildGarment(type,options,maps){
     item.pattern=options.pattern==null?createPattern(type):normalizePattern(options.pattern,type,true)
     if(item.pattern.kind!==type)throw Error('Pattern does not match its garment type.')
     syncRegions(item)
-    for(const panel of item.pattern.panels)normalizeRegion(item.regions[panel.id],read(options.regions,panel.id),maps)
+    for(const key of Object.keys(item.regions))if(key!=='whole')normalizeRegion(item.regions[key],read(options.regions,key),maps)
   }
   if(options.baseCoverage!==undefined)setBaseCoverage(item,options.baseCoverage)
   if(typeof options.region==='string'&&Object.hasOwn(item.regions,options.region))item.region=options.region
@@ -323,6 +330,7 @@ export function syncRegions(item){
     r.name=name
     next[key]=r
   }
+  if(item.pattern.buttons?.length)next[buttonRegion]=read(item.regions,buttonRegion)??buttonsRegion()
   item.regions=next
   if(!Object.hasOwn(next,item.region))item.region='whole'
   return item
@@ -388,6 +396,7 @@ function defaultRegions(item){
 export function defaultRegion(item,key=item.region){
   if(!Object.hasOwn(item.regions,key))throw Error('Select a garment region first.')
   const defaults=defaultRegions(item)
+  if(key===buttonRegion&&item.pattern?.buttons?.length)return buttonsRegion()
   return read(defaults,key)??panelRegion(defaults.whole,item.regions[key].name)
 }
 export function resetRegion(item,key=item.region,defaults){
@@ -419,9 +428,11 @@ export function applyFabric(target,id){
   target.material=newFinish(target.material,preset.shader)
   return target
 }
-function affected(item,key,all){
+export function affected(item,key,all){
   if(!Object.hasOwn(item.regions,key))throw Error('Select a garment region first.')
-  return key==='whole'&&all?Object.values(item.regions):[item.regions[key]]
+  if(key!=='whole'||!all)return [item.regions[key]]
+  // A new cloth or dye for the garment must not turn its buttons to fabric.
+  return Object.entries(item.regions).filter(([k])=>k!==buttonRegion||!item.pattern?.buttons?.length).map(([,r])=>r)
 }
 export function setFabric(item,key,id){
   for(const target of affected(item,key,true))applyFabric(target,id)
