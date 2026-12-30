@@ -458,6 +458,20 @@ test('a package which is too large for the device is refused before anything sta
   })
 })
 
+test('direct project preparation refuses oversized metadata before creating a worker or decoder',async()=>{
+  const tooLarge='This package is too large. Choose a .mhpkg file up to 1 GB.'
+  const noMemory='This device may not have enough memory for this package. Choose a .mhpkg file up to 256 MB.'
+  for(const [memory,size,message] of [[undefined,limits.archive+1,tooLarge],[8,limits.archive+1,tooLarge],
+    [4,256e6+1,noMemory],[4,limits.archive+1,noMemory]])await withMemory(memory,async()=>{
+    let workerCalls=0,decoderCalls=0,reads=0
+    const deps={createWorker:()=>{workerCalls++;throw Error('unexpected worker')},
+      decompressor:()=>{decoderCalls++;throw Error('unexpected decoder')}}
+    const file={name:'Large.mhpkg',size,arrayBuffer:async()=>{reads++;throw Error('unexpected file read')}}
+    await assert.rejects(prepareMetaHumanProject(file,{deps}),{message})
+    assert.deepEqual([workerCalls,decoderCalls,reads],[0,0,0])
+  })
+})
+
 test('a package within the limit of the device is read',async()=>{
   for(const [memory,size] of [[undefined,limits.archive],[8,limits.archive],[32,limits.archive],[4,256e6]])
     await withMemory(memory,async()=>{

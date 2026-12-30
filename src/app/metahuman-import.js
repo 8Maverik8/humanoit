@@ -4,19 +4,10 @@ import {attr,div,h,info,note,button} from './ui.js'
 import {companionDecompressor} from '../platform/metahuman-decoder.js'
 import {currentCompanion} from '../platform/companion.js'
 import {mapSlots} from '../metahuman/read.js'
-import {limits} from '../metahuman/package.js'
+import {packageSizeRefusal} from '../metahuman/package.js'
 
 const unreadable='Could not read this package. Close other projects and try again.'
 const changed='The open project changed. Import the file again.'
-
-// The whole package is held in memory while it is read. Browsers which do not
-// report the memory of the device get the full limit.
-const smallLimit=256e6
-function refusal(size){
-  if(navigator.deviceMemory<8&&size>smallLimit)
-    return 'This device may not have enough memory for this package. Choose a .mhpkg file up to 256 MB.'
-  if(size>limits.archive)return 'This package is too large. Choose a .mhpkg file up to 1 GB.'
-}
 
 const runtime={
   createWorker:()=>new Worker(new URL('../metahuman/worker.js',import.meta.url),{type:'module',name:'MetaHuman import'}),
@@ -93,6 +84,8 @@ function dropMaps({state,report},reason){
 // decompress: see metahuman/compressed.js. onLayout is called before the layout
 // of the maps is asked for.
 export async function prepareMetaHumanProject(file,{signal=new AbortController().signal,onProgress,onLayout,decompress,deps}={}){
+  const refused=packageSizeRefusal(file.size,globalThis.navigator?.deviceMemory)
+  if(refused)throw Error(refused)
   const tools={...runtime,...deps}
   // The user's own Oodle library through Companion, asked only when needed.
   decompress??=tools.decompressor({signal})
@@ -208,7 +201,7 @@ function showFailure(ctx,modal,file,error,options){
 // Returns true when the character is open as a new project. options are those
 // of prepareMetaHumanProject.
 export async function importMetaHuman(ctx,modal,file,options={}){
-  const refused=refusal(file.size)
+  const refused=packageSizeRefusal(file.size,globalThis.navigator?.deviceMemory)
   if(refused){
     ctx.notify(refused,true)
     return false

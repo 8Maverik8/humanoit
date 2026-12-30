@@ -5,6 +5,7 @@
 // comes back as {id, data, hashChecked} or {id, error, code}. A buffer which
 // comes with rawHash is verified here.
 import {blake3} from './blake3.js'
+import {packageSizeRefusal} from './package.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
@@ -77,6 +78,8 @@ export function createReader(post,{read=readMetaHumanProject,
     let missing=false,prepared=0
     const decompress=message.decompress?request:()=>{missing=true;throw Error(noDecompressor)}
     try{
+      const refused=packageSizeRefusal(message.file.size)
+      if(refused)throw Error(refused)
       post({progress:0})
       const bytes=new Uint8Array(await message.file.arrayBuffer())
       const counted=encode&&(image=>{

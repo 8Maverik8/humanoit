@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createReader,canvasMap} from '../../src/metahuman/worker.js'
 import {blake3} from '../../src/metahuman/blake3.js'
+import {limits} from '../../src/metahuman/package.js'
 import {character,characterAsset,archive,manifest,body5,face,png,path,decompress,rawHash} from './fixture.mjs'
 
 const states={body:body5(),face:face(1)}
@@ -30,6 +31,16 @@ async function run(bytes,{unpack,options}={}){
   handle({file:file(bytes),decompress:!!unpack})
   return {final:await done,messages}
 }
+
+test('a directly submitted oversized file is refused before arrayBuffer',async()=>{
+  let reads=0,parses=0
+  const messages=[]
+  const handle=createReader(message=>messages.push(message),{read:()=>{parses++;throw Error('unexpected parse')}})
+  await handle({file:{name:'Large.mhpkg',size:limits.archive+1,
+    arrayBuffer:async()=>{reads++;throw Error('unexpected file read')}},decompress:false})
+  assert.deepEqual(messages,[{error:'This package is too large. Choose a .mhpkg file up to 1 GB.'}])
+  assert.deepEqual([reads,parses],[0,0])
+})
 
 test('a package without compressed data opens without a decompressor',async()=>{
   const {final,messages}=await run(character({states,records:plain,overrides:{face:{Basecolor:path('T_D')}},
