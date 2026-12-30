@@ -1,4 +1,5 @@
 import {blobImageHeader} from '../platform/image-header.js'
+import {translate} from '../app/i18n/engine.js'
 import {preference} from '../app/preferences.js'
 import {web} from '../platform/host.js'
 import {companionEnabled,ensureCompanion} from '../platform/companion.js'
@@ -217,7 +218,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   const meshHint=info('Paid cloud job. Use an image showing only the hairstyle: Meshy reconstructs the whole image.')
   const meshResume=button('Resume Meshy job',()=>pollMesh(meshyTask()),'Play','secondary fill')
   const meshDismiss=button('Dismiss Meshy job',()=>{
-    if(!window.confirm('Have you checked your Meshy task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.'))return
+    if(!window.confirm(translate('Have you checked your Meshy task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.')))return
     trackMesh()
     msg.textContent='Stopped tracking the Meshy job.'
   },'X','link')
@@ -463,7 +464,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   }
   function startMesh(){
     if(mesh.disabled||meshyTask()||!ui.services?.meshy||!current())return
-    if(!window.confirm('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'))return
+    if(!window.confirm(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?')))return
     const image=active(),requestId=crypto.randomUUID()
     const marker='submitting:'+requestId
     return run('meshy',async(valid,abort)=>{
