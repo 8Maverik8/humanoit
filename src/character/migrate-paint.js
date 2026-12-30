@@ -1,7 +1,8 @@
 import {layout} from '../conform/topology.js'
 import {nativeTemplates} from './components.js'
 import {converted} from './compatibility.js'
-import {bitmap,textureSlots} from '../studio/overrides.js'
+import {faceChromaSlot,validateFaceChromaPNG} from '../skin/face-chroma.js'
+import {bitmap,paintSlots} from '../studio/overrides.js'
 import {paintChart} from './paint-transfer.js'
 import {transferPlan} from './texture-transfer.js'
 
@@ -43,7 +44,7 @@ export const sourceTemplate=async()=>nativeTemplates?converted('layout-combined'
 // least: the smallest side of a moved map. A tile can cover fewer texels of the
 // new chart than of the old one, which then needs more of them.
 export async function migrateTextureMaps(body,state,read,save,{fill=false,least=512}={}){
-  const pending=textureSlots.filter(k=>state.attachments[k]&&!state.attachments[k].chart)
+  const pending=paintSlots.filter(k=>state.attachments[k]&&!state.attachments[k].chart)
   if(!pending.length)return
   // Old paint is indexed by its original chart. Current OBJ templates
   // already use the destination tiles and may split quads along UV seams.
@@ -54,7 +55,9 @@ export async function migrateTextureMaps(body,state,read,save,{fill=false,least=
     for(const slot of pending){
       if(Number(slot.startsWith('mapBody'))!==tile)continue
       const file=state.attachments[slot]
-      const image=await bitmap(await read(file.id))
+      const bytes=await read(file.id),chroma=slot===faceChromaSlot
+      if(chroma)validateFaceChromaPNG(bytes)
+      const image=await bitmap(bytes)
       const {width,height}=image
       const size=Math.min(4096,Math.max(least,width,height))
       const canvas=document.createElement('canvas')
@@ -62,6 +65,10 @@ export async function migrateTextureMaps(body,state,read,save,{fill=false,least=
       const ctx=canvas.getContext('2d',{willReadFrequently:true})
       try{ctx.drawImage(image,0,0)}finally{image.close()}
       const {data}=ctx.getImageData(0,0,width,height)
+      if(chroma){
+        if(width!==file.width||height!==file.height)throw Error('The face chroma PNG does not match its saved dimensions.')
+        for(let i=3;i<data.length;i+=4)if(data[i]!==255)throw Error('Face chroma must be opaque.')
+      }
       if(previous!==size){
         // A plan is large. Release the old one before the next is built.
         plan=null
@@ -69,7 +76,7 @@ export async function migrateTextureMaps(body,state,read,save,{fill=false,least=
         previous=size
       }
       const collar=slot.startsWith('mapChest')
-      const out=plan({data,size:width,height,channels:4,collar,
+      const out=plan({data,size:width,height,channels:4,collar,chroma,
         normal:slot.endsWith('Normal'),directX:state.look.textureDirectX})
       // Empty texels are drawn over white and leave light seams in far mips.
       // Normal maps need no fill: theirs are drawn over the neutral normal.
