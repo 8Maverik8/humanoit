@@ -8,6 +8,7 @@ import {keepFrame} from '../../studio/stage.js'
 import {currentQuality} from '../../studio/quality.js'
 import {anatomy} from '../../head/anatomy.js'
 import {getAsset} from '../storage.js'
+import {decodeSkin} from '../../hair-studio/groom/skin.js'
 
 // Transform the board's calibrated projection to the detector's pixel grid.
 // MediaPipe rounds width to four pixels. Use the original aspect ratio when
@@ -93,6 +94,11 @@ export async function createPortraitSampler(ctx,state,data){
     const files=state.attachments
     await figure.surface.overrides.restore(files,getAsset,renderer.capabilities.maxTextureSize)
     if(files.groom)figure.studio.attach(files.groom.id,await getAsset(files.groom.id))
+    const strands=files.groomHair,reference=files.groomSkin
+    if(strands&&reference){
+      figure.grooms?.attach('hair',strands.id,await getAsset(strands.id))
+      figure.grooms?.setSkin(reference.id,decodeSkin(await getAsset(reference.id)))
+    }
     for(const slot of ['outer','bottom','head']){
       const file=files[slot]
       if(file)await figure.wardrobe.importGLB(await getAsset(file.id),{slot,fit:file.fit||'auto'})

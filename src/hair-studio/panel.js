@@ -6,6 +6,8 @@ import {adaptiveStrands} from './strand-preview.js'
 import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
 import {createPanel,steps} from './create.js'
 import {applyStyle,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
+import {groomPanel} from './groom/panel.js'
+import {hairNotice} from './groom/project.js'
 import {example} from './example.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
@@ -167,12 +169,10 @@ export function hairPanel(ctx,colors){
   area.append(choose('Hairstyle',['Library','Generate'],ui.mode,mode,'hair-modes'))
   if(ui.mode==='Library'){
     const notice=info('')
-    ctx.watch(()=>{
-      notice.textContent=look.hair==='none'?'':look.clothing!==false&&look.head&&look.head!=='none'?'Headwear covers this hairstyle. Remove it in Clothing.':
-        look.showHair===false?'Check Show hair above the viewport to see this hairstyle.':
-        look.shade==='wire'?'Switch out of Wire to preview hair.':''
-    })
+    ctx.watch(()=>{notice.textContent=hairNotice(state)})
     area.append(notice)
+    const strands=groomPanel(ctx,colors)
+    if(strands)area.append(strands)
     if(!ui.edit||look.hair!=='studio'||!s||s.pending){
       const forget=id=>{if(ui.draft?.recentId===id)ui.draft=null}
       area.append(libraryPanel(ctx,{open,generate,forget,edit:()=>{ui.edit=true;ui.page='Edit';panel()},remove,signal:abort.signal}))
@@ -191,7 +191,8 @@ export function hairPanel(ctx,colors){
     // Mount only the candidate on the current head. Saving the project,
     // undo history and the original attachment stay independent of fitting.
     const prev=studio.asset,prevId=studio.assetId
-    const previewLook={hair:'studio',groom:s,hairColor:draft.color,head:'none',shade:'studio',showHair:true}
+    // nativeHair keeps imported hair out of the way of the candidate.
+    const previewLook={hair:'studio',groom:s,hairColor:draft.color,head:'none',shade:'studio',showHair:true,nativeHair:true}
     const token=Symbol('preview')
     cleanup=()=>{
       ctx.hairPreview=null

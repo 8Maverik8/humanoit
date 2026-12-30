@@ -25,6 +25,7 @@ import {checkWardrobeSize,wardrobeBudget} from '../clothing/wardrobe-size.js'
 import {checkStoredMaps,storedMapIds} from '../clothing/stored-maps.js'
 export {checkWardrobeSize}
 import {checkFaceSteps,faceWraps} from '../head/operations.js'
+import {groomSlots,groomSkin,checkedGrooms} from '../hair-studio/groom/project.js'
 import {web} from '../platform/host.js'
 import {normalizeSavedProject} from './legacy-project.js'
 import {detachRig,rigSlots,validateRig} from '../rig/schema.js'
@@ -388,7 +389,7 @@ export function normalizeProject(input,library){
   if('globalScale' in source)s.globalScale=globalScale(source)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
-  const slots=['outer','head','bottom','body','face','groom',backgroundSlot,...paintSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
+  const slots=['outer','head','bottom','body','face','groom',backgroundSlot,groomSlots.hair,groomSkin,...paintSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
   for(const [slot,x] of Object.entries(s.attachments)){
     if(!plain(x)||typeof x.id!=='string'||!/^[0-9a-f]{64}$/.test(x.id))throw Error('Invalid attachment reference')
     if(voiceSlot(slot))checkVoice(slot,x)
@@ -400,6 +401,10 @@ export function normalizeProject(input,library){
   if(sceneBackground)s.look.sceneBackground=sceneBackground
   else delete s.look.sceneBackground
   validatePoseCharts(s.attachments)
+  if(!s.attachments[groomSlots.hair]!==!s.attachments[groomSkin])throw Error('Imported hair is incomplete')
+  const grooms=checkedGrooms(s.look.grooms,s.attachments)
+  if(grooms)s.look.grooms=grooms
+  else delete s.look.grooms
   if(s.attachments.mapFaceChroma)validateFaceChroma(s.attachments.mapFaceChroma)
   validateRig(s)
   for(const slot of referenceSlots)if(s.attachments[slot])validateReference(s.attachments[slot],slot)
@@ -682,6 +687,9 @@ export function assemblyIncludesProject(s){
   // A hidden weighted layer can still contain the original wearer's shape
   // and references to private maps. Keep those in the editable project.
   if(s.wardrobe?.items?.some(item=>item.geometry?.skin))return false
+  // An assembly never takes the files of imported hair, and a project cannot go
+  // with one of them left out.
+  if(s.attachments?.[groomSlots.hair]||s.attachments?.[groomSkin])return false
   return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 

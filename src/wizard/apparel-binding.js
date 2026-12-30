@@ -19,10 +19,13 @@ function surface(s,look){
   const files=['body','face','groom','outer','bottom','head'].map(k=>s.attachments?.[k]?.id)
   const lights=Object.fromEntries(Object.entries(look).filter(([k])=>
     /^(light|key|fill|rim|edge|point|ambient|backdrop|floor|polishStrip|pipeline|realisticShading|renderStyle|exposure)/.test(k)))
+  const imported=s.attachments?.groomHair?.id
   return [s.engine,s.preset,s.targets,s.blend,s.custom,s.bodyDelta,s.clean,s.detail,s.layers,files,
     s.digits,s.dynamics,s.correctives,s.pose,s.amount,s.angles,s.translations,s.poseOffsets,s.poseGround,s.keepRootHeight,
     s.footContact,s.fittedArms,s.head,look.hair,look.groom,look.hairColor,look.clothing,look.shade,lights,
-    look.sideArmPose,look.skirt,look.stockings,look.outer,look.bottom,look.head,look.top,look.shorts]
+    look.sideArmPose,look.skirt,look.stockings,look.outer,look.bottom,look.head,look.top,look.shorts,
+    // Added only with imported hair, so earlier fingerprints still match.
+    ...(imported?[[imported,look.grooms]]:[])]
 }
 
 // A rigid attachment uses joint-local coordinates. A project garment uses
