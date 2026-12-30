@@ -4,6 +4,7 @@ import {garmentTests} from './garment-tests.js'
 import {confirmResetTests} from './reset-dialog.js'
 import {templates,supportsTool,damageRegions,surfaceFamily,isPullover} from './definitions.js'
 import {committedBody} from '../app/committed-body.js'
+import {supportedGarments} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentProperties} from './properties.js'
 import {fittedBandKeys} from './contact.js'
@@ -19,7 +20,9 @@ import {createLayer,underLayer} from './layers.js'
 import {garmentPreview} from './tailored.js'
 import {Vector3} from 'three'
 import {createDraft} from './draft.js'
-import {addGarment,createWardrobe,editRegion,normalizeWardrobe,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {addGarment,createWardrobe,editRegion,packWardrobe,selectedGarment,syncRegions} from './wardrobe.js'
+import {readGarmentFile} from './garment-file.js'
+import {checkWardrobeSize} from './wardrobe-size.js'
 import {attr,button,div,download,h,icon,pressed,readFile,slug,span} from '../app/ui.js'
 import {bindGarmentGestures} from './gestures.js'
 import './workspace.css'
@@ -303,7 +306,7 @@ export function clothingWorkspace(ctx){
     }
   }
   function update(frame,look,dt,depth=-1){
-    const items=ctx.s.engine==='epic'?ctx.s.wardrobe?.items:undefined
+    const items=supportedGarments(ctx)
     if(!items?.length&&!records.size)return
     for(const [id,r] of records){
       if(!items?.some(i=>i.id===id&&i.type===r.item.type)){
@@ -438,7 +441,7 @@ export function clothingWorkspace(ctx){
     // An empty stack renders exactly like switching clothing off. Keep
     // this derived visibility out of project data and undo history.
     if(look.clothing!==false&&!hasClothing(ctx.s))look={...look,clothing:false}
-    if(look.bodyEditing)return underLayer(look,ctx.s.wardrobe?.items??[])
+    if(look.bodyEditing)return underLayer(look,supportedGarments(ctx))
     // During publication the original garments are detached. Their
     // preview bindings still belong to the pose we are about to restore.
     if(!publication){garmentDrag?.();garmentDrag=null}
@@ -763,9 +766,7 @@ export function clothingWorkspace(ctx){
         importer=await import('./wardrobe-zmod.js')
         item=importer.readZmod(await file.arrayBuffer(),stats=>{omitted=stats.omittedJoins})
       }else{
-        const wardrobe=normalizeWardrobe(JSON.parse(await file.text()))
-        if(wardrobe?.items.length!==1)throw Error('Choose one saved garment.')
-        item=wardrobe.items[0]
+        item=await readGarmentFile(JSON.parse(await file.text()))
       }
       if(ctx.s!==project||!editing()||append&&selected()!==target)return
       ctx.edit(s=>{
@@ -775,7 +776,7 @@ export function clothingWorkspace(ctx){
           target.visible=true
           applied=target
         }else applied=addGarment(w,item.type,{...item,id:crypto.randomUUID(),visible:true})
-        packWardrobe(w)
+        checkWardrobeSize(w)
         ui.showOutfit()
         s.look.clothing=true;s.look.shade='studio'
         if(item.type==='stocking')s.look.stockings=0

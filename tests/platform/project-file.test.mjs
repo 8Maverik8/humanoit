@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Readable} from 'node:stream'
 import {strToU8,zipSync} from 'fflate'
-import {valid,validAsset,validate,validateGlb} from '../../src/platform/project-file.ts'
+import {valid,validAsset,validate,validateGlb} from '../../src/platform/project-file.js'
 import {projectMiddleware} from '../../services/projects.mjs'
 
 const sha256=async bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -49,6 +49,23 @@ async function postExport(middleware,file,bytes){
   await middleware(req,res)
   return {status,headers,body:body?JSON.parse(body):null}
 }
+
+test('a plain Node process can load the project service without a TypeScript loader',async()=>{
+  const {execFileSync}=await import('node:child_process')
+  const service=new URL('../../services/projects.mjs',import.meta.url)
+  execFileSync(process.execPath,['--input-type=module','-e','await import(process.argv[1])',service.href],
+    {env:{...process.env,NODE_OPTIONS:''}})
+})
+
+test('missing library files and attachment bytes never reach the digest',async()=>{
+  const id='a'.repeat(64)
+  for(const ref of [{faceLibraryHash:id},{lipLibraryHash:id},{wardrobeHash:id},{accessoriesHash:id},{attachments:{body:{id}}}]){
+    const bytes=zipSync({'project.json':strToU8(JSON.stringify({preset:'base',...ref}))})
+    let calls=0
+    await assert.rejects(validate(bytes,()=>{calls++;return id}),{status:400})
+    assert.equal(calls,0)
+  }
+})
 
 test('valid and validAsset check filenames safely',()=>{
   assert.equal(valid('hero.humanoit'),true)

@@ -1,7 +1,7 @@
 import {detail as headDetail,orbitSummary} from './headfit-protocol.js'
 import {z} from 'zod'
 import {commands as controls} from './controls-protocol.js'
-import {valid,validAsset} from '../platform/project-file.ts'
+import {valid,validAsset} from '../platform/project-file.js'
 
 const session={wizardId:z.uuid()}
 const revision=z.int().nonnegative()
@@ -104,6 +104,7 @@ const node=z.object({
   accepted:z.object({revision,preview:imageId,exceptions:z.array(z.string())}).optional(),
   portraitStages:z.array(z.string()).optional(),
   surface:z.object({orbit:orbitSummary.optional(),detail:headDetail.optional(),decision:z.enum(['preview','applied','retained']),reason:summary.optional(),
+    dense:z.strictObject({eligible:z.int(),matched:z.int(),moved:z.int(),protectedMoveMm:z.number(),jawSteps:z.int()}).optional(),
     samples:z.int(),alignmentRmsMm:z.number(),meanMm:z.number().optional(),p90Mm:z.number().optional(),
     addedPoints:z.int(),blinkSteps:z.int(),motionFlags:z.int(),safetyFlags:z.array(z.string())}).optional(),
   job:z.string().optional(),scanId:z.uuid().optional(),scanFile:z.string().refine(validAsset).optional()

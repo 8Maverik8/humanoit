@@ -1,4 +1,4 @@
-import {problem} from '../project-file.ts'
+import {problem} from '../project-file.js'
 import {hairstylesFolder,validHairstyle,hairstylePreview,hairstyleRows,hairstyleLimit,checkHairstyle,
   hairstyleBytes,hairstyleChanged} from '../hairstyles.js'
 
