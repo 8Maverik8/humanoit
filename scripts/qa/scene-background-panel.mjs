@@ -198,7 +198,7 @@ try{
   await page.waitForFunction(()=>window.fixture.ctx.s.look.sceneBackground.brightness===100)
   await root.getByLabel('Scene background').selectOption('preset')
   await page.waitForFunction(()=>!window.fixture.ctx.s.look.sceneBackground)
-  assert.match(await root.textContent(),/Flat images do not provide environmental lighting/)
+  assert.match(await root.textContent(),/Photos and solid colors keep your studio lights/)
   assert.deepEqual(await child.locator(':scope > summary .section-title').allTextContents(),['Lighting','Camera','Character'])
   await rig.click()
   assert.equal(await cards.filter({hasText:'Carbon'}).getAttribute('aria-pressed'),'true')

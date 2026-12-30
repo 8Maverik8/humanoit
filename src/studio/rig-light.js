@@ -41,6 +41,14 @@ export const moods={
   none:{name:'None',bg:'radial-gradient(ellipse at 48% 41%, #384252 0%, #262d39 38%, #171b24 76%, #13151e 100%)',
     hemi:[0xffffff,0xffffff,0],key:[0xffffff,0],fill:[0xffffff,0],edge:[0xffffff,0],back:[0xffffff,0],deep:1}
 }
+// The Background tab stores 'none' to request environment lighting. Keep
+// the authored lamps until a matching panorama actually illuminates the scene.
+export function sceneRigLook(look,environmentReady){
+  if(look.light!=='none'||(environmentReady&&look.sceneBackground?.mode==='panorama'&&look.sceneBackground.lighting))return look
+  const preset=look.sceneRigPreset
+  return {...look,light:preset!=='none'&&Object.hasOwn(moods,preset)?preset:'nocturne'}
+}
+
 // Optional world-space lights. Positions are in centimetres in the panel,
 // intensity is in candela before exposure. Zero removes the light from
 // the shader so ordinary projects retain the original light count.

@@ -8,6 +8,12 @@ import {importBackground,exportCalibratedHdr,readCalibration,saveCalibration,set
 import {registerHooks} from 'node:module'
 import {setSceneLightingMode} from '../../src/app/scene-light.js'
 
+const mockTables=()=>registerHooks({load(url,context,next){
+    if(url.endsWith('/src/epic/tables.js'))return {format:'module',shortCircuit:true,source:'export default {}'}
+    if(url.endsWith('/src/posing/solver-data.js'))return {format:'module',shortCircuit:true,
+      source:'export const drivers=[],twists={},count=0,rows=[],columns=[],basis=[],packed=null,predictor=null'}
+    return next(url,context)
+  }})
 const encoder=new TextEncoder()
 const fixture=(nl='\n')=>new Uint8Array([...encoder.encode(['#?RADIANCE','# Preserve this comment','FORMAT=32-bit_rle_rgbe','EXPOSURE=1.3','','-Y 2 +X 4',''].join(nl)),
   ...Array.from({length:8},(_,i)=>[128+i,64,32,129]).flat()])
@@ -77,12 +83,7 @@ function memoryLibrary(t){
 test('standalone HDR seeds scene, project bundle overrides defaults on reopen, exported copy uses current project values',async t=>{
   // These tests exercise the ordinary serializer with a synthetic project,
   // not any proprietary character data or corrective tables.
-  const hooks=registerHooks({load(url,context,next){
-    if(url.endsWith('/src/epic/tables.js'))return {format:'module',shortCircuit:true,source:'export default {}'}
-    if(url.endsWith('/src/posing/solver-data.js'))return {format:'module',shortCircuit:true,
-      source:'export const drivers=[],twists={},count=0,rows=[],columns=[],basis=[],packed=null,predictor=null'}
-    return next(url,context)
-  }})
+  const hooks=mockTables()
   t.after(()=>hooks.deregister())
   const {project}=await import('../../src/app/models.js')
   const {bundle,readProject,getAsset,normalizeProject}=await import('../../src/app/storage.js')
@@ -189,4 +190,33 @@ test('standalone HDR seeds scene, project bundle overrides defaults on reopen, e
   assert.equal(ctx.s.look.environmentResolution,2048)
   // Reset should favor embedded defaults even if an older local override exists.
   assert.equal((await readSceneDefaults(fresh)).metadata.title,record.metadata.title)
+})
+
+test('Style reset restores the saved scene and its attachment together; standalone DNA falls back to the rig',async t=>{
+  const hooks=mockTables()
+  t.after(()=>hooks.deregister())
+  const {normalizeProject}=await import('../../src/app/storage.js')
+  const {restoreTab}=await import('../../src/app/reset.js')
+  const {metadata,restore}=await import('../../src/dna/state.js')
+  const make=file=>{
+    const s=normalizeProject({engine:'epic',preset:'neutral'})
+    if(file){
+      s.attachments.sceneBackground=file
+      Object.assign(s.look,{light:'none',sceneRigPreset:'softbox',sceneBackground:defaults(file).settings})
+    }
+    return s
+  }
+  const plain=make(),one=make(asset(fixture())),two=make(asset(fixture('\r\n')))
+  for(const [current,saved] of [[plain,one],[one,plain],[one,two]]){
+    const result=restoreTab(structuredClone(current),saved,'Style','Scene')
+    assert.deepEqual(readBackground(normalizeProject(result)),readBackground(saved))
+  }
+  const body={fitter:{fitter:{D:1}},poses:{[one.pose]:{}},presets:{},jointNames:[],contours:[]}
+  const layers={defn:Uint8Array.of(1),geom:Uint8Array.of(2),bhvr:Uint8Array.of(3)}
+  const input=new Map(Object.entries(layers).map(([id,payload])=>[id,{payload}]))
+  const meta=await metadata(body,{rest:{x:[1]}},one,layers)
+  const state=normalizeProject((await restore(body,{meta},input)).state)
+  assert.equal(readBackground(state).mode,'preset')
+  assert.equal(state.look.light,'softbox')
+  assert.equal(readBackground(one).mode,'panorama')
 })

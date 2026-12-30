@@ -17,11 +17,11 @@ selector, styled like the Hair selector:
   lighting, Nail reflections and both Point lights. Selecting this mode
   restores the last chosen rig (Nocturne if none was recorded) and disables
   environment lighting, without removing the selected backdrop.
-- **Background:** turns the studio rig off and enables environmental
-  lighting for the selected panorama. Selecting a new HDR/EXR here also
-  enables environmental lighting; a JPG/PNG, solid color or studio
-  backdrop cannot emit HDR illumination. Switch to Light rig to illuminate
-  the character when using those backgrounds. No lamp settings are erased.
+- **Background** keeps your last studio preset and lamp settings for photos,
+  solid colors and the studio backdrop. When you select an HDR or EXR
+  panorama, the studio rig stays on while the reflection map loads. Once
+  the map is ready, the panorama lights the character. If generation fails
+  or you turn off environmental lighting, the studio rig takes over.
 
 Background selection, projection, photo capture height, radius, orientation
 and calibration are directly visible. Lighting, Camera and Character are

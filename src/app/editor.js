@@ -1,3 +1,4 @@
+import {projectInputLimit} from '../platform/project-file.js'
 import {reflectionStatusLabel} from './reflection-status.js'
 import {sceneSpan,sceneTimingFailure} from '../studio/scene-timing.js'
 import {groomMismatch,recordGroomEdit} from '../portrait/fiber-recipe.js'
@@ -357,12 +358,14 @@ const ctx={
       ctx.joint=ctx.boneEnd=null
       ctx.eyes.set('off')
       ctx.view?.dispose();ctx.guides?.dispose();ctx.stage?.dispose()
-      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true,safeGraphics,onGraphics,onReflectionStatus:status=>{
-        const badge=ctx.dom.reflections,text=reflectionStatusLabel(status)
-        if(badge.textContent!==text)badge.textContent=text
-        badge.hidden=!text
-        badge.dataset.state=status.state
-      }})
+      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true,safeGraphics,onGraphics,
+        syntheticComparison:new URL(location.href).searchParams.get('syntheticComparison')==='1',
+        onReflectionStatus:status=>{
+          const badge=ctx.dom.reflections,text=reflectionStatusLabel(status)
+          if(badge.textContent!==text)badge.textContent=text
+          badge.hidden=!text
+          badge.dataset.state=status.state
+        }})
       ctx.dom.diagnostics.attach()
       ctx.dom.references.attach()
       ctx.view=cameraTools(ctx.stage,ctx.dom.host)
@@ -922,12 +925,12 @@ export async function start(choice,previousEntry=history.state){
     if(workspace?.id&&!record)warning='This browser save is no longer available.'
     if(choice?.external){
       try{
-        if(choice.external.size>256e6)throw Error('Choose a file under 256 MB.')
+        if(choice.external.size>projectInputLimit(choice.external.name))throw Error('The file exceeds its supported size.')
         state=await readProject(new Uint8Array(await choice.external.arrayBuffer()),data.library)
       }catch(e){warning=e.message}
     }
     if(restoreWorkspace&&workspace?.file){
-      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice})
+      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice,source:ctx.files.projectsAccess?.source})
       if(!target)warning='Could not reopen '+workspace.file+'. Its original Projects folder is no longer selected. Choose that folder and open the project from the project menu.'
       else try{
         const opened=await readWorkspaceProject(target.file,data.library,target.folderId)

@@ -26,7 +26,7 @@ export function setSceneLightingMode(ctx,mode,preset){
       const liveNow=!!stage?.model&&!ctx.motion?.active&&!ctx.motion?.dynamic&&
         !ctx.footLift?.active&&!ctx.comparing&&!stage.reference&&!ctx.pending&&!ctx.bodyPreview
       return traceSpan(trace,'Editor commit',()=>ctx.edit(s=>{
-        traceNote(trace,'Lighting mode change',{rigMuted:background,environmentEnabled:!!(panorama&&background)})
+        traceNote(trace,'Lighting mode change',{environmentRequested:!!(panorama&&background)})
         if(background&&isRigPreset(s.look.light))s.look.sceneRigPreset=s.look.light
         if(!background)delete s.look.sceneRigPreset
         s.look.light=id

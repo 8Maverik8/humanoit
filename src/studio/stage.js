@@ -12,7 +12,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {createFigure,isDynamicFrame} from './figure.js'
 import {studioSeat} from './seat.js'
 import {createFloor} from './floor.js'
-import {makeLight,moods,solidBackdrop} from './rig-light.js'
+import {makeLight,moods,sceneRigLook,solidBackdrop} from './rig-light.js'
 import {keyDiskScale} from './key-disk.js'
 import {studioLook} from './fabric.js'
 import {createWire} from './wire.js'
@@ -78,14 +78,14 @@ export function syncComparisonPipeline(reference,appearance,pipeline){
   }
 }
 
-export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,onGraphics,onReflectionStatus}={}){
+export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,onGraphics,onReflectionStatus,syntheticComparison=false}={}){
   const scene=new T.Scene()
   let camera=new T.PerspectiveCamera(20,1,.012,80)
   const renderer=new T.WebGLRenderer({antialias:!safeGraphics,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
   renderer.setPixelRatio(safeGraphics?1:Math.min(devicePixelRatio,2))
-  let quality,safeMaterial,ready=false
+  let quality,safeMaterial,ready=false,comparison
   const graphics=onGraphics&&graphicsRecovery(renderer,{
-    safe:safeGraphics,report:onGraphics,cancel:()=>quality?.cancel(),redraw:render
+    safe:safeGraphics,report:onGraphics,cancel:()=>{quality?.cancel();comparison?.stop()},redraw:render
   })
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate=false
@@ -95,6 +95,9 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     onStatus:onReflectionStatus,
     onReady:()=>{
       if(!ready||graphics?.safe||graphics?.blocked)return
+      // Refresh light-dependent materials on the current posed frame.
+      pipeline=stagePipeline()
+      figure.update(state,pipeline.look)
       applySceneRig(pipeline.look)
       renderer.shadowMap.needsUpdate=true
       render()
@@ -106,7 +109,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     ribbons.restore()
     materials.restore()
   }
-  quality=qualityPipeline(renderer,restorePass)
+  quality=qualityPipeline(renderer,restorePass,syntheticComparison?()=>comparison?.invalidate():undefined)
   const detail=previewGeometry(()=>render())
   quality.stats.geometry=detail.stats
   host.appendChild(renderer.domElement)
@@ -132,10 +135,13 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   scene.add(figure.group,wire.lines,seat.group)
   let state,appearance,reference=null,sequence=0
   let pipeline,pipelineDraft
+  function stagePipeline(){
+    return resolvePipeline(sceneRigLook(appearance,background.status().state==='ready'),pipelineDraft)
+  }
   function previewPipeline(draft){
     pipelineDraft=draft
     if(!appearance)return
-    pipeline=resolvePipeline(appearance,draft)
+    pipeline=stagePipeline()
     pipeline.preview?.({light,figure,wire},pipeline.look)
     if(pipeline.id==='realistic'){
       renderer.shadowMap.needsUpdate=true
@@ -343,6 +349,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       }
     }finally{restoreFibers?.();restore?.();lens.userData.studioViewport=true}
     for(const fn of onRender)fn()
+    if(!studioOnly)comparison?.invalidate()
   }
   function padding(){
     if(host.classList.contains('canvas-host'))return Math.min(.845,Math.max(.72,1-48/host.clientHeight))
@@ -444,7 +451,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     // A solid color drag only changes CSS. The picker ends without
     // another draw, so keep the resolved look used by snapshots in sync.
     appearance={...appearance,backdrop}
-    pipeline=resolvePipeline(appearance,pipelineDraft)
+    pipeline=stagePipeline()
     paintBackdrop(pipeline.look)
   }
   function previewSurface(frame){
@@ -454,14 +461,8 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     render()
   }
   function applySceneRig(look){
-    // The fallback is render-only. Never alter the authored rig sliders,
-    // environment settings, undo history or the saved project.
-    const fallback=background.pending&&look.light==='none'
-    const preset=fallback?'softbox':look.light
-    const rig=fallback?{...look,exposure:0,keyPower:100,fillPower:100,edgePower:100,rimPower:100,ambientPower:100,
-      point1Power:0,point2Power:0}:look
-    traceNote(sceneTrace(),'Rig state',{preset:look.light,muted:preset==='none',studioPreview:fallback})
-    const mood=sceneSpan('Light rig setMood',()=>light.setMood(preset,rig))
+    traceNote(sceneTrace(),'Rig state',{preset:look.light,muted:look.light==='none',studioPreview:background.pending})
+    const mood=sceneSpan('Light rig setMood',()=>light.setMood(look.light,look))
     const diskScale=keyDiskScale(light.activeKey,look.keyDiameter)
     figure.surface.keyDisk.update(diskScale,light.activeKey)
     if(reference)reference.figure.surface.keyDisk.update(diskScale,light.activeKey)
@@ -477,7 +478,9 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     // Update wearable geometry in the same frame as body edits and motion playback.
     sceneSpan('Wearable update layers',()=>{for(const updateLayer of onUpdate)look=updateLayer(m,look)??look})
     state=m;appearance=look
-    pipeline=sceneSpan('Resolve shading pipeline',()=>resolvePipeline(look,pipelineDraft))
+    if(!contactOnly||!ready||fit||reference)
+      sceneSpan('Apply background/environment',()=>background.apply(look.sceneBackground,look.environmentResolution))
+    pipeline=sceneSpan('Resolve shading pipeline',stagePipeline)
     look=pipeline.look
     seat.update(m)
     if(contactOnly&&ready&&!fit&&!reference){
@@ -489,7 +492,6 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       render()
       return
     }
-    sceneSpan('Apply background/environment',()=>background.apply(look.sceneBackground,look.environmentResolution))
     const photoGround=look.sceneBackground?.projection==='grounded'
     for(const receiver of [floor,reference?.floor].filter(Boolean)){
       receiver.surface.uniforms.photoGround.value=photoGround
@@ -539,13 +541,17 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     preview=draw
     if(cropGate)layoutGate()
   }
+  if(syntheticComparison){
+    const {mountSyntheticComparison}=await import('./synthetic-comparison.js')
+    comparison=mountSyntheticComparison(host,renderer.domElement)
+  }
   return {renderer,quality,background,get safeGraphics(){return !!graphics?.safe},setPreview,get camera(){return camera},setProjection,setLens,setOptics,padding,orbit,scene,frame,render,update,previewSurface,onRender,onUpdate,light,floor,figure,compare,clearComparison,
     get lensNear(){return lensNear},setCropDepth,get cropDepth(){return cropDepth},get cropGate(){return cropGate},
     get floors(){return reference?[floor.floor,reference.floor.floor]:[floor.floor]},
     get pipeline(){return pipeline},previewPipeline,previewBackdrop,
     get baseDistance(){return baseDistance},get model(){return state},get look(){return appearance},get reference(){return reference},
     dispose(){
-      graphics?.dispose();safeMaterial?.dispose()
+      comparison?.dispose();graphics?.dispose();safeMaterial?.dispose()
       viewport?.classList.remove('camera-gate');host.style.removeProperty('--gate')
       background.dispose();materials.dispose();seat.dispose();cancelAnimationFrame(orbitFrame);detail.dispose();quality.dispose();clearComparison();wire.dispose();observer.disconnect();orbit.dispose();figure.dispose();floor.destroy();light.dispose();renderer.dispose();renderer.domElement.remove()}}
 }

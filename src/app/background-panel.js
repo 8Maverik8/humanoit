@@ -159,7 +159,7 @@ export function backgroundPanel(ctx){
         }),
       current.asset?.width>8192&&info('16K source retained · 8K viewport preview.'),
       calibration,
-      !panorama&&info('Import an HDR or EXR panorama to light the character. Flat images do not provide environmental lighting.')
+      !panorama&&info('Photos and solid colors keep your studio lights. Import an HDR or EXR panorama for environmental lighting.')
     ),
     subsection('Lighting',[
       current.asset?numeric('brightness','Background brightness',0,200,'%',1,

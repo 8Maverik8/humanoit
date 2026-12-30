@@ -4,7 +4,7 @@ import {Scene,DataTexture,DataUtils,RGBAFormat,FloatType,HalfFloatType,LinearSRG
 import {zipSync,strToU8} from 'fflate'
 import {environmentTexture} from '../../src/studio/environment-texture.js'
 import {sceneBackground} from '../../src/studio/scene-background.js'
-import {projectArchiveBudget,limit} from '../../src/platform/project-file.js'
+import {projectArchiveBudget,projectInputLimit,limit} from '../../src/platform/project-file.js'
 import {checkedBackgroundAsset,backgroundLimit,backgroundDimensions,lightingResolution} from '../../src/studio/background-settings.js'
 
 function texture(width,type=FloatType){
@@ -77,6 +77,9 @@ test('cache reuses derived maps, keeps backdrop full resolution, and aliases a n
 
 test('16K manifest is bounded; extra archive budget applies only to exact panorama attachment',()=>{
   const id='1'.repeat(64)
+  assert.equal(projectInputLimit('wide.humanoit'),limit+backgroundLimit)
+  assert.equal(projectInputLimit('wide.glb'),limit)
+  assert.equal(projectInputLimit('wide.json'),limit)
   const scene={id,name:'wide.hdr',format:'hdr',size:400*1024*1024,width:16384,height:8192}
   assert.equal(checkedBackgroundAsset(scene).width,16384)
   assert.throws(()=>checkedBackgroundAsset({...scene,size:backgroundLimit+1}),/attachment/)

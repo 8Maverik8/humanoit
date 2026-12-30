@@ -167,7 +167,6 @@ async function applyBackground(ctx,args,{guard=()=>{},list=listBackgrounds,read=
     await traceSpan(trace,'Prepare scene textures',()=>stage.background.prepare(asset,read,{trace}))
   }
   check()
-  check()
   traceSpan(trace,'Editor commit',()=>ctx.edit(next=>{
     if(asset){next.attachments[backgroundSlot]=asset;next.look.sceneBackground=settings}
     else {delete next.attachments[backgroundSlot];delete next.look.sceneBackground}

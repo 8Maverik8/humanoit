@@ -401,6 +401,8 @@ button.danger{color:#ed8a7e}button.primary.danger{background:#ae3755;color:white
  :lang(tr) .show-hair .tlabel:after{content:"Saç"}
  :lang(id) .show-clothes .tlabel:after{content:"Pakaian"}
  :lang(id) .show-hair .tlabel:after{content:"Rambut"}
+ :lang(vi) .show-clothes .tlabel:after{content:"Quần áo"}
+ :lang(vi) .show-hair .tlabel:after{content:"Tóc"}
 }
 @container stage (max-width:610px){
  .stage-right .snap,.cam-selector>.ic:first-child{display:none}

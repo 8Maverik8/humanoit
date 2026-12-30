@@ -1,4 +1,4 @@
-import {moods,solidBackdrop} from '../studio/rig-light.js'
+import {moods,sceneRigLook,solidBackdrop} from '../studio/rig-light.js'
 import {preference} from './preferences.js'
 import {Vector2} from 'three'
 import {hasSceneBackground,suspendSceneBackground} from '../studio/ground-projection.js'
@@ -61,7 +61,7 @@ export function paintBackground(ctx,g,out){
     g.fillRect(0,0,out.width,out.height)
     return
   }
-  const bg=moods[look.light].bg
+  const bg=moods[sceneRigLook(look,false).light].bg
   const [_,tx,ty]=bg.match(/at (\d+)% (\d+)%/)
   const cx=+tx*.01*out.width,cy=+ty*.01*out.height
   const rx=Math.SQRT2*Math.max(cx,out.width-cx),ry=Math.SQRT2*Math.max(cy,out.height-cy)
