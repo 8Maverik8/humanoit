@@ -65,8 +65,8 @@ the wearer, leaves the layer out and the panel names the reason.
 
 The `wearer` record is the shape of a body. A `.garment.json` with one cannot
 be saved, and the website keeps no outfit with one. Community presets take
-neither record. Model exports stop while the project holds a garment with a
-skin, hidden or not.
+neither record. Hide a garment with its own skin weights before exporting a
+model. Visible weighted garments prevent model export.
 
 The refit clears the skin in the rest pose only. A posed garment follows its
 joints and nothing collides it with the body, so skin can show in wide poses

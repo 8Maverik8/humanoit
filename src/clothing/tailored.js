@@ -1,7 +1,7 @@
 import {previewSurfaceMesh} from './preview-geometry.js'
-import {poseProjectGeometry} from './project-geometry.js'
+import {poseProjectGeometry,projectAnchorPose,preservesProjectShape,rigidClearance} from './project-geometry.js'
 import {nightDesigns} from './night.js'
-import {templates,usesPulloverGrid} from './definitions.js'
+import {garmentSlot,templates,usesPulloverGrid} from './definitions.js'
 import {contactPanels,supportsPullover} from './pullover-contact.js'
 import {restFit} from './rest-fit.js'
 import {sweaterBody,bindSweaterCollar} from './sweater-body.js'
@@ -92,9 +92,9 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   const group=new Group(),pins=new Map()
   let key,geometry,rest,ref,mesh,cut,pose,collar,base,positions,strain,cloth,last,drag,peak=0,dirty=false
   const support={triangles:body.triangles}
-  let contacts,previewPositions,previewNormals,worker
+  let contacts,previewPositions,previewNormals,worker,clearanceIssues=[],refAnchors,lastAnchors
   // mover: set for a garment with its own skin. boundJoints: the rest joints a
-  // refitted one was bound to. posedBy: the joints and rotations it last moved
+  // refitted one was bound to. posedBy: the skinning inputs it last moved
   // by, kept as copies because a frame reuses its arrays.
   let mover,boundJoints,posedBy
   function cancelFit(){
@@ -190,12 +190,15 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     // edited pose can still have horizontal arms, so always pose from rest
     // and avoid cached library cuts and the current-frame refit shortcut.
     const canonical=item.type==='projectGarment'
-    const initial=canonical?null:prepared?.(body,model,frame,item)
+    const initial=canonical||preservesProjectShape(item)?null:prepared?.(body,model,frame,item)
     prepared=null
+    // A saved pose can have horizontal arms and a turned head or foot.
+    // Bind rigid geometry to the same rest pose after reopening or refitting.
+    const bindRigid=preservesProjectShape(item)&&!!model.rest
     // A garment with a skin stays in the model's rest space, and its wearer
     // record refits it.
     let skin=item.geometry?.skin
-    ref=skin?model:initial?.ref??fittingPose(body,model,canonical)
+    ref=skin?model:initial?.ref??fittingPose(body,model,canonical||bindRigid)
     let next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
     if(skin&&item.geometry.wearer){
       const fitted=wearerFit({geometry:item.geometry,points:next.positions,triangles:next.indices,body,model})
@@ -207,6 +210,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         return Array.from(model.restJoints.slice(3*j,3*j+3))
       })}
     }
+    refAnchors=preservesProjectShape(item)?projectAnchorPose(body,ref,item):null
+    lastAnchors=null
     const geo=new BufferGeometry()
     const materials=next.groups.map(({name,start,count},i)=>{
       geo.addGroup(start,count,i)
@@ -222,7 +227,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     original=applied=delta=null
     collar=item.type==='sweater'?bindSweaterCollar(body,ref,item,cut):null
     positions=cut.positions.slice()
-    contacts=initial?.contacts??(!still&&!skin&&!body.dynamicPreview?new Float32Array(positions.length):null)
+    contacts=preservesProjectShape(item)?null:initial?.contacts??(!still&&!skin&&!body.dynamicPreview?new Float32Array(positions.length):null)
     previewPositions=previewNormals=null
     base=initial?.base??positions.slice()
     strain=new Float32Array(cut.regions.length)
@@ -240,7 +245,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     }else if(!body.dynamicPreview&&nightDesigns[item.type])previewSurfaceMesh(mesh)
     mesh.castShadow=mesh.receiveShadow=true
     group.add(mesh)
-    cloth={positions,indices:cut.indices,thickness:.002}
+    cloth={positions,indices:cut.indices,thickness:.002,waistband:garmentSlot(item.type)==='bottom'}
     if(supportsPullover(item.type)){
       let contact
       cloth.contactKey=[item.type,signature,cutId]
@@ -297,7 +302,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const jointsMoved=boundJoints?.some((v,i)=>v!==model.restJoints[i])
     if(changed||jointsMoved||rest!==model.restPositions){
       const fit=fitKey(model.restPositions,body,item)
-      if(item.type!=='projectGarment'&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
+      if(item.type!=='projectGarment'&&!preservesProjectShape(item)&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
         !pins.size&&!drag&&spreadArms(body,model)&&typeof Worker!=='undefined'){
         return finishStretch(model,fit)
       }
@@ -315,13 +320,20 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     if(usesPulloverGrid(item.type))supports=layers.filter(layer=>layer.contactSurface)
     settings=currentKey()
     let current
-    if(!still)current=null
+    if(!still||preservesProjectShape(item))current=null
     else if(body.dynamicPreview){
       const match=drape&&(drape.key===settings||drape.key===legacyFit+settings.slice(8))
       current=match&&drape.offsets.length===base.length/3*8&&drape.rotations.length===rotations.length?drape:null
       if(usesPulloverGrid(item.type))mesh.userData.preSettled=!!current
     }else current=still.choose(drape,settings,rotations,base.length,rest)
     let moved=!last||current!==applied,same=true
+    const anchorPose=refAnchors&&projectAnchorPose(body,frame,item)
+    if(anchorPose){
+      // A joint can rotate or translate without changing any body sample.
+      // In that case neither the no-op nor the canonical-cut shortcut is valid.
+      moved||=!lastAnchors||anchorPose.some((v,i)=>v!==lastAnchors[i])
+      same=anchorPose.every((v,i)=>v===refAnchors[i])
+    }
     if(current!==applied){
       applied=current
       delta=applied?readDrape(applied):null
@@ -332,8 +344,12 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       if(same&&ref.positions[i]!==p[i])same=false
       if(moved&&!same)break
     }
-    // Own skin follows the joints, which can turn under an unchanged surface.
-    if(mover&&!moved)moved=[frame.joints,frame.rotations].some((values,k)=>values.some((v,i)=>v!==posedBy[k][i]))
+    // A corrective scale or shear can change without moving a body vertex.
+    const source=mover&&(frame.skinMatrices?frame:frame.posed)
+    const inputs=mover&&[frame.joints,frame.rotations,source?.skinMatrices,
+      source===frame?null:source?.rotations??frame.restRotations]
+    if(mover&&!moved)moved=inputs.some((values,k)=>
+      values?.length!==posedBy[k]?.length||values?.some((v,i)=>v!==posedBy[k][i]))
     if(previewNormals){
       const {position:attr,normal}=mesh.geometry.attributes
       attr.array=positions;attr.needsUpdate=true
@@ -343,11 +359,12 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     previewPositions=null
     if(!moved&&!dirty)return
     if(moved){
+      lastAnchors=anchorPose
       if(!last)last=p.slice()
       else last.set(p)
       if(mover){
         mover(frame,cut.positions,base)
-        posedBy=[frame.joints.slice(),frame.rotations.slice()]
+        posedBy=inputs.map(values=>values?.slice())
       }else if(same)base.set(cut.positions)
       else if(item.type==='projectProp'||item.type==='projectShoes')poseProjectGeometry(cut,ref,frame,body,base,item)
       else {
@@ -357,9 +374,9 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         collar?.(frame,base)
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
-      // A skinned garment follows its joints only. Nothing pushes it out.
       const tree=mover?null:bodyColliders(support,{positions:p})[0].tree
-      if(tree)project(tree,base,contacts,nightDesigns[item.type]?.clearance)
+      if(preservesProjectShape(item))clearanceIssues=rigidClearance(tree,base,cut.regions,.002,cut.indices)
+      else{clearanceIssues=[];if(tree)project(tree,base,contacts,nightDesigns[item.type]?.clearance)}
       if(applied){
         original.set(base)
         if(rotations.every((v,i)=>Math.abs(v-applied.rotations[i])<1e-6)){
@@ -385,7 +402,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
         peak=Math.max(peak,strain[i/3])
       }
     }
-    if(!mover){
+    if(mover||preservesProjectShape(item)){pins.clear();drag=null}
+    else{
       for(const [i,target] of pins)lift(i,target)
       if(drag)lift(drag.index,drag.target)
       if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
@@ -405,18 +423,17 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     dirty=false
   }
   return {group,update,previewSurface:still?undefined:previewSurface,bakeInput:still?bakeInput:undefined,rest:still,get baked(){return !!applied&&applied===item.drape&&applied.key===settings},dispose:clear,get cloth(){return cloth},get positions(){return positions},
-    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0}),
+    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0,rigidClearance:clearanceIssues}),
     pick(hit){
       if(hit.object!==mesh||!hit.face)return
       const {a,b,c,materialIndex}=hit.face,local=group.worldToLocal(hit.point.clone()),v=new Vector3()
       const dist=i=>v.fromArray(positions,i*3).distanceToSquared(local)
       return {index:[a,b,c].sort((i,j)=>dist(i)-dist(j))[0],region:cut.groups[materialIndex].name}
     },
-    pull(index,target){drag={index,target};dirty=true},
+    pull(index,target){if(preservesProjectShape(item))return false;drag={index,target};dirty=true},
     release(){drag=null;dirty=true},
     pin(index,enabled){
-      // A skinned garment follows its joints only.
-      if(mover)return false
+      if(mover||preservesProjectShape(item))return false
       const set=enabled??!pins.has(index)
       if(set)pins.set(index,positions.slice(index*3,index*3+3))
       else pins.delete(index)

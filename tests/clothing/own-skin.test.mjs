@@ -284,6 +284,29 @@ test('joints or rotations which move alone, in the same arrays, move the garment
   layer.dispose()
 })
 
+test('the garment updates when only corrective scale or the source pose changes',()=>{
+  const {body,frame}=single()
+  const item=createGarment('projectGarment',{geometry:geometry()})
+  const layer=createTailored(body,item,{identity:()=>frame})
+  const check=x=>{
+    layer.update(frame,item,0)
+    close(layer.positions,1,new Vector3(x,1,0),'scaled')
+  }
+  frame.skinMatrices=Float64Array.from([1,0,0,0, 0,1,0,0, 0,0,1,0])
+  check(.1)
+  frame.skinMatrices[0]=1.2
+  check(.12)
+  frame.posed={skinMatrices:frame.skinMatrices,rotations:frame.rotations.slice()}
+  frame.skinMatrices=null
+  frame.posed.skinMatrices[0]=1.4
+  check(.14)
+  new Quaternion().setFromAxisAngle(new Vector3(0,1,0),Math.PI).toArray(frame.posed.rotations)
+  check(-.14)
+  delete frame.posed
+  check(.1)
+  layer.dispose()
+})
+
 test('damaged and oversized records are refused',()=>{
   const read=g=>readProjectGeometry('projectGarment',g)
   const change=skin=>({...geometry(),skin:{...geometry().skin,...skin}})

@@ -121,8 +121,10 @@ test('a saved outfit worn on a second body is refitted there, or named as unfit'
 const models=['glb','obj','assembly','animation','game','vrm']
 const others=['csv','maps','faceMaps','faceCurves','bodyState','faceState','templates']
 
-test('every model export stops while the project holds such a garment, hidden or not',async()=>{
-  for(const item of [shirt(false),shirt(true,{visible:false})]){
+test('only visible weighted garments prevent model export',async()=>{
+  const hidden=shirt(true,{visible:false})
+  for(const kind of [...models,'voice'])assert.equal(skinExportBlock([hidden],kind),undefined,kind)
+  for(const item of [shirt(false),shirt(true)]){
     const ctx={s:{engine:'epic',look:{},wardrobe:{items:[createGarment('boots'),item]}}}
     for(const kind of models)await assert.rejects(exportAsset(ctx,kind,()=>assert.fail(kind)),/skin weights/,kind)
     for(const kind of others)assert.equal(skinExportBlock(ctx.s.wardrobe.items,kind),undefined,kind)
