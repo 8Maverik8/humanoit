@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Readable} from 'node:stream'
-import {validateGlb} from '../../src/platform/project-file.js'
+import {strToU8,zipSync} from 'fflate'
+import {valid,validAsset,validate,validateGlb} from '../../src/platform/project-file.js'
 import {projectMiddleware} from '../../services/projects.mjs'
+
+const sha256=async bytes=>createHash('sha256').update(bytes).digest('hex')
 
 function makeGlb(totalBytes=20,jsonChunkLength=0,magic=0x46546c67){
   const bytes=new Uint8Array(totalBytes)
@@ -45,6 +49,75 @@ async function postExport(middleware,file,bytes){
   await middleware(req,res)
   return {status,headers,body:body?JSON.parse(body):null}
 }
+
+test('a plain Node process can load the project service without a TypeScript loader',async()=>{
+  const {execFileSync}=await import('node:child_process')
+  const service=new URL('../../services/projects.mjs',import.meta.url)
+  execFileSync(process.execPath,['--input-type=module','-e','await import(process.argv[1])',service.href],
+    {env:{...process.env,NODE_OPTIONS:''}})
+})
+
+test('missing library files and attachment bytes never reach the digest',async()=>{
+  const id='a'.repeat(64)
+  for(const ref of [{faceLibraryHash:id},{lipLibraryHash:id},{wardrobeHash:id},{accessoriesHash:id},{attachments:{body:{id}}}]){
+    const bytes=zipSync({'project.json':strToU8(JSON.stringify({preset:'base',...ref}))})
+    let calls=0
+    await assert.rejects(validate(bytes,()=>{calls++;return id}),{status:400})
+    assert.equal(calls,0)
+  }
+})
+
+test('valid and validAsset check filenames safely',()=>{
+  assert.equal(valid('hero.humanoit'),true)
+  assert.equal(valid('hero.ULTRAHUMAN'),true)
+  assert.equal(valid('.hidden.humanoit'),false)
+  assert.equal(valid('bad/name.humanoit'),false)
+  assert.equal(valid('CON.humanoit'),false)
+  assert.equal(valid('hero.glb'),false)
+  assert.equal(validAsset('model.glb'),true)
+  assert.equal(validAsset('model.GLB'),true)
+  assert.equal(validAsset('model.obj'),true)
+  assert.equal(validAsset('model.fbx'),false)
+})
+
+test('validateGlb validates GLB headers',()=>{
+  assert.doesNotThrow(()=>validateGlb('model.glb',makeGlb()))
+  assert.throws(()=>validateGlb('model.obj',makeGlb()),{status:400})
+  assert.throws(()=>validateGlb('model.glb',makeGlb(20,0,0x12345678)),{status:400})
+  assert.throws(()=>validateGlb('model.glb',new Uint8Array(12)),{status:400})
+})
+
+test('validate verifies project archive integrity and rejects missing entries before digest',async()=>{
+  const faces=strToU8('{"items":[]}')
+  const faceHash=await sha256(faces)
+  const project=strToU8(JSON.stringify({preset:'base',faceLibraryHash:faceHash}))
+  const thumb=new Uint8Array([255,216,255,224])
+
+  const good=zipSync({'project.json':project,'faces.json':faces,'thumbnail.jpg':thumb})
+  assert.equal(await validate(good,sha256),true)
+
+  const noThumb=zipSync({'project.json':project,'faces.json':faces})
+  assert.equal(await validate(noThumb,sha256),false)
+
+  // Previously passed undefined into digest() when faceLibraryHash was set without faces.json.
+  const missingFaces=zipSync({'project.json':project})
+  let calls=0
+  await assert.rejects(
+    validate(missingFaces,async bytes=>{
+      calls++
+      assert.ok(bytes instanceof Uint8Array)
+      return sha256(bytes)
+    }),
+    {status:400}
+  )
+  assert.equal(calls,0)
+
+  const badHash=zipSync({'project.json':project,'faces.json':strToU8('{"items":[1]}')})
+  await assert.rejects(validate(badHash,sha256),{status:400})
+
+  const missingProject=zipSync({'faces.json':faces})
+  await assert.rejects(validate(missingProject,sha256),{status:400})
+})
 
 test('validateGlb accepts valid GLB headers regardless of extension case',()=>{
   assert.doesNotThrow(()=>validateGlb('model.glb',makeGlb()))
