@@ -335,12 +335,14 @@ test('Realistic preview toggles and diffusion round-trip through MCP as typed se
   ctx.stage={figure:{}}
   const expected=call('get_preview')
   const renderStyle='realistic'
-  const settings={portrait:true,deepDiffusion:true,matteFloor:true,diffusion:35}
+  assert.equal(expected.settings.realistic.dermisSplit,false)
+  const settings={portrait:true,deepDiffusion:true,dermisSplit:true,matteFloor:true,diffusion:35}
   const result=call('set_preview',{renderStyle,settings,expected})
   assert.deepEqual(result.settings.realistic,{...expected.settings.realistic,...settings})
   assert.deepEqual(call('get_preview'),result)
   assert.throws(()=>call('set_preview',{renderStyle,settings:{portrait:1}}))
   assert.throws(()=>call('set_preview',{renderStyle,settings:{diffusion:true}}))
+  assert.throws(()=>call('set_preview',{renderStyle,settings:{dermisSplit:1}}))
   assert.throws(()=>call('set_preview',{renderStyle,expected}),/Preview changed/)
   assert.equal(ctx.undo.length,1)
 })
