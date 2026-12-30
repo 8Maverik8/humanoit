@@ -15,6 +15,7 @@ import {bodyColliders} from './cloth-contact.js'
 import {fittingBody} from './support.js'
 import {stretchCuts,cutPanels,project} from './stretch-fit.js'
 import {followWearer,wearerFit} from './wearer-fit.js'
+import {queueWearerFit} from './wearer-queue.js'
 import {ownSkin,seamNormals} from './own-skin.js'
 import {normals} from '../math/mesh.js'
 import {jacketBody} from './jacket-body.js'
@@ -88,7 +89,7 @@ export function garmentPreview(body,model,base,groups,shells){
   return (frame,pose)=>{for(const update of surfaces)update(frame,pose)}
 }
 
-export function createTailored(body,item,{refresh,identity,prepared}={}){
+export function createTailored(body,item,{refresh,identity,prepared,backgroundFit=false}={}){
   const group=new Group(),pins=new Map()
   let key,geometry,rest,ref,mesh,cut,pose,collar,base,positions,strain,cloth,last,drag,peak=0,dirty=false
   const support={triangles:body.triangles}
@@ -96,7 +97,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   // mover: set for a garment with its own skin. boundJoints: the rest joints a
   // refitted one was bound to. posedBy: the skinning inputs it last moved
   // by, kept as copies because a frame reuses its arrays.
-  let mover,boundJoints,posedBy
+  let mover,boundJoints,posedBy,stopWearer,steering,latestPreview,sourceSkin
   function cancelFit(){
     worker?.terminate()
     worker=null
@@ -105,6 +106,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     // A foot lift hands over its displayed frame. Other gestures wait for
     // the committed pose.
     if(mover){
+      if(stopWearer)latestPreview={delta,scale,frame}
       // A refitted garment also follows the skin while the body is dragged.
       if(!frame&&!geometry.wearer)return
       const attr=mesh.geometry.attributes.position,normal=mesh.geometry.attributes.normal
@@ -113,7 +115,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       else{
         out.set(positions)
         // Still publish the return to zero after a previous displacement.
-        if(!followWearer(geometry,delta,scale,out)&&!previewNormals)return
+        if(!followWearer(geometry,delta,scale,out,steering)&&!previewNormals)return
       }
       attr.array=out
       attr.needsUpdate=true
@@ -177,6 +179,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     }
   }
   function clear(){
+    stopWearer?.()
+    stopWearer=latestPreview=steering=undefined
     cancelFit()
     mesh?.removeFromParent()
     mesh?.geometry.dispose()
@@ -197,12 +201,13 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const bindRigid=preservesProjectShape(item)&&!!model.rest
     // A garment with a skin stays in the model's rest space, and its wearer
     // record refits it.
-    let skin=item.geometry?.skin
+    let skin=item.geometry?.skin,request
     ref=skin?model:initial?.ref??fittingPose(body,model,canonical||bindRigid)
     let next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
     if(skin&&item.geometry.wearer){
-      const fitted=wearerFit({geometry:item.geometry,points:next.positions,triangles:next.indices,body,model})
-      if(fitted!==next.positions)next={...next,positions:fitted}
+      const input={geometry:item.geometry,points:next.positions,triangles:next.indices,body,model}
+      if(backgroundFit&&typeof Worker!=='undefined')request=input
+      else next={...next,positions:wearerFit(input)}
       // The mesh is bound to the joints of this body, which may move while the
       // skin does not.
       skin={...skin,bindJoints:skin.joints.flatMap(name=>{
@@ -217,9 +222,37 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       geo.addGroup(start,count,i)
       return createGarmentMaterial(item.regions[name].material,{region:name,type:item.type,refresh})
     })
+    // Show the last bound cut (or the original joint-driven garment on
+    // import) until the exact refit arrives. Never save this approximation.
+    const reuse=request&&geometry===item.geometry&&sourceSkin===model.skin
+    const previous=steering
+    if(reuse)next={...next,positions:cut.positions}
     clear()
     cut=next
-    mover=skin?ownSkin(body,skin,cut.positions.length/3):null
+    const fittedMover=skin?ownSkin(body,skin,cut.positions.length/3):null
+    if(request){
+      if(reuse)steering=previous
+      else mover=ownSkin(body,item.geometry.skin,cut.positions.length/3)
+      sourceSkin=model.skin
+      stopWearer=queueWearerFit(request,steering,result=>{
+        stopWearer=null
+        cut.positions=result.positions
+        steering=result.binding
+        mover=fittedMover
+        // The pose may have changed many times while the worker ran.
+        const [joints,rotations,skinMatrices,sourceRotations]=posedBy
+        mover({joints,rotations,posed:{skinMatrices,rotations:sourceRotations??rotations}},cut.positions,base)
+        positions.set(base)
+        const attrs=mesh.geometry.attributes
+        attrs.position.array=positions
+        if(previewNormals)attrs.normal.array=previewNormals
+        previewPositions=null
+        publish()
+        if(latestPreview)previewSurface(latestPreview)
+        latestPreview=null
+        refresh?.(true)
+      })
+    }else mover=fittedMover
     boundJoints=item.geometry?.wearer?model.restJoints.slice():null
     geometry=item.geometry
     cutId=cutKey(model.restPositions,cut,item.type,fit)
@@ -309,6 +342,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       if(changed||jointsMoved||fit!==cutId.slice(0,8))build(model,signature,fit,frame)
       else rest=model.restPositions
     }
+    latestPreview=null
     mesh.name=group.name=item.name
     for(let i=0;i<cut.groups.length;i++){
       const region=cut.groups[i].name
@@ -423,7 +457,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     dirty=false
   }
   return {group,update,previewSurface:still?undefined:previewSurface,bakeInput:still?bakeInput:undefined,rest:still,get baked(){return !!applied&&applied===item.drape&&applied.key===settings},dispose:clear,get cloth(){return cloth},get positions(){return positions},
-    get active(){return dirty},diagnostics:()=>({strain:peak,damage:0,rigidClearance:clearanceIssues}),
+    get refitting(){return !!stopWearer},get active(){return dirty},diagnostics:()=>({strain:peak,damage:0,rigidClearance:clearanceIssues}),
     pick(hit){
       if(hit.object!==mesh||!hit.face)return
       const {a,b,c,materialIndex}=hit.face,local=group.worldToLocal(hit.point.clone()),v=new Vector3()

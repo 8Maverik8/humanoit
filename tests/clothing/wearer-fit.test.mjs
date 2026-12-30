@@ -12,10 +12,10 @@ const hooks=registerHooks({load(url,ctx,next){
     url.endsWith('/posing/index.js')?'export const createPoser=()=>()=>{throw Error("No poser")}':null
   return source===null?next(url,ctx):{format:'module',shortCircuit:true,source}
 }})
-const {followWearer,steering,wearerFit}=await import('../../src/clothing/wearer-fit.js')
+const {fitForPreview,followWearer,steering,wearerFit}=await import('../../src/clothing/wearer-fit.js')
 const {encodeWearer}=await import('../../src/clothing/garment-wearer.js')
 const {createTailored}=await import('../../src/clothing/tailored.js')
-const {addGarment,createWardrobe}=await import('../../src/clothing/wardrobe.js')
+const {addGarment,createWardrobe,normalizeWardrobe,packWardrobe}=await import('../../src/clothing/wardrobe.js')
 hooks.deregister()
 
 const columns=48,skinRadius=.12,skinStep=.02,skinRows=81
@@ -482,11 +482,11 @@ function modelOf({skin,joints}){
 // Knees and elbows bent, and the trunk leaning forward.
 const bends={spine:[1,0,0,.5],calf_l:[1,0,0,1.2],calf_r:[1,0,0,1.2],thigh_l:[1,0,0,-.9],
   thigh_r:[1,0,0,-.9],lowerarm_l:[0,1,0,-1.3],lowerarm_r:[0,1,0,1.3]}
-function bent(model,skinRows){
+function bent(model,skinRows,pose=bends){
   const at=j=>new Vector3().fromArray(model.restJoints,3*j)
   const world=[]
   personJoints.forEach((name,j)=>{
-    const [x,y,z,angle]=bends[name]??[1,0,0,0],p=at(j)
+    const [x,y,z,angle]=pose[name]??[1,0,0,0],p=at(j)
     const local=new Matrix4().makeTranslation(p.x,p.y,p.z)
       .multiply(new Matrix4().makeRotationAxis(new Vector3(x,y,z),angle))
       .multiply(new Matrix4().makeTranslation(-p.x,-p.y,-p.z))
@@ -507,6 +507,93 @@ function bent(model,skinRows){
   })
   return {...model,positions,joints,skinMatrices}
 }
+test('a weighted sleeve follows both arm poses on two wearers before and after reopening',()=>{
+  const author=modelOf(person(builds.small)),cloth={points:[],triangles:[],rows:[]}
+  shell(cloth,limbs(builds.small).find(part=>part.arm===1),{from:.23,to:.55,gap:.008,rows:17,around:24})
+  const geometry={version:3,parts:[{region:'sleeve',positions:cloth.points.map(v=>1000*v),indices:cloth.triangles}],
+    wearer:encodeWearer(author),
+    skin:{version:1,joints:personJoints,bindJoints:Array.from(author.restJoints),...packed(cloth.rows)}}
+  const wardrobe=createWardrobe()
+  addGarment(wardrobe,'projectGarment',{geometry})
+  const reopened=normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(wardrobe))))
+  for(const build of Object.values(builds)){
+    const wearer=person(build),model=modelOf(wearer)
+    const body={jointNames:personJoints,parents:jointParents,triangles:Uint32Array.from(wearer.skin.triangles)}
+    const poses=[.64,-1.14].map(angle=>bent(model,wearer.skin.rows,{upperarm_l:[0,0,1,angle]}))
+    function sample({items:[item]}){
+      const layer=createTailored(body,item,{identity:()=>model})
+      const result=poses.map(frame=>{
+        layer.update(frame,item,0)
+        return layer.positions.slice()
+      })
+      layer.dispose()
+      return result
+    }
+    const [raised,lowered]=sample(wardrobe)
+    assert.deepEqual(sample(reopened),[raised,lowered])
+    const y=model.restJoints[3*personJoints.indexOf('upperarm_l')+1]
+    // The cuff travels with the arm, with no stretching along its rim.
+    const cuff=points=>Array.from({length:24},(_,i)=>new Vector3().fromArray(points,3*(16*24+i)))
+    assert.ok(cuff(raised).every(p=>p.y>y+.12))
+    assert.ok(cuff(lowered).every(p=>p.y<y-.23))
+    const widths=points=>cuff(points).slice(0,12).map((p,i)=>p.distanceTo(cuff(points)[i+12]))
+    const down=widths(lowered)
+    widths(raised).forEach((d,i)=>assert.ok(Math.abs(d-down[i])<1e-5))
+  }
+})
+
+test('background refits use the latest pose, cancel old bodies and restore drag previews',async t=>{
+  const original=globalThis.Worker,jobs=[]
+  globalThis.Worker=class{
+    postMessage(input){
+      const data=structuredClone(input)
+      if(data.restPositions)this.input.model.restPositions=data.restPositions
+      else this.input=data
+      jobs.push(this)
+    }
+    terminate(){this.stopped=true}
+    finish(){this.onmessage({data:fitForPreview(this.input)})}
+  }
+  t.after(()=>{if(original)globalThis.Worker=original;else delete globalThis.Worker})
+  const {set,item}=layered()
+  let model=frameOf(set,set.model),updates=0
+  const layer=createTailored(set.body,item,{identity:()=>model,backgroundFit:true,refresh:()=>updates++})
+  const direct=createTailored(set.body,item,{identity:()=>model})
+  layer.update(model,item,0)
+  assert.ok(layer.refitting)
+  await Promise.resolve()
+  model=frameOf(set,reshaped(set.model,([x,y,z])=>[1.24*x,1.1*y,1.24*z]))
+  layer.update(model,item,0)
+  await Promise.resolve()
+  assert.equal(jobs.length,2)
+  assert.ok(jobs[0].stopped)
+  jobs[0].finish()
+  assert.equal(updates,0)
+  const frame={...model,joints:model.joints.map((x,i)=>i%3===0?x+.13:x)}
+  layer.update(frame,item,0)
+  direct.update(frame,item,0)
+  const delta=frame.positions.map((_,i)=>i%3===1?.1:0)
+  for(const target of [layer,direct])target.previewSurface({delta,scale:.5})
+  const shown=target=>target.group.children[0].geometry.attributes.position.array
+  // Reused solver buffers must not drag the finished garment into an unrelated pose.
+  frame.joints.fill(0)
+  jobs[1].finish()
+  assert.ok(!layer.refitting)
+  assert.equal(updates,1)
+  assert.deepEqual(layer.positions,direct.positions)
+  assert.deepEqual(shown(layer),shown(direct))
+  assert.notDeepEqual(shown(layer),layer.positions)
+  model=frameOf(set,set.model)
+  layer.update(model,item,0)
+  await Promise.resolve()
+  assert.equal(jobs[2],jobs[1])
+  layer.dispose()
+  assert.ok(jobs[2].stopped)
+  jobs[2].finish()
+  assert.equal(updates,1)
+  direct.dispose()
+})
+
 // Share of the cloth vertices inside any closed part of the skin, and the
 // greatest distance of such a vertex to the surface of that part.
 function inside(cloth,positions,{skin,closed}){

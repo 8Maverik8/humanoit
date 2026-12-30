@@ -678,6 +678,9 @@ export async function projectFiles(s){
   return files
 }
 export function assemblyIncludesProject(s){
+  // A hidden weighted layer can still contain the original wearer's shape
+  // and references to private maps. Keep those in the editable project.
+  if(s.wardrobe?.items?.some(item=>item.geometry?.skin))return false
   return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 
