@@ -1,16 +1,11 @@
 // Reads a MetaHuman package off the main thread.
-// In: {file, decompress}. Out: {progress} with the number of maps prepared, then
-// {result, images} or {error, code}. With decompress, each compressed buffer goes
-// to the page as {id, method, compressor, rawSize, rawHash, data, sizes} and
-// comes back as {id, data, hashChecked} or {id, error, code}. A buffer which
-// comes with rawHash is verified here.
-import {blake3} from './blake3.js'
+// In: {file}. Out: {progress} with the number of maps prepared, then {result, images} or {error}.
+import {limits} from './package.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
-const noDecompressor='No decompressor is available.'
+const unsupported='Compressed MetaHuman data is not supported. Choose an editable .mhpkg with uncompressed character data.'
 const unreadable='Could not read this package. Close other projects and try again.'
-const mismatch='The unpacked data does not match its checksum.'
 
 // Decoded RGBA pixels as an opaque PNG of at most 4K and 40 MB. The pixels are
 // changed in place.
@@ -45,47 +40,21 @@ export async function canvasMap({data,width,height},{Canvas=OffscreenCanvas,Pixe
 
 // Returns the handler of the messages from the page.
 export function createReader(post,{read=readMetaHumanProject,
-  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3}={}){
-  const waiting=new Map()
-  let next=0
-
-  const request=({method,compressor,blocks,rawSize,rawHash})=>new Promise((resolve,reject)=>{
-    const data=new Uint8Array(blocks.reduce((n,b)=>n+b.data.length,0))
-    let p=0
-    const sizes=blocks.map(b=>{
-      data.set(b.data,p);p+=b.data.length
-      return [b.data.length,b.rawSize]
-    })
-    const id=++next
-    waiting.set(id,{resolve,reject,rawHash})
-    post({id,method,compressor,rawSize,rawHash,data,sizes},[data.buffer])
-  })
-
-  return async message=>{
-    if(message.id!==undefined){
-      const pending=waiting.get(message.id)
-      waiting.delete(message.id)
-      if(!pending)return
-      const {resolve,reject,rawHash}=pending,{data,error}=message
-      if(error!==undefined)return reject(Object.assign(Error(error),{code:message.code}))
-      if(!rawHash)return resolve({data,hashChecked:message.hashChecked})
-      const digest=hash(data)
-      if(rawHash.every((x,i)=>x===digest[i]))resolve({data,hashChecked:true})
-      else reject(Error(mismatch))
-      return
-    }
-    let missing=false,prepared=0
-    const decompress=message.decompress?request:()=>{missing=true;throw Error(noDecompressor)}
+  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap}={}){
+  return async ({file})=>{
+    let compressed=false,prepared=0
+    // A compressed map can otherwise be reported as an ordinary missing map.
+    const decompress=()=>{compressed=true;throw Error(unsupported)}
     try{
+      if(file.size>limits.archive)return post({error:'Choose a MetaHuman package up to 256 MB.'})
       post({progress:0})
-      const bytes=new Uint8Array(await message.file.arrayBuffer())
+      const bytes=new Uint8Array(await file.arrayBuffer())
       const counted=encode&&(image=>{
         post({progress:++prepared})
         return encode(image)
       })
       const {result,images}=await read(bytes,{decompress,...counted&&{encode:counted}})
-      // A package without compressed data opens without a decompressor.
-      if(missing)return post({error:noDecompressor,code:'decompressor'})
+      if(compressed)return post({error:unsupported,code:'compressed'})
       result.report=capRows(result.report)
       result.warnings=capWarnings(result.warnings)
       result.cannotAssemble=shortText(result.cannotAssemble)

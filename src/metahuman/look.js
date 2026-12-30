@@ -91,9 +91,9 @@ export function readEyes(input){
           taken=true
           if(made.from!==undefined)limited.push([side,path+' from '+round(made.from)+' to '+made.value])
         }
-        // With the switch off Unreal calculates the tint from the skin and
-        // stores the result, so a stored tint is used.
-        if(tinted)out.bUseCustomTint=true
+        // A stored color can be the last skin-derived result. Only infer
+        // an override for a file that omitted the switch.
+        if(tinted&&!Object.hasOwn(values,'bUseCustomTint'))out.bUseCustomTint=true
       }
     }
   }

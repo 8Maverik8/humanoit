@@ -2,7 +2,7 @@
 // editable character kind is read. Entries are unpacked one at a time.
 import {unzipSync} from 'fflate'
 
-export const limits={archive:1024**3,entries:512,entry:384*2**20,total:1024**3,manifest:2**20}
+export const limits={archive:256e6,entries:512,entry:384*2**20,total:1024**3,manifest:2**20}
 const refused={
   CharacterAssembly:'assembled characters are not supported',
   SkeletalClothing:'clothing packages are not supported',

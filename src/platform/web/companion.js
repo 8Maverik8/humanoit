@@ -91,23 +91,9 @@ function approve(signal,remember,offline){
         if(done)return
         if(data.service!=='humanoit-companion'||data.protocol!==1)throw Error()
         if(remember&&data.supportsRemember===true)query.set('remember','1')
-        popup.location.replace(base+'/connect?'+query)
+        const language=new URLSearchParams({lang:document.documentElement.lang||'en'})
+        popup.location.replace(base+'/connect?'+query+'#'+language)
       }).catch(()=>finish(null,offline))
-  })
-}
-
-// Waits for the user to finish with a Companion page, two minutes at most.
-function closed(popup,signal){
-  return new Promise(resolve=>{
-    const deadline=Date.now()+120000
-    const finish=()=>{
-      clearInterval(timer)
-      signal.removeEventListener('abort',finish)
-      resolve()
-    }
-    const timer=setInterval(()=>{if(popup.closed||Date.now()>deadline)finish()},500)
-    signal.addEventListener('abort',finish,{once:true})
-    if(signal.aborted)finish()
   })
 }
 
@@ -351,38 +337,11 @@ export function createConnection(){
       services={}
       checked.clear()
       const connected=await status('packages',new AbortController().signal)
-      // A temporary connection may not survive an update. Nothing failed: the
-      // user connects again with the next action.
-      if(connected.release===sha256.slice(0,16)||!grant)return
+      if(connected.release===sha256.slice(0,16))return
       reason='Companion could not complete its automatic update. You can retry or use the verified installer.'
     }
     const {showUpdate}=await import('../../app/companion-dialog.js')
     return showUpdate(install,reason)
-  }
-  // Asks for a permission which connecting does not give. Call it from a click.
-  // Companion shows its own page and the answer is what it reports afterwards.
-  async function allow(name){
-    const current=grant
-    if(!validGrant(current))return false
-    // This must be the synchronous part of the click.
-    const popup=window.open('about:blank','humanoit-permission','popup,width=490,height=515')
-    if(!popup)throw Error('Allow pop-ups for this editor and try again.')
-    popup.document.title='Humanoit Companion'
-    const {signal}=session
-    try{
-      const response=await send('/v1/permission',current.token,{method:'POST',headers:{'X-Humanoit':name},
-        signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])})
-      if(!response.ok)return false
-      const {request}=await response.json()
-      if(signal.aborted)return false
-      popup.location.replace(base+'/allow?request='+encodeURIComponent(request))
-      await closed(popup,signal)
-      if(signal.aborted||current!==grant)return false
-      return !!(await status('packages',signal)).permissions?.includes(name)
-    }catch{
-      // An older Companion has no such route.
-      return false
-    }finally{popup.close()}
   }
   async function request(key,url,options={}){
     let path=url.replace(/^\.\//,'/')
@@ -458,7 +417,7 @@ export function createConnection(){
     schedule(12000)
     signal.addEventListener('abort',()=>{clearTimeout(timer);banner?.remove()},{once:true})
   }
-  return {enabled,ensure,allow,request,disconnect,checkNative,setRemember,monitor,installer,backend:key=>services[key]?.backend??lastBackend(key),
+  return {enabled,ensure,request,disconnect,checkNative,setRemember,monitor,installer,backend:key=>services[key]?.backend??lastBackend(key),
     get remember(){return remember},get supportsRemember(){return supportsRemember},get services(){return services},get connected(){return enabled('connection')}}
 }
 

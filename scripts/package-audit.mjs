@@ -8,13 +8,12 @@ import {unzipSync} from 'fflate'
 import {entries,fileVersions,managed} from '../services/package-catalog.mjs'
 import {libraryItems} from '../services/content-catalog.mjs'
 import {hairAssets} from '../services/safe-hair-assets.mjs'
-import oodle from '../services/metahuman-decoder/pins.json' with {type:'json'}
 import {companionDownloads} from '../services/web-downloads.mjs'
 
 const sha=(bytes,algorithm='sha256')=>createHash(algorithm).update(bytes).digest('hex')
 const unsafe=new Set(),sourceHashes=new Map()
 const targets=[...entries.flatMap(([,f])=>fileVersions(f)),...Object.values(managed),...hairAssets,
-  ...libraryItems.flatMap(item=>item.preview?[item.preview]:[]),...Object.values(oodle.inputs)]
+  ...libraryItems.flatMap(item=>item.preview?[item.preview]:[])]
 // Include publisher inputs, compiled derivatives, old encodings and private
 // generated C++ inputs. Very short stubs such as a lone newline carry no
 // useful identity. GitDependencies stores SHA-1 of the raw payload, whereas
@@ -28,6 +27,12 @@ for(const file of ['services/character-pins.json','services/character/provenance
   }
 }
 const hashes=new Set(targets.filter(t=>t.sha256&&(t.bytes===undefined||t.bytes>=64)).map(t=>t.sha256))
+// Block known Oodle 2.9.10 binaries even when renamed. No decoder is bundled.
+for(const digest of [
+  'b09af35f6b84a61e2b6488495c7927e1cef789b969128fa1c845e51a475ec501',
+  '6f5d41a7892ea6b2db420f2458dad2f84a63901c9a93ce9497337b16c195f457',
+  'ed7e98f70be1254a80644efd3ae442ff61f854a2fe9debb0b978b95289884e9c'
+])hashes.add(digest)
 // Reject renamed historical binaries, private inputs and adapter sources too.
 const retired='services/character/retired-hashes.json'
 if(existsSync(retired)){
@@ -54,7 +59,7 @@ const privatePaths=[
   /^(?:projects|backups?|private|references|research|studies|exports|renders)\//i,
   /(^|\/)(?:\.env(?:\..*)?|\.envrc|\.npmrc|\.netrc|api-keys\.json|credentials\.json|service-account[^/]*\.json|storageState\.json|Commit\.gitdeps\.xml)$/i,
   /\.(?:pem|key|p12|pfx|task|safetensors|ckpt|pt|pth|onnx|uasset|uexp|ubulk|mhpkg|npz|npy|obj|fmr|fmo|r8|dna|body|humanoit|forma|ultrahuman|skin|ao|hair|data|pca|mesh|binary|glb|gltf|fbx|blend|rar|tar|gz|tgz|7z|zip)$/i,
-  // Oodle libraries come from the user's own Unreal Engine.
+  // Third-party Oodle libraries must stay out of all builds.
   /(^|\/)[^/]*oo2(?:core|ext|net)[^/]*\.(?:dll|dylib|so|a|lib)(?:\.\d+)*$/i,
   /stocking-(?:tears(?:-low)?|weave|folds)(?:-[\w-]+)?\.(?:bin|png|js)$|head\/tissue\/atlas\/mesh\.js$/i
 ]

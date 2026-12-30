@@ -219,12 +219,12 @@ async function assemble({result,images},{body,save,tools}){
   state.targets={...targets}
   if(Object.keys(targets).length)state.solved=Array.from(raw)
   // Files which are saved before a later failure stay in the store.
-  state.attachments.body=await save(bodyBytes,state.name+'.body',{format:'creator-body'})
-  const faceFile=await save(faceBytes,state.name+'.face',{format:'creator-face'})
+  state.attachments.body=await save(bodyBytes,state.name+'.body',{format:'creator-body',origin:'mhpkg'})
+  const faceFile=await save(faceBytes,state.name+'.face',{format:'creator-face',origin:'mhpkg'})
   state.attachments.face=faceFile
   state.head={...faceSettings('dna:'+faceFile.id),symmetry,...head}
   for(const {slot,target,image,png} of maps)
-    state.attachments[target]=await save(png.bytes,(image.name??slot)+'.png',{width:png.width,height:png.height})
+    state.attachments[target]=await save(png.bytes,(image.name??slot)+'.png',{width:png.width,height:png.height,origin:'mhpkg'})
   if(maps.length)state.look={...state.look,textureOverrides:true,shade:'studio',mapFaceDetail:0}
   if(eyes)state.look={...state.look,creatorEyes:eyes,eyeSource:'creator'}
   // Unreal stores normal maps in the DirectX convention.

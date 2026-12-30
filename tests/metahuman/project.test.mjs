@@ -212,7 +212,7 @@ test('the eyes of the file go into the look',async()=>{
   for(const side of ['EyeLeft','EyeRight']){
     const {Iris,Pupil,Sclera}=state.look.creatorEyes[side]
     assert.deepEqual([Iris.IrisPattern,Iris.GlobalTint,Pupil.Dilation],['Iris007',[.5,.25,.125,1],1.2])
-    assert.deepEqual([Sclera.Tint,Sclera.bUseCustomTint],[[.75,.5,.25,1],true])
+    assert.deepEqual([Sclera.Tint,Sclera.bUseCustomTint],[[.75,.5,.25,1],false])
   }
   // The missing names take more than one row.
   const found=eyeRows(report),[applied,missing]=found,limited=found.at(-1)

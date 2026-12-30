@@ -41,8 +41,6 @@ test('CLI replaces the service, keeps the paired tab and rejects arbitrary relea
   const status=async()=> (await (await fetch(local+'/v1/status?feature=packages',{headers})).json()).capabilities.packages
   const update=(digest=item.sha256,body)=>fetch(local+'/v1/update',{method:'POST',headers:{...headers,'X-Humanoit':digest},body})
   assert.equal((await status()).release,old)
-  assert.deepEqual((await status()).permissions,[])
-  assert.equal((await status()).decoder,1)
   assert.equal((await fetch(local+'/v1/update',{method:'POST',headers:{origin}})).status,401)
   assert.equal((await update('../file')).status,400)
   assert.equal((await update(item.sha256,'payload')).status,400)
@@ -53,9 +51,6 @@ test('CLI replaces the service, keeps the paired tab and rejects arbitrary relea
   assert.equal((await update()).status,200)
   assert.equal((await status()).release,item.sha256.slice(0,16))
   assert.equal((await status()).updates,'local')
-  // The shared connection comes through the update as it was, without more.
-  assert.deepEqual((await status()).permissions,[])
-  assert.equal((await fetch(local+'/api/metahuman/decoder',{headers})).status,403)
   assert.equal((await update()).status,200)
 })
 

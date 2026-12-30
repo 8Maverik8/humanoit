@@ -87,19 +87,18 @@ test('values which the editor does not take are named and replaced',()=>{
     const left=eye()
     left[group][key]=value
     const out=readEyes(pair(left,eye()))
-    // The tint of the file still switches the custom tint on.
-    assert.deepEqual(out.eyes.EyeLeft[group][key],key==='bUseCustomTint'?true:eyeReset[group][key],key)
+    assert.deepEqual(out.eyes.EyeLeft[group][key],eyeReset[group][key],key)
     assert.deepEqual(lists(out),{...nothing,invalid:['EyeLeft.'+group+'.'+key]})
     assert.equal(out.eyes.EyeLeft.Pupil.Dilation,1.1)
   }
 })
 
-test('a stored tint switches the custom tint on',()=>{
+test('a stored tint only implies an override when the switch is missing',()=>{
   const off=eye(),none=eye()
   off.Sclera.bUseCustomTint=false
   delete none.Sclera.bUseCustomTint
   const out=readEyes(pair(off,none))
-  assert.ok(out.eyes.EyeLeft.Sclera.bUseCustomTint&&out.eyes.EyeRight.Sclera.bUseCustomTint)
+  assert.ok(!out.eyes.EyeLeft.Sclera.bUseCustomTint&&out.eyes.EyeRight.Sclera.bUseCustomTint)
   assert.deepEqual(lists(out),nothing)
 })
 
