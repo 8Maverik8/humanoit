@@ -279,6 +279,10 @@ Open **Settings** from the project bar or press <kbd>Ctrl</kbd> + <kbd>,</kbd> (
 
 For more, see [voice, portrait hair and solver setup](companion.md#optional-models-and-solvers), [portrait hair usage limits](../public/licenses/SAFE-Hair.txt) and [connecting an MCP assistant](browser-and-mcp.md#try-it-locally).
 
+## Scene backgrounds
+
+Import local photographs or HDR/EXR panoramas, adjust lighting and camera calibration, and save portable HDR scene defaults. See [Scene backgrounds](scene-backgrounds.md).
+
 ## Optional synthetic viewport comparison
 
 Open the editor URL with `?syntheticComparison=1` (or append `&syntheticComparison=1` to existing parameters). The **Synthetic comparison** button opens an opt-in split view with a deterministic color treatment, not a quality enhancement. Select **Compare**, adjust the strength or Original/Treated split, and optionally follow settled viewport changes. Camera or pose changes immediately discard the old comparison; **Original** or Esc stops it. Removing the query parameter restores the normal editor. The feature only reads pixels from the current viewport canvas; it does not alter the project, textures, render pipeline or exports.
