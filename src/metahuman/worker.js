@@ -1,14 +1,19 @@
 // Reads a MetaHuman package off the main thread.
 // The initial job reads the character. A separate optional job receives
 // {file, garments} and returns only those items, so it can be cancelled.
+// In: {file}. Out: {progress} with the number of maps prepared, then
+// {result, images}, {garments} or {error}. In both jobs each compressed buffer
+// goes to the page as {id, method, compressor, rawSize, rawHash, data, sizes}
+// and comes back as {id, data, hashChecked} or {id, error, code}. A buffer
+// which comes with rawHash is verified here.
 import {openPackage,packageSizeRefusal} from './package.js'
 import {blake3} from './blake3.js'
 import {readCharacterClothing} from './clothing-source.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
-const unsupported='Compressed MetaHuman data is not supported. Choose an editable .mhpkg with uncompressed character data.'
 const unreadable='Could not read this package. Close other projects and try again.'
+const mismatch='The unpacked data does not match its checksum.'
 
 // The buffers of all typed arrays in a value, to move them to the page. A view
 // of a part of a buffer is first replaced by its own copy.
@@ -59,10 +64,36 @@ export async function canvasMap({data,width,height},{Canvas=OffscreenCanvas,Pixe
 // Returns the handler of the messages from the page.
 export function createReader(post,{read=readMetaHumanProject,
   encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3,clothes=readCharacterClothing}={}){
-  return async ({file,garments:items})=>{
-    let compressed=false,prepared=0
-    // A compressed map can otherwise be reported as an ordinary missing map.
-    const decompress=()=>{compressed=true;throw Error(unsupported)}
+  const waiting=new Map()
+  let next=0
+
+  const decompress=({method,compressor,blocks,rawSize,rawHash})=>new Promise((resolve,reject)=>{
+    const data=new Uint8Array(blocks.reduce((n,b)=>n+b.data.length,0))
+    let p=0
+    const sizes=blocks.map(b=>{
+      data.set(b.data,p);p+=b.data.length
+      return [b.data.length,b.rawSize]
+    })
+    const id=++next
+    waiting.set(id,{resolve,reject,rawHash})
+    post({id,method,compressor,rawSize,rawHash,data,sizes},[data.buffer])
+  })
+
+  return async message=>{
+    if(message.id!==undefined){
+      const pending=waiting.get(message.id)
+      waiting.delete(message.id)
+      if(!pending)return
+      const {resolve,reject,rawHash}=pending,{data,error}=message
+      if(error!==undefined)return reject(Object.assign(Error(error),{code:message.code}))
+      if(!rawHash)return resolve({data,hashChecked:message.hashChecked})
+      const digest=hash(data)
+      if(rawHash.every((x,i)=>x===digest[i]))resolve({data,hashChecked:true})
+      else reject(Error(mismatch))
+      return
+    }
+    const {file,garments:items}=message
+    let prepared=0
     try{
       const refused=packageSizeRefusal(file.size)
       if(refused)return post({error:refused})
@@ -78,7 +109,6 @@ export function createReader(post,{read=readMetaHumanProject,
         return post({garments},[...buffers(garments)])
       }
       const {result,images}=await read(bytes,{decompress,...counted&&{encode:counted}})
-      if(compressed)return post({error:unsupported,code:'compressed'})
       result.report=capRows(result.report)
       result.warnings=capWarnings(result.warnings)
       result.cannotAssemble=shortText(result.cannotAssemble)

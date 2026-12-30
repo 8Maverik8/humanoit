@@ -128,7 +128,31 @@ Companion installs to `~/Humanoit/PrivateAssets/Companion/Imported` and `~/Human
 
 ## Editable MetaHuman files
 
-Use **Import file** with an authorized, uncompressed [MetaHuman character package](metahuman-import.md) up to 256 MB. The editor reads your file locally. It does not install a package or a decoder. Keep the original and converted project outside the checkout.
+Use **Import file** with an authorized [MetaHuman character package](metahuman-import.md). The limit is 1 GiB when your browser reports at least 8 GB of device memory, otherwise 256 MB. The editor reads your file on this computer. It does not install a package. Compressed packages need the [Oodle library](#oodle-library). Keep the original and converted project outside the checkout.
+
+## Oodle library
+
+MetaHuman `.mhpkg` packages can hold data compressed with Oodle. Humanoit does not include Oodle. It uses the copy from your Unreal Engine installation. Your use of it is covered by the Unreal Engine EULA for that version. Epic Games has not reviewed or endorsed this feature. Packages without compressed data need no library.
+
+Compressed packages have been opened with Epic's Oodle library 2.9.10 from Unreal Engine 5.8 on macOS with Apple silicon. Automated tests use a synthetic stand-in, on Windows too. Epic's library has not been tried on Windows, Linux or an Intel Mac.
+
+Humanoit loads these three builds of Oodle 2.9.10, from `Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/<platform>/native/` in the Unreal Engine 5.9 source. All three were also found at this path, with the listed size and SHA-256, in an installation of Unreal Engine 5.8 on a Mac. Other engine versions are not checked.
+
+| Computer | File |
+| --- | --- |
+| Mac, Apple silicon or Intel | `osx-arm64/native/liboo2core.dylib` |
+| Windows x64 | `win-x64/native/oo2core.dll` |
+| Linux x64 | `linux-x64/native/liboo2core.so` |
+
+To add the file, open **Settings → Integrations → Packages**, find **Oodle library** and click **Choose file**. Pick the file from your Unreal Engine folder, then import the package again. With Companion, click **Allow** there first. Humanoit keeps a copy as `~/Humanoit/PrivateAssets/Oodle/humanoit-oodle` (inside `HUMANOIT_HOME` if set). Only the exact file listed for your computer is accepted, and nothing is downloaded or searched for. The SHA-256 in [pins.json](../services/metahuman-decoder/pins.json) is checked again before every use. A damaged file reads as not added and can be chosen again.
+
+Unpacking needs a connected [Companion](companion.md#first-use). A development server started with `npm run dev:petite`, `npm run dev:character` or `npm run dev:backend` does it itself. `npm run dev` and `npm run preview:web` need Companion.
+
+If a message says that the Python tools are missing, add them with the character tools setup. The install command sets them up only when character files are missing. Open a second terminal in the release folder which Companion prints when it starts and run `node services/character-tools/setup.mjs --install`. After an update from the editor, use the folder beside it which is named in “Humanoit Companion updated to …”. Use the Node.js which Companion uses. Its path is in the restart command which Companion prints. With a development server, run the same command in your checkout. If you set `HUMANOIT_HOME`, set it in that terminal too. Then choose **Check again** or import the package again.
+
+If the test run of the library fails, choose **Check again**. If it fails again, report the message and your type of computer. Packages without compressed data still open.
+
+The editor sends compressed blocks to Companion on this computer, or to the development server, and receives bytes. Companion does this only for a connection which you gave the [permission](companion.md#permissions). Companion loads a private copy of the checked file in a short Python process, which it stops after 30 seconds. On macOS and Linux the process also ends by itself after 35 seconds, so it does not outlive a Companion or dev server which was killed. Windows has no such limit: there a hung process stays until you end it. The process keeps a crash of the library away from Companion. It is not a sandbox. Python comes from Companion's character tools.
 
 ## File inventory
 

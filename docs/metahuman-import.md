@@ -5,14 +5,15 @@ Humanoit opens the body, face and clothing of an editable MetaHuman Character pa
 ## What you need
 
 - Your own `.mhpkg` file of one editable character. The limit is 1 GiB when your browser reports at least 8 GB of device memory. Otherwise it is 256 MB, including when your browser does not report device memory. Assembled characters, clothing packages and packages with several characters are refused.
-- Body, face and map data must be uncompressed. The editor cannot decode Oodle blocks. If it encounters compressed data while importing, it stops before opening a project.
+- For compressed packages: the [Oodle library](packages.md#oodle-library) from your Unreal Engine installation, added once under **Settings → Integrations → Packages**, and a connected [Companion](companion.md#first-use) with its [permission](companion.md#permissions). A development server started with `npm run dev:petite`, `npm run dev:character` or `npm run dev:backend` unpacks without Companion. If something is missing for the character itself, the import stops, your current project stays open and the message says what to do. If only clothing is compressed, the character opens and the summary says which clothing was left out and why. Add the library or the permission under **Packages** and import again.
 - Use a file you have permission to import. Review the [asset notices](../LICENSES.md#local-inputs) before sharing the result.
 
 ## Import
 
 1. Choose **Import file** in the menu and pick the `.mhpkg` file.
-2. For a package with maps, Companion may ask for the map layout in a window titled **Open older project**. If you decline, or the maps cannot be converted, the character opens without them.
-3. The character opens as a new project. Choose **Skip clothing** to leave the outfit out. A short summary says what was carried over and what was not. **Cancel** works until the character starts to open.
+2. If the import stops because Companion has not been allowed to unpack yet, choose **Allow unpacking**, then **Allow** on the Companion page. The same file is imported again.
+3. For a package with maps, Companion may ask for the map layout in a window titled **Open older project**. If you decline, or the maps cannot be converted, the character opens without them. A single map which cannot be unpacked is left out, and the summary says why.
+4. The character opens as a new project. Choose **Skip clothing** to leave the outfit out. A short summary says what was carried over and what was not. **Cancel** works until the character starts to open.
 
 ## What is carried over
 
@@ -24,7 +25,7 @@ Humanoit opens the body, face and clothing of an editable MetaHuman Character pa
 | Maps | The color and normal maps of the face and body which the file holds. On Humanoit's own body they are converted to its layout at 4096 pixels, which makes the project file larger. |
 | Clothing | Up to 16 items which are stored in the file, with up to 12 maps in all. Each garment keeps its own skin weights and the look of its author. One **Undo** takes all of them off. |
 
-Clothing must be present in the package and uncompressed. When the package contains several instances, Humanoit fits only the outfit of a unique `DefaultInstance`. Without a unique default, export a package with a single instance. Clothing that refers only to external library files is unavailable. The [garment limits](garment-fit.md#stored-maps-and-the-look-of-the-author) apply. Save a project to keep the outfit. Hide or remove these layers before model export.
+Clothing must be present in the package. Compressed clothing is unpacked like the rest of the package. If a garment cannot be unpacked, it is left out, the others are still worn and the summary says why. A single damaged map costs only that map. When the package contains several instances, Humanoit fits only the outfit of a unique `DefaultInstance`. Without a unique default, export a package with a single instance. Clothing that refers only to external library files is unavailable. The [garment limits](garment-fit.md#stored-maps-and-the-look-of-the-author) apply. Save a project to keep the outfit. Hide or remove these layers before model export.
 
 The importer skips hair, brows, lashes, beard, makeup, and the mouth and skin materials. A body without a finished color map keeps Humanoit's own body skin, whose tone can differ from the face.
 
