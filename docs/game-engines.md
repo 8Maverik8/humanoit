@@ -39,6 +39,10 @@ func _post_import(scene):
 
 Choose **Godot Humanoid** under **Game bone names** and the bones carry the names of Godot's humanoid profile.
 
+## Illustrated face in Godot
+
+The Anime viewport replaces the standard head, eyes and mouth. Rigged GLBs keep the standard geometry. Run the [Godot 4 example](../examples/godot-anime/README.md) to try cel shading on the native mesh or drive a separate illustrated face from the GLB's facial expressions.
+
 ## Skin in Unreal Engine
 
 1. Choose **Export → Material maps** for the face and body, or **Face textures** for the face alone.
