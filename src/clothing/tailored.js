@@ -164,7 +164,10 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const canonical=item.type==='projectGarment'
     const initial=canonical||preservesProjectShape(item)?null:prepared?.(body,model,frame,item)
     prepared=null
-    ref=initial?.ref??fittingPose(body,model,canonical)
+    // A saved pose can have horizontal arms and a turned head or foot.
+    // Bind rigid geometry to the same rest pose after reopening or refitting.
+    const bindRigid=preservesProjectShape(item)&&!!model.rest
+    ref=initial?.ref??fittingPose(body,model,canonical||bindRigid)
     refAnchors=preservesProjectShape(item)?projectAnchorPose(body,ref,item):null
     lastAnchors=null
     const next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
