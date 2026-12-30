@@ -8,7 +8,7 @@ import turkish from '../../src/app/i18n/tr.json' with {type:'json'}
 import german from '../../src/app/i18n/de.json' with {type:'json'}
 import vietnamese from '../../src/app/i18n/vi.json' with {type:'json'}
 
-test('English is the default and a language is used only when it is chosen',()=>{
+test('startup priority is ?lang, saved choice, then browser languages',()=>{
   assert.equal(base,'en')
   assert.equal(preferredLocale(),'en')
   assert.equal(preferredLocale(null,undefined,''),'en')
@@ -19,6 +19,11 @@ test('English is the default and a language is used only when it is chosen',()=>
   assert.equal(preferredLocale('ZH-cn'),'zh-CN')
   assert.equal(preferredLocale('unknown','zh-CN'),'zh-CN')
   assert.equal(preferredLocale('unknown','de'),'de')
+  // Browser detection: navigator.languages tags after ?lang and saved choice.
+  assert.equal(preferredLocale(null,null,'zh-CN','zh'),'zh-CN')
+  assert.equal(preferredLocale(null,null,'vi-VN','vi'),'vi')
+  assert.equal(preferredLocale(null,'de','zh-CN'),'de')
+  assert.equal(preferredLocale('vi-VN','de','zh-CN'),'vi')
   assert.equal(findLocale('de').label,'Deutsch')
   assert.equal(findLocale('zh-CN').label,'简体中文')
   assert.equal(findLocale('xx'),null)
@@ -41,6 +46,7 @@ test('navigation and translated phrases preserve values, units and shortcuts',as
   assert.equal(translate('Frame 3 / 25'),'第 3 帧，共 25 帧')
   assert.equal(translate('With sculpt 168.49 cm'),'雕刻后 168.49 cm')
   assert.equal(translate('Export Body · Test'),'导出 Body · Test')
+  assert.equal(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'),'要用你的 Meshy 账户把这张图提交为付费 3D 网格任务吗？')
 })
 
 test('German navigation and translated phrases preserve values, units and shortcuts',async()=>{
@@ -81,6 +87,7 @@ test('German navigation and translated phrases preserve values, units and shortc
   assert.equal(translate('Frame 3 / 25'),'Bild 3 / 25')
   assert.equal(translate('With sculpt 168.49 cm'),'Mit Sculpt 168.49 cm')
   assert.equal(translate('Export Body · Test'),'Body · Test exportieren')
+  assert.equal(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'),'Dieses Bild mit deinem Meshy-Konto als kostenpflichtigen 3D-Mesh-Auftrag an Meshy senden?')
 })
 
 test('unknown phrases and translated text survive repeated rendering',async()=>{

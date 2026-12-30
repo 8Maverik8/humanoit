@@ -15,10 +15,11 @@ try{
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
   const button=name=>page.getByRole('button',{name,exact:true})
-  // English is the default, whatever the browser language is.
+  // With no stored choice or ?lang= link, the browser language wins:
+  // this zh-CN browser opens in Simplified Chinese, not English.
   await page.goto(origin)
-  await button('New Project').waitFor()
-  assert.equal(await page.locator('html').getAttribute('lang'),'en')
+  await button('新建项目').waitFor()
+  assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN')
   // A stored choice is used on the next visit, without reloading a project.
   await page.evaluate(()=>localStorage.setItem('forma.ui.language',JSON.stringify('zh-CN')))
   await page.reload()
@@ -105,6 +106,12 @@ try{
   await germanLink.goto(origin+'/?lang=de')
   await germanLink.waitForFunction(()=>document.documentElement.lang==='de')
   await germanLink.close()
+  // A Vietnamese browser with no stored choice opens in Vietnamese.
+  const vietnamese=await browser.newPage({locale:'vi-VN',viewport:{width:1280,height:800}})
+  await vietnamese.goto(origin)
+  await vietnamese.getByRole('button',{name:'Dự án mới',exact:true}).waitFor()
+  assert.equal(await vietnamese.locator('html').getAttribute('lang'),'vi')
+  await vietnamese.close()
   console.log('Editor locale checks passed')
 }finally{
   await browser.close()
