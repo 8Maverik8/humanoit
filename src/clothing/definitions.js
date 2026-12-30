@@ -108,7 +108,7 @@ export function damageRegions(item){
 export function supportsTool(item,tool,region='whole'){
   const template=definition(item)
   if(!template||item.regions&&!Object.hasOwn(item.regions,region))return false
-  if(template.surface==='jewelry')return tool==='select'
+  if(template.surface==='jewelry'||(['projectProp','projectShoes'].includes(item.type)&&item.geometry?.rigid))return tool==='select'
   switch(tool){
     case 'select':case 'pull':case 'pin':return true
     case 'slide':return !!template.slide

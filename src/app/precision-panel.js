@@ -81,7 +81,8 @@ function regionPanel(ctx,ui,shapeEdit,shapeRow){
     result.push(section(ctx,'Brow shape and thickness',anatomyRows(ctx,controls.filter(c=>c.groom),shapeEdit,side),true))
     result.push(div('pad',button('Color, density and softness',()=>{ctx.tabs.Hair='Brows & lashes';ctx.switchTab('Hair')},'','secondary fill')))
   }
-  result.push(section(ctx,region==='Brows'?'Brow movement and support':regionLabel+' adjustments',anatomyRows(ctx,controls.filter(c=>!c.structural&&!c.groom),shapeEdit,side),true))
+  const adjustments=controls.filter(c=>!c.structural&&!c.groom)
+  if(adjustments.length)result.push(section(ctx,region==='Brows'?'Brow movement and support':regionLabel+' adjustments',anatomyRows(ctx,adjustments,shapeEdit,side),true))
   if(region==='Eyes'){
     const pad=gazePad(()=>ctx.s.head.expression,(x,y,p)=>ctx.edit(s=>setGaze(s.head,x,y),p))
     ctx.watch(pad.refresh)

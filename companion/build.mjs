@@ -23,6 +23,7 @@ const read=async name=>readFile(await checkedSource(name),'utf8')
 // Do not copy the checkout recursively. A developer machine can contain
 // credentials, private character packs, exports and local Python environments.
 const sources=[
+  'src/app/i18n/companion-approval.zh-CN.json',
   'companion/main.mjs','companion/update.mjs','companion/ports.mjs','companion/native.mjs','companion/server.mjs','companion/pairing.mjs',
   'services/humanoit-home.mjs','services/character-catalog.mjs','services/character-pins.json','services/character-download.mjs','services/character-install.mjs',
   'services/character-maps/index.mjs','services/character-maps/bake.mjs','services/character-maps/recipe.json',

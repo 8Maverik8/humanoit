@@ -313,6 +313,7 @@ const ctx={
     ctx.footCloseUp=null
     ctx.gazeGoal=null
     if(newProject){
+      ctx.armSide='both'
       ctx.resumeDynamic=null
       if(ctx.assistant.enabled&&!ctx.assistant.openingProject(assistantSignal))ctx.assistant.leaveProject()
     }
@@ -353,7 +354,8 @@ const ctx={
       ctx.joint=ctx.boneEnd=null
       ctx.eyes.set('off')
       ctx.view?.dispose();ctx.guides?.dispose();ctx.stage?.dispose()
-      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true,safeGraphics,onGraphics})
+      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true,safeGraphics,onGraphics,
+        syntheticComparison:new URL(location.href).searchParams.get('syntheticComparison')==='1'})
       ctx.dom.diagnostics.attach()
       ctx.dom.references.attach()
       ctx.view=cameraTools(ctx.stage,ctx.dom.host)
@@ -918,7 +920,7 @@ export async function start(choice,previousEntry=history.state){
       }catch(e){warning=e.message}
     }
     if(restoreWorkspace&&workspace?.file){
-      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice})
+      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice,source:ctx.files.projectsAccess?.source})
       if(!target)warning='Could not reopen '+workspace.file+'. Its original Projects folder is no longer selected. Choose that folder and open the project from the project menu.'
       else try{
         const opened=await readWorkspaceProject(target.file,data.library,target.folderId)
