@@ -1,6 +1,7 @@
 // Imports a .mhpkg file as a new project and says what was not carried over.
 // The package is read in a Worker, the project is put together on the page.
 import {attr,div,h,info,note,button} from './ui.js'
+import {packageSizeRefusal} from '../metahuman/package.js'
 import {mapSlots} from '../metahuman/read.js'
 
 const unreadable='Could not read this package. Close other projects and try again.'
@@ -55,6 +56,8 @@ function dropMaps({state,report},reason){
 
 // Returns {state, report} of a new project and leaves the open one alone.
 export async function prepareMetaHumanProject(file,{signal=new AbortController().signal,onProgress,onLayout,deps}={}){
+  const refused=packageSizeRefusal(file.size)
+  if(refused)throw Error(refused)
   const tools={...runtime,...deps}
   const read=await readInWorker(file,{signal,onProgress,createWorker:tools.createWorker})
   signal.throwIfAborted()
@@ -137,6 +140,11 @@ function showFailure(modal,error){
 // Returns true when the character is open as a new project. options are those
 // of prepareMetaHumanProject.
 export async function importMetaHuman(ctx,modal,file,options={}){
+  const refused=packageSizeRefusal(file.size)
+  if(refused){
+    ctx.notify(refused,true)
+    return false
+  }
   if(ctx.loading)return false
   if(ctx.importingMetaHuman){
     // After Cancel a move of the maps still runs to its end.

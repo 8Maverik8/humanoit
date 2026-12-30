@@ -91,11 +91,11 @@ export function bindDialogs(ctx){
       return applyStyle(ctx,{load:()=>readHairFile(file)})
     }
     if(/\.glb$/i.test(file.name)&&file.size>128e6&&ctx.s.engine==='epic')return ctx.customMesh(file)
-    if(file.size>projectInputLimit(file.name))return ctx.notify('The file exceeds its supported size.',true)
     if(/\.mhpkg$/i.test(file.name)){
       const {importMetaHuman}=await import('./metahuman-import.js')
       return importMetaHuman(ctx,modal,file)
     }
+    if(file.size>projectInputLimit(file.name))return ctx.notify('The file exceeds its supported size.',true)
     if(/\.obj$/i.test(file.name)){
       if(!profileOnly)return ctx.conformMesh(file)
       const record=templateFittingRecord(ctx.runtime.root)

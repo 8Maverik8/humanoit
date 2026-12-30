@@ -1,6 +1,6 @@
 // Reads a MetaHuman package off the main thread.
 // In: {file}. Out: {progress} with the number of maps prepared, then {result, images} or {error}.
-import {limits} from './package.js'
+import {packageSizeRefusal} from './package.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
@@ -46,7 +46,8 @@ export function createReader(post,{read=readMetaHumanProject,
     // A compressed map can otherwise be reported as an ordinary missing map.
     const decompress=()=>{compressed=true;throw Error(unsupported)}
     try{
-      if(file.size>limits.archive)return post({error:'Choose a MetaHuman package up to 256 MB.'})
+      const refused=packageSizeRefusal(file.size)
+      if(refused)return post({error:refused})
       post({progress:0})
       const bytes=new Uint8Array(await file.arrayBuffer())
       const counted=encode&&(image=>{

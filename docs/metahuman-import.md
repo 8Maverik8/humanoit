@@ -4,7 +4,7 @@ Humanoit opens the body and face of an editable MetaHuman Character package (`.m
 
 ## What you need
 
-- Your own `.mhpkg` file of one editable character, up to 256 MB. Assembled characters, clothing packages and packages with several characters are refused.
+- Your own `.mhpkg` file of one editable character. The limit is 1 GiB when your browser reports at least 8 GB of device memory. Otherwise it is 256 MB, including when your browser does not report device memory. Assembled characters, clothing packages and packages with several characters are refused.
 - Body, face and map data must be uncompressed. The editor cannot decode Oodle blocks. If it encounters compressed data while importing, it stops before opening a project.
 - Use a file you have permission to import. Review the [asset notices](../LICENSES.md#local-inputs) before sharing the result.
 

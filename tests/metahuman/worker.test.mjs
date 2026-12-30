@@ -37,6 +37,15 @@ test('the worker checks package size before allocating the archive',async()=>{
   const read=createReader(message=>{response=message})
   await read({file:{size:256e6+1,arrayBuffer:()=>assert.fail('oversized file read')}})
   assert.match(response.error,/256 MB/)
+  const prior=Object.getOwnPropertyDescriptor(navigator,'deviceMemory')
+  Object.defineProperty(navigator,'deviceMemory',{configurable:true,value:8})
+  try{
+    await read({file:{size:1024**3+1,arrayBuffer:()=>assert.fail('oversized file read')}})
+    assert.match(response.error,/1 GiB/)
+  }finally{
+    if(prior)Object.defineProperty(navigator,'deviceMemory',prior)
+    else delete navigator.deviceMemory
+  }
 })
 
 test('compressed states and maps stop the import with the same explanation',async()=>{
