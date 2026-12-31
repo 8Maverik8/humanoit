@@ -333,10 +333,11 @@ export function clothingWorkspace(ctx){
     // rotations. Track authored pressure inputs, not transient recovery.
     const bands=fittedBandKeys(ctx.s.wardrobe)
     // Take hidden pieces off first. A shirt gets its own shape back in the
-    // same update that hides the jacket over it.
+    // same update that hides the jacket or replaces its cut in place.
     for(const item of items){
       const r=records.get(item.id)
-      if(item.visible||!r?.instance.group.visible)continue
+      if(!r?.instance.group.visible)continue
+      if(item.visible&&(!r.instance.coversShirt||item.pattern?.jacket))continue
       r.instance.stopInteraction?.()
       r.instance.group.visible=false
     }

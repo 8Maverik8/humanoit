@@ -168,24 +168,53 @@ export function draftJacket(body,frame,options={}){
   return {kind:'custom',jacket,panels,seams,tacks,pins:[],spacing:14,buttons}
 }
 
+// Follow the sewn spans after an outline edit. Inserting or removing a
+// point can renumber the neckline or divide it across several edges.
+function neckline({panels,seams}){
+  const find=id=>panels.find(p=>p.id===id)
+  const spans=seams.filter(s=>s.a.panel==='collar'||s.b.panel==='collar')
+    .map(({a,b})=>a.panel==='collar'?[a,b]:[b,a])
+    .sort(([a],[b])=>a.edge-b.edge||Math.min(a.start??0,a.end??1)-Math.min(b.start??0,b.end??1))
+  function path(id){
+    let length=0
+    const parts=[]
+    for(const [collar,span] of spans){
+      if(span.panel!==id&&!span.panel.startsWith(id+'-'))continue
+      const panel=find(span.panel)
+      if(!panel?.layout)return
+      const reverse=(collar.start??0)>(collar.end??1)
+      const start=span.start??0,end=span.end??1,from=length
+      length+=edgeLength(panel,span.edge,start,end)
+      parts.push({panel,from,to:length,edge:span.edge,start:reverse?end:start,end:reverse?start:end})
+    }
+    if(!length)return
+    return {length,at(t){
+      const s=t*length,{panel,edge,from,to,start,end}=parts.find(p=>p.to>=s)??parts.at(-1)
+      const p=sampleEdge(panel,edge,mix(start,end,(s-from)/(to-from||1)))
+      return {x:p.x-panel.layout.x,y:p.y-panel.layout.y}
+    }}
+  }
+  const front=path('frontLeft'),back=path('backLeft')
+  if(front&&back)return {front,back,half:front.length+back.length}
+}
+
 // Marks along the roll of the lapels and the fold of the collar, so both turn
 // over on clean lines.
 export function jacketFolds(pattern,body,frame){
   const c=plan(body,frame,pattern.jacket),{k}=c,out=[],find=id=>pattern.panels.find(p=>p.id===id)
   const cap=Math.PI*roll*k,start=24*k,length=Math.hypot(c.to.x-c.from.x,c.to.y-c.from.y)
-  const left=find('frontLeft'),back=find('backLeft'),collar=find('collar')
-  if(!left||!back||!collar)return {marks:out,turned:()=>0}
+  const collar=find('collar'),neck=collar?.layout&&neckline(pattern)
   for(const [name,s] of sides){
-    const id='front'+name,x=find(id)?.layout?.x
-    if(x==null)continue
-    const end=length-74*k,n=Math.round((end-start)/(9*k))
+    const id='front'+name,layout=find(id)?.layout
+    if(!layout)continue
+    const end=length-74*k,n=Math.max(1,Math.round((end-start)/(9*k)))
     for(let i=0;i<=n;i++)for(const w of [0,cap]){
       const t=mix(start,end,(i+(w?.5:0))/n)
-      out.push({panel:id,x:x+s*(c.from.x+t*c.along.x+w*c.out.x),y:c.from.y+t*c.along.y+w*c.out.y})
+      out.push({panel:id,x:layout.x+s*(c.from.x+t*c.along.x+w*c.out.x),y:layout.y+c.from.y+t*c.along.y+w*c.out.y})
     }
   }
-  const front=edgeLength(left,11),half=front+edgeLength(back,0),rise=collarRise(c,front,half)
-  for(let i=1,n=Math.round(2*half/(8*k));i<n;i++){
+  const half=neck?.half??0,rise=neck&&collarRise(c,neck.front.length,half)
+  for(let i=1,n=Math.min(512,Math.round(2*half/(8*k)));i<n;i++){
     const s=2*half*i/n,h=rise(s)
     if(h>5*k)out.push({panel:'collar',x:collar.layout.x+s*fullness,y:collar.layout.y+h})
   }
@@ -193,9 +222,10 @@ export function jacketFolds(pattern,body,frame){
   // the turn itself, 2 beyond it.
   const level=past=>past>7*k?2:past>k?1:0
   const turned=(panel,p)=>{
+    if(!panel.layout)return 0
     const x=p.x-panel.layout.x,y=p.y-panel.layout.y
-    if(panel===collar)return level(y-rise(x/fullness))
-    return panel.id.startsWith('front')&&y<c.from.y?level(c.past({x:panel.id.endsWith('Right')?-x:x,y})):0
+    if(panel===collar&&rise)return level(y-rise(x/fullness))
+    return panel.id.startsWith('front')&&y<c.from.y?level(c.past({x:/Right(?:-|$)/.test(panel.id)?-x:x,y})):0
   }
   return {marks:out,turned}
 }
@@ -304,7 +334,7 @@ export function jacketLayout(pattern,body,frame,fit,sections){
   // The left front closes over the right one, and the left back over the
   // underlap of the vent.
   const lift=(side,x,y,back)=>back?
-    (side>0?1:0)*4.5*k*(1-smooth(ramp(vent*k,vent*2.6*k,x)))*smooth(ramp(B+d.waistDrop,B+d.waistDrop+62*k,y)):
+    (side>0&&s.vent?1:0)*4.5*k*(1-smooth(ramp(vent*k,vent*2.6*k,x)))*smooth(ramp(B+d.waistDrop,B+d.waistDrop+62*k,y)):
     side>0?9*k*(1-smooth(ramp(26*k,130*k,x)))*smooth(ramp(c.open-150*k,c.open-40*k,y)):0
   const block=(side,x,y,back,height=0)=>{
     const {p,n}=surface(side*x,y,back)
@@ -318,19 +348,38 @@ export function jacketLayout(pattern,body,frame,fit,sections){
     const arc=Math.PI*r,t=s<arc?r*Math.sin(s/(r||1)):arc-s,h=s<arc?r*(1-Math.cos(s/(r||1))):2*r
     return block(side,q.x+t*c.out.x,q.y+t*c.out.y,false,h)
   }
-  const find=id=>pattern.panels.find(p=>p.id===id)
-  const local=(panel,edge,t)=>{const q=sampleEdge(panel,edge,t);return {x:Math.abs(q.x-panel.layout.x)*Math.sign((q.x-panel.layout.x)*(panel.id.endsWith('Right')?-1:1)),y:q.y-panel.layout.y}}
-  // Rows across the collar, along its seam: the stitches, the fold and the
-  // outer edge. All three join up with the lapel at the notch.
-  const [frontLeft,backLeft]=[find('frontLeft'),find('backLeft')]
-  if(!frontLeft||!backLeft||!find('collar'))return
-  const L1=edgeLength(frontLeft,11),half=L1+edgeLength(backLeft,0),rise=collarRise(c,L1,half),leaf=collarRows(c,L1,half)
+  const collar=collarLayout(pattern,c,block,front)
+  const pose=torsoPose(body,rest,frame,m),lap=layOnLap(body,rest,frame,d,m)
+  const metres=wrap=>(dx,dy)=>pose(wrap(dx,dy).multiplyScalar(.001))
+  return panel=>{
+    const {id,layout}=panel
+    if(!layout)return
+    const side=/Right(?:-|$)/.test(id)?-1:1
+    if(id==='collar'&&collar)return metres(collar)
+    if(id.startsWith('front')){
+      const wrap=metres((dx,dy)=>front(side,side*dx,dy))
+      return lap?lap(wrap):wrap
+    }
+    if(id.startsWith('back'))return metres((dx,dy)=>block(side,side*dx,dy,true))
+    if(id.startsWith('side'))return metres((dx,dy)=>{
+      const w=c.width(dy),x=side*dx+w-d.chest
+      return x<=w?block(side,x,dy,false):block(side,2*w-x,dy-(F-B),true)
+    })
+  }
+}
+
+// Rows across the collar, along its seam. Removing the collar leaves the
+// fronts, sides and back in their original arrangement.
+function collarLayout(pattern,c,block,front){
+  const neck=neckline(pattern)
+  if(!neck)return
+  const {k,m,d}=c,L1=neck.front.length,half=neck.half,rise=collarRise(c,L1,half),leaf=collarRows(c,L1,half)
   const up=new Vector3(0,1,0),centre=new Vector3(0,0,m.neck.z),count=64
   const chain=[]
   for(let i=0;i<=80;i++){
-    const f=i<=40,edge=f?local(frontLeft,11,i/40):local(backLeft,0,1-(i-40)/40)
+    const edge=i<=40?neck.front.at(i/40):neck.back.at((i-40)/40)
     const prev=chain.at(-1)
-    chain.push({...edge,back:!f,s:prev&&i!==41?prev.s+Math.hypot(edge.x-prev.x,edge.y-prev.y):prev?prev.s+Math.hypot(edge.x-prev.x,edge.y-prev.y):0})
+    chain.push({...edge,s:prev?prev.s+Math.hypot(edge.x-prev.x,edge.y-prev.y):0})
   }
   const total=chain.at(-1).s
   const row=(side,s)=>{
@@ -371,28 +420,12 @@ export function jacketLayout(pattern,body,frame,fit,sections){
     const v=clamp(s/total,0,1)*count,i=Math.min(count-1,Math.floor(v))
     return key(band[i]).clone().lerp(key(band[i+1]),v-i)
   }
-  const pose=torsoPose(body,rest,frame,m),lap=layOnLap(body,rest,frame,d,m)
-  const metres=wrap=>(dx,dy)=>pose(wrap(dx,dy).multiplyScalar(.001))
-  return panel=>{
-    const {id,layout}=panel
-    if(!layout)return
-    const side=id.endsWith('Right')?-1:1
-    if(id==='collar')return metres((dx,dy)=>{
-      const at=dx/fullness,left=at<=half,s=clamp(left?at:2*half-at,0,half)/half*total,band=bands[left?0:1]
-      const h=rise(s),w=leaf(s),a=between(band,s,b=>b.seam)
-      if(h>0&&dy<h)return a.lerp(between(band,s,b=>b.fold),Math.max(0,dy)/h)
-      const t=6*clamp((dy-h)/w,0,1),i=Math.min(5,Math.floor(t))
-      return between(band,s,b=>b.lay[i]).lerp(between(band,s,b=>b.lay[i+1]),t-i)
-    })
-    if(id.startsWith('front')){
-      const wrap=metres((dx,dy)=>front(side,side*dx,dy))
-      return lap?lap(wrap):wrap
-    }
-    if(id.startsWith('back'))return metres((dx,dy)=>block(side,side*dx,dy,true))
-    if(id.startsWith('side'))return metres((dx,dy)=>{
-      const w=c.width(dy),x=side*dx+w-d.chest
-      return x<=w?block(side,x,dy,false):block(side,2*w-x,dy-(F-B),true)
-    })
+  return (dx,dy)=>{
+    const at=dx/fullness,left=at<=half,s=clamp(left?at:2*half-at,0,half)/half*total,band=bands[left?0:1]
+    const h=rise(s),w=leaf(s),a=between(band,s,b=>b.seam)
+    if(h>0&&dy<h)return a.lerp(between(band,s,b=>b.fold),Math.max(0,dy)/h)
+    const t=6*clamp((dy-h)/w,0,1),i=Math.min(5,Math.floor(t))
+    return between(band,s,b=>b.lay[i]).lerp(between(band,s,b=>b.lay[i+1]),t-i)
   }
 }
 

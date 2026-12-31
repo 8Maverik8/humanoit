@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Vector3} from 'three'
+import {Group,Vector3} from 'three'
 import {draftShirt} from '../../src/clothing/dress-shirt.js'
 import {draftJacket,jacketClearance,jacketFolds} from '../../src/clothing/suit-jacket.js'
-import {jacketFits,jacketRanges} from '../../src/clothing/jacket-settings.js'
-import {edgeLength,meshPattern,normalizePattern} from '../../src/clothing/pattern.js'
+import {jacketFits,jacketRanges,opaqueJacket} from '../../src/clothing/jacket-settings.js'
+import {edgeLength,meshPattern,normalizePattern,removePoint,splitEdge} from '../../src/clothing/pattern.js'
+import {motionOutfit} from '../../src/motion/preview-outfit.js'
 import {createGarment,editRegion,normalizeWardrobe,packWardrobe,setFabric} from '../../src/clothing/wardrobe.js'
 import {updateAnchors} from '../../src/clothing/pattern-fit.js'
 import {bodyParts} from '../../src/clothing/body-parts.js'
@@ -131,6 +132,39 @@ test('settings are clamped and unknown keys are dropped',()=>{
   // Without a vent the centre back is sewn down to the hem.
   assert.equal(p.seams.filter(s=>s.a.panel==='backLeft'&&s.b.panel==='backRight').length,2)
   assert.equal(openings(meshPattern(cut(body,frame,{vent:false}),{body,frame})),3)
+  assert.throws(()=>normalizePattern({...p,shirt:{}},'custom',true),/single cut/)
+  assert.throws(()=>normalizePattern({...p,trousers:{}},'custom',true),/single cut/)
+})
+
+test('editing a front keeps the collar on its sewn neckline and the lapel stitched',()=>{
+  const {body,frame}=wearer(),p=cut(body,frame)
+  const collar=()=>jacketFolds(p,body,frame).marks.filter(mark=>mark.panel==='collar')
+  const original=collar()
+  // Change a side seam so the neckline moves from edge 11 to 10.
+  removePoint(p,'frontLeft',4)
+  assert.deepEqual(collar(),original)
+  const edited=meshPattern(p,{body,frame})
+  assert.ok(edited.positions.every(Number.isFinite))
+  assert.ok(edited.groups.find(g=>g.id==='frontLeft').topstitch)
+  splitEdge(p,'frontLeft',10)
+  const after=collar()
+  assert.equal(after.length,original.length)
+  assert.ok(after.every(({x,y},i)=>Math.hypot(x-original[i].x,y-original[i].y)<.1))
+})
+
+test('only the opacity of actual jacket panels affects the Dynamic shirt cutaway',()=>{
+  const item=sewnPreset({id:'suitJacket',name:'Suit jacket'},wearer())
+  const key=()=>motionOutfit([item],'standard'),first=key()
+  assert.equal(opaqueJacket(item),true)
+  item.regions.buttons.material.opacity=.2
+  item.regions.frontLeft.material.color='#eeddcc'
+  assert.deepEqual(key(),first)
+  const m=item.regions.frontLeft.material
+  for(const patch of [{opacity:.6},{opacityMap:'synthetic'},{shader:'lace'}]){
+    item.regions.frontLeft.material={...m,...patch}
+    assert.equal(opaqueJacket(item),false)
+    assert.notDeepEqual(key(),first)
+  }
 })
 
 test('a shirt lies under the jacket, and comes back when the jacket is gone',()=>{
@@ -172,6 +206,19 @@ test('a shirt lies under the jacket, and comes back when the jacket is gone',()=
   high.sync(skin,[inner],parts)
   assert.deepEqual(low.attrs.position,settled)
   assert.deepEqual(high.attrs.position,worn)
+  // A material-only edit must invalidate both cached layers, even if the
+  // solver, pose and all original vertex positions stayed the same.
+  outer.opaque=false
+  high.sync(skin,[inner],parts)
+  assert.deepEqual(low.showing(drawn),low.indices)
+  const sheer=low.attrs.position.slice()
+  low.hide()
+  assert.deepEqual(low.attrs.position,sheer)
+  outer.opaque=true
+  high.sync(skin,[inner],parts)
+  assert.deepEqual(low.attrs.position,settled)
+  low.showing(drawn)
+  assert.ok(shown('back')<.2)
   low.sync(skin,[],parts)
   assert.deepEqual(low.attrs.position,free)
   assert.deepEqual(low.showing(drawn),low.indices)
@@ -294,6 +341,14 @@ test('a sleeve that swings far below the arm still covers the shirt',()=>{
   assert.ok(low.slice(11,-1).every(v=>v===2),'sleeve '+low.join(''))
 })
 
+test('a collar remains visible when the contact mesh has no trunk',()=>{
+  const p=Float32Array.of(0,1,0),part={trunk:null,arms:null}
+  const links={of:Uint32Array.of(0),edges:new Uint32Array(),rim:Uint8Array.of(1)}
+  const seen=pressUnder(p,Uint8Array.of(1),{inner:part,sheets:part},part,.001,links,Uint8Array.of(1))
+  assert.equal(seen[0],0)
+  assert.deepEqual(p,Float32Array.of(0,1,0))
+})
+
 test('the solver leaves room for a shirt, but not on the hands',()=>{
   const {body,frame,armStart}=wearer(),posed=lowerArms(body,frame,armStart,64)
   const skin=jacketClearance(body,posed),moved=i=>Math.hypot(...[0,1,2].map(k=>skin[3*i+k]-posed.positions[3*i+k]))
@@ -386,6 +441,54 @@ test('a line of thread follows the front edges, the lapels and the collar',()=>{
   })
   assert.ok(open>40)
   assert.equal(sewn,0)
+})
+
+test('a streamed shirt keeps one index and hiding the jacket restores the original shirt immediately',async()=>{
+  const {createLoose}=await import('../../src/clothing/loose.js')
+  const {body,frame}=wearer(),scene=new Group()
+  const [shirt,suit]=['dressShirt','suitJacket'].map(id=>sewnPreset({id,name:id},{body,frame}))
+  const low=createLoose(body,shirt,frame),high=createLoose(body,suit,frame,{layer:1})
+  scene.add(low.group,high.group)
+  try{
+    low.update(frame,shirt,0)
+    const geo=low.group.children[0].geometry,index=geo.index.array.slice(),free=geo.attributes.position.array.slice()
+    high.update(frame,suit,0,'',[low.cloth])
+    assert.notDeepEqual(geo.index.array,index)
+    const covered=geo.attributes.position.array.slice()
+    low.preparePlayback(frame.joints)
+    assert.deepEqual(geo.index.array,index)
+    assert.notDeepEqual(geo.attributes.position.array,covered)
+    assert.ok(geo.attributes.position.array.every(Number.isFinite))
+    high.group.visible=false
+    low.update(frame,shirt,0)
+    assert.deepEqual(geo.index.array,index)
+    assert.deepEqual(geo.attributes.position.array,free)
+  }finally{low.dispose();high.dispose()}
+})
+
+test('Dynamic waits for the pullover and reads the imported mesh below a jacket',async t=>{
+  const {previewCloth}=await import('../../src/motion/preview-cloth.js')
+  const {patternSurface}=await import('../../src/clothing/loose.js')
+  const {body,frame}=wearer(),item=sewnPreset({id:'suitJacket',name:'Suit jacket'},{body,frame})
+  const pattern=meshPattern(item.pattern,{body,frame,item,layer:2}),view=displayMesh(patternSurface(pattern,item),pattern)
+  const items=[item,{id:'knit',type:'hoodie'},{id:'import',type:'projectGarment'}]
+  const index=Uint32Array.of(0,1,2),triangle=Float32Array.of(8,0,0,9,0,0,9,1,0)
+  const meshes=[{id:item.id,index:view.indices,count:view.attrs.position.length/3},
+    {id:'knit',index,count:3},{id:'import',index,count:3}]
+  const positions=[frame.positions],read=new Set()
+  positions[6]=new Float32Array(view.attrs.position.length)
+  positions[6].set(pattern.positions)
+  let ready=false
+  for(const slot of [7,8])Object.defineProperty(positions,slot,{get(){
+    assert.ok(ready)
+    read.add(slot)
+    return triangle
+  }})
+  const sample={id:0,positions,joints:frame.joints,rotations:frame.rotations,strain:[new Float32Array(view.attrs.strain.length)]}
+  t.mock.method(globalThis,'fetch',async(url,{body})=>Response.json({result:JSON.parse(body).positions,stats:{backend:'cpu'}}))
+  const knitReady={then(resolve){ready=true;resolve()}}
+  await previewCloth({body,model:frame,items,rebuild:true},[sample],[{meshes}],undefined,knitReady)
+  assert.deepEqual([...read],[7,8])
 })
 
 test('Dynamic keeps the shirt below the jacket and both sleeves on the arms',async t=>{

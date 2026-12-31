@@ -23,7 +23,7 @@ function sideSeam(pattern,panel,center){
     // A sleeve in two pieces shares its middle. The seam where the draft
     // starts and ends again gives the way around the arm.
     const other=pattern.panels.find(p=>p.id===(a.panel===panel.id?b:a).panel)
-    if(other!==panel&&(other?.placement!==panel.placement||other.layout?.x!==center))continue
+    if(other!==panel&&(!pattern.jacket||other?.placement!==panel.placement||other.layout?.x!==center))continue
     const whole=other===panel
     const point=(span,t)=>sampleEdge(span.panel===panel.id?panel:other,span.edge,(span.start??0)*(1-t)+(span.end??1)*t)
     for(let i=0;i<=16;i++){

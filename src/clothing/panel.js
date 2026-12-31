@@ -91,9 +91,9 @@ export function garmentLibrary(ctx){
       {shader:'fineWoven',color:'#38383a',roughness:.81}
     const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
     const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
-    // A shirt tucks into the layers below it.
-    const shirt=wardrobe.items.findLastIndex(i=>i.visible&&i.pattern?.shirt)
-    if(shirt>0)moveGarment(wardrobe,added.id,shirt)
+    // Keep the waistband under both the shirt and its outer jacket.
+    const top=wardrobe.items.findLastIndex(i=>i.visible&&(i.pattern?.shirt||i.pattern?.jacket))
+    if(top>0)moveGarment(wardrobe,added.id,top)
     if(current)current.visible=false
     visible(s)
   })

@@ -1,3 +1,5 @@
+import {isSheer} from './shader-settings.js'
+
 // Millimetres as [min, max, default]. Ease is the room added around the whole
 // body or limb, over any clothes underneath.
 export const jacketFits={
@@ -12,4 +14,12 @@ export const jacketRanges={
 export function jacketSettings(input={}){
   return {...Object.fromEntries(Object.entries(jacketRanges).map(([k,[a,b,v]])=>
     [k,Number.isFinite(input[k])?Math.max(a,Math.min(b,input[k])):v])),vent:input.vent!==false}
+}
+
+// Check the panels, so transparent hardware alone never changes coverage.
+export function opaqueJacket({pattern,regions}){
+  return pattern.panels.every(({id})=>{
+    const m=(regions[id]??regions.whole).material
+    return m?.opacity===1&&!m.opacityMap&&!isSheer(m.shader)
+  })
 }

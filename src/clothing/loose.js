@@ -3,6 +3,7 @@ import {armPanel,sleeveJoints} from './pattern-sleeve.js'
 import {clearLap} from './seated-pleats.js'
 import {armClearance} from './dress-shirt.js'
 import {jacketClearance} from './suit-jacket.js'
+import {opaqueJacket} from './jacket-settings.js'
 import {shoeClearance} from './trousers.js'
 import {restFit,samePose} from './rest-fit.js'
 import {BufferAttribute,BufferGeometry,DynamicDrawUsage,Group,LineBasicMaterial,LineSegments,Mesh,Vector3} from 'three'
@@ -44,6 +45,7 @@ export function patternSurface(layout,item){
   const pinned=new Uint8Array(n)
   for(const i of layout.pins)pinned[i]=1
   return {positions:layout.positions.slice(),indices:layout.indices,pinned,outward:true,waistband:item.type==='skirt'||!!item.pattern.trousers,
+    ...(layout.jacket&&{opaque:opaqueJacket(item)}),
     thickness:item.regions.whole.physical.thickness*.001,
     strain:new Float32Array(n),damage:new Float32Array(n),contact:new Float32Array(n)}
 }
@@ -155,6 +157,15 @@ function surface(pattern,cloth,item,refresh){
     normals(attributes.position,indices,attributes.normal)
     trim?.sync()
     geo.attributes.position.needsUpdate=geo.attributes.normal.needsUpdate=true
+    geo.computeBoundingBox()
+    geo.computeBoundingSphere()
+  }
+  // Sitting and recorded takes encode the same layout across all intervals.
+  // Move hidden fabric only after every layer has read the contact surface.
+  function preparePlayback(body,joints){
+    if(!display.hide)return
+    display.hide(body,joints)
+    geo.index.array.set(indices)
   }
   function dispose(){
     trim?.dispose()
@@ -162,14 +173,14 @@ function surface(pattern,cloth,item,refresh){
     geo.dispose()
     for(const mat of materials)mat.dispose()
   }
-  return {mesh,sync,dress,dispose}
+  return {mesh,sync,dress,dispose,preparePlayback}
 }
 
 const loose=()=>true
 export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
   const group=new Group()
   const waist=createWaistContact(body)
-  const covers=()=>group.visible&&!!group.parent
+  const covers=()=>!!pattern.jacket&&group.visible&&!!group.parent
   const pins=new Map()
   let pattern,cloth,draw,anchors,rest,cut,physical,pose,version,disposed=false
   let cutId,design,bands,applied,delta,awake=0,held=null,dirty=false,lastLayers=[],under=[],overlay='',highlight=null
@@ -213,9 +224,13 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
     lastLayers=layers
     layer=layers.length
     // Another piece can take the place of one underneath.
-    if(layers.some((cloth,i)=>cloth!==under[i])){under=layers.slice();dirty=true}
+    if(layers.length!==under.length||layers.some((cloth,i)=>cloth!==under[i])){under=layers.slice();dirty=true}
     // A shirt lies under its jacket until one of them moves or comes off.
-    if(item.pattern.jacket&&layers.some(l=>l.settled&&l.settled!==covers))dirty=true
+    if(item.pattern.jacket){
+      const opaque=opaqueJacket(item)
+      if(cloth.opaque!==opaque||layers.some(l=>l.settled&&l.settled!==covers))dirty=true
+      cloth.opaque=opaque
+    }
     if(cloth.settled&&!cloth.settled()){cloth.settled=null;dirty=true}
     const key=shapeKey()
     const nextPose=collisionPose(body,frame)
@@ -354,6 +369,8 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
   build(shapeKey())
   draw.sync()
   return {group,update,pick,pull,pin,bakeInput,rest:still,get baked(){return !!applied&&applied===item.drape&&applied.key===physical},pinIndices:()=>Array.from(pins.keys()),release,repair,reset,dispose,diagnostics,
+    get coversShirt(){return !!pattern.jacket},
+    preparePlayback:joints=>draw.preparePlayback(body,joints),
     contact:waist.contact,elasticEdges:waist.elasticEdges,
     get active(){return group.visible&&(!!held||awake>0)},get cloth(){return cloth}}
 }

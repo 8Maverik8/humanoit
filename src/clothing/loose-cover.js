@@ -68,7 +68,7 @@ const gapOf=t=>t.dx*t.nx+t.dy*t.ny+t.dz*t.nz
 const beside=(t,gap)=>t.dx*t.dx+t.dy*t.dy+t.dz*t.dz-gap*gap
 // Bring covered cloth inside the coat, but never closer than the skin allows.
 // Returns 1 for the vertices below the coat and 2 for those out of sight.
-export function pressUnder(p,of,{inner:cover,sheets},skin,thickness,links,collar){
+export function pressUnder(p,of,{inner:cover,sheets,opaque=true},skin,thickness,links,collar){
   const before=p.slice(),under=new Uint8Array(of.length),room=.003,swing=.1
   const move=(k,t,d)=>{p[k]+=t.nx*d;p[k+1]+=t.ny*d;p[k+2]+=t.nz*d}
   const inside=i=>{
@@ -98,7 +98,7 @@ export function pressUnder(p,of,{inner:cover,sheets},skin,thickness,links,collar
     look*Math.min(...Object.values(sheets).map(s=>s.sweep(x,y,z,nx*look,ny*look,nz*look,0)))
   const tuck=i=>{
     const k=3*i,t=skin.trunk
-    if(!t.closest(p[k],p[k+1],p[k+2],.06))return
+    if(!t?.closest(p[k],p[k+1],p[k+2],.06))return
     const {nx,ny,nz}=t,out=gapOf(t),x=p[k]-t.dx,y=p[k+1]-t.dy,z=p[k+2]-t.dz
     let to=out
     for(const down of [0,.004,.008,.012]){
@@ -112,7 +112,10 @@ export function pressUnder(p,of,{inner:cover,sheets},skin,thickness,links,collar
   for(let i=0;i<of.length;i++)collar[i]?tuck(i):inside(i)
   easePush(before,p,links,3)
   for(let i=0;i<of.length;i++)outside(i)
-  sink()
+  // A sheer coat still presses on the shirt, but the fabric and buttons
+  // remain visible through it, including in motion.
+  if(opaque)sink()
+  else under.fill(0)
   return under
 
   // Cloth that nobody can see lies on the skin. It cannot show in the folds

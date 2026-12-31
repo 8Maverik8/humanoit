@@ -341,7 +341,9 @@ export function garmentFields(ctx,item,key,active){
         info('Changing the cut replaces manual pattern edits. Duplicate first to keep them.'),
         div('garment-actions',Object.entries(cut.fits).map(([name,patch])=>
           button(name,()=>recut(patch),'','secondary small'))),
-        ...adjust,info(cut.note)
+        ...adjust,
+        ...(cut.kind==='jacket'?[toggle('Back vent',item.pattern.jacket.vent,vent=>recut({vent}))]:[]),
+        info(cut.note)
       ]))
     }else if(key==='whole')contents.push(group('Garment size',fields('fit',[
       {key:'autoSize',label:'Resize to body',type:'boolean',default:item.type!=='custom'},

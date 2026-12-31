@@ -8,7 +8,7 @@ import {bodyColliders} from '../clothing/cloth-contact.js'
 import {armClearance} from '../clothing/dress-shirt.js'
 import {jacketClearance} from '../clothing/suit-jacket.js'
 import {bodyParts} from '../clothing/body-parts.js'
-import {garmentSlot,isTop} from '../clothing/definitions.js'
+import {garmentSlot,isPullover,isTop} from '../clothing/definitions.js'
 import {displayMesh} from '../clothing/loose-surface.js'
 import {garmentInput,solveGarments,settlePattern} from '../clothing/nedo.js'
 
@@ -33,7 +33,7 @@ export async function patternReference({body,model,items,rebuild},{pattern,item}
 
 // The section workers supply moving attachments. Only after their overlaps
 // have been blended can we integrate one continuous garment trajectory.
-export async function previewCloth({body,items,model,rebuild},samples,layouts,progress){
+export async function previewCloth({body,items,model,rebuild},samples,layouts,progress,knitReady){
   const parts=[],bottoms=new Set(),shells=new Set()
   const frames=samples.map(s=>s.positions[0].subarray(0,body.anchor.length))
   let layer=0
@@ -60,7 +60,7 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
       parts.push({pattern,cloth,display,item,slots,poses,frame,
         under:new Set(item.pattern.jacket?[...bottoms,...shells]:bottoms)})
     }else if(garmentSlot(item.type)==='bottom')bottoms.add(item.id)
-    else if(isTop(item))shells.add(item.id)
+    else if(isTop(item)||item.type==='projectGarment'||garmentSlot(item.type)==='dress')shells.add(item.id)
     // Match preview-section's collision layers, including footwear and fitted shells.
     layer++
   }
@@ -83,6 +83,9 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
     own.forEach((part,j)=>{part.read=(k,out)=>run.read(j,k,out)})
     runs.push(run.stats)
   }
+  // The independent solves can overlap. A coat must see the final positions
+  // of any pullover under it, regardless of which service finished first.
+  if(knitReady&&coats.some(coat=>items.some(i=>coat.under.has(i.id)&&isPullover(i.type))))await knitReady
   for(let k=0;k<samples.length;k++){
     const s=samples[k],layers=[]
     const tree=bodyColliders(body,{positions:frames[k]})[0].tree
@@ -103,11 +106,9 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
       layers.push(cloth)
     }
     // A jacket still moves the shirt below it. Store every layer at the end.
-    const joint=name=>Array.from({length:3},(_,i)=>s.joints[3*body.jointNames.indexOf(name)+i])
-    const arm=side=>['upperarm','lowerarm','hand'].map(name=>joint(name+side))
     for(const {display,slots} of parts){
       const slot=slots[s.id]
-      display.hide?.({trunk:[joint('pelvis'),joint('neck_01')],left:arm('_l'),right:arm('_r')})
+      display.hide?.(body,s.joints)
       s.positions[6+slot].set(display.attrs.position)
       s.strain[slot].set(display.attrs.strain)
     }

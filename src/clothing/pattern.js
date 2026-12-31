@@ -162,6 +162,7 @@ function crosses(a,b,c,d){
 }
 export function validatePattern(pattern){
   const bad=msg=>{throw new Error(msg)}
+  if(pattern?.jacket&&(pattern.shirt||pattern.trousers))bad('Choose a single cut for this pattern.')
   if(!Array.isArray(pattern?.panels)||!pattern.panels.length||pattern.panels.length>64)bad('A pattern needs 1–64 panels.')
   const sizes=new Map()
   for(const panel of pattern.panels){

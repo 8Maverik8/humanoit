@@ -132,7 +132,7 @@ export function displayMesh(cloth,pattern){
   }
   for(const key of ['strain','damage','contact'])attrs[key]=new Float32Array(count)
 
-  const shell={positions:output,indices:refined}
+  const shell={positions:output,indices:refined},coverId={}
   const layerNormals=new Float32Array(output.length)
   let cached,dirty,torso,side,links,split,open,tuck,collar,sewnTo,held,last
   function collisionTree(){
@@ -150,14 +150,17 @@ export function displayMesh(cloth,pattern){
     const tucked=waistbands.length?tuckInto(waistbands,output,torso??=torsoFaces(),parts?.trunk??tree):null
     const before=pattern.jacket&&layers.length?output.slice():null
     if(before){
+      const opaque=cloth.opaque!==false
       const shirts=layers.filter(l=>surfaces.get(l)?.settle)
       const from=[before,...layers.map(l=>surfaces.get(l)?.loose()??l.positions)]
-      if(last&&shirts.every(l=>surfaces.get(l).settled())&&from.length===last.from.length&&from.every((p,i)=>same(p,last.from[i]))){
+      const thickness=[cloth.thickness,...layers.map(l=>l.thickness)]
+      if(last?.opaque===opaque&&same(thickness,last.thickness)&&shirts.every(l=>surfaces.get(l).settled(coverId))&&
+        from.every((p,i)=>same(p,last.from[i]))){
         for(const l of shirts)surfaces.get(l).settle()
         output.set(last.output)
         return finish(null)
       }
-      last={from:from.map(p=>p.slice())}
+      last={opaque,thickness,from:from.map(p=>p.slice())}
       layers=layers.filter(l=>!shirts.includes(l))
       if(shirts.length){
         split??=parting()
@@ -166,7 +169,7 @@ export function displayMesh(cloth,pattern){
       }
       for(const l of shirts){
         const inner=surfaces.get(l)
-        inner.settle({inner:partTrees(split.inner),sheets:partTrees(split.sheets)},parts??{trunk:tree})
+        inner.settle({coverId,opaque,inner:partTrees(split.inner),sheets:partTrees(split.sheets)},parts??{trunk:tree})
         clearCovered(output,split.of,inner.trees(),Math.max(.002,l.thickness+cloth.thickness)+.0008,collars())
       }
     }
@@ -212,7 +215,7 @@ export function displayMesh(cloth,pattern){
     return refinedParts(shell,base,edges,side,pattern.turned,collars())
   }
   const panel=i=>pattern.groups[pattern.panelIds[i<base?i:edges[2*(i-base)]]].id
-  const half=i=>/Left$/.test(panel(i))?1:/Right$/.test(panel(i))?2:0
+  const half=i=>/Left(?:-|$)/.test(panel(i))?1:/Right(?:-|$)/.test(panel(i))?2:0
   // The faces below a turned collar, and below the left and the right lapel.
   function halves({indices}){
     const list=[[],[],[]]
@@ -230,8 +233,9 @@ export function displayMesh(cloth,pattern){
       if(held&&!same(open,held.open))held=null
     }
     // A settling stack asks again on every frame. Keep the last answer.
-    const coat=cover?.inner.trunk.positions
-    if(!cover||held&&same(coat,held.coat)){
+    const coat=cover?.sheets.trunk.positions
+    if(!cover||held&&held.coverId===cover.coverId&&held.opaque===cover.opaque&&
+      held.thickness===cloth.thickness&&same(coat,held.coat)){
       output.set(held.output)
       dirty=true
       finish(held.hidden)
@@ -241,14 +245,15 @@ export function displayMesh(cloth,pattern){
     const under=pressUnder(output,split.of,cover,skin,cloth.thickness,links,collars())
     dirty=true
     const before=tuck
-    held={open,coat:coat.slice(),output:output.slice(),hidden:i=>before?.(i)||under[i],under}
+    held={open,coverId:cover.coverId,opaque:cover.opaque,thickness:cloth.thickness,coat:coat.slice(),
+      output:output.slice(),hidden:i=>before?.(i)||under[i],under}
     finish(held.hidden)
     surface.onSettle?.()
   }
   // The faces to draw. Leave out cloth that lies on the skin below a coat.
   function showing(out){
     out.set(surface.indices)
-    if(!open||!held)return out
+    if(!open||!held?.opaque)return out
     for(let k=0;k<refined.length;k+=3)
       if(held.under[refined[k]]===2&&held.under[refined[k+1]]===2&&held.under[refined[k+2]]===2)out[k+1]=out[k+2]=out[k]
     return out
@@ -256,8 +261,11 @@ export function displayMesh(cloth,pattern){
   // Playback has one index for all of its frames. Draw the same cloth in to
   // the spine and the arm bones there, except where a visible face needs it.
   // Its folds would otherwise span the armpit, where a coat lifts away.
-  function hide(bones){
-    if(!open||!held)return
+  function hide(body,joints){
+    if(!open||!held?.opaque)return
+    const joint=name=>Array.from({length:3},(_,i)=>joints[3*body.jointNames.indexOf(name)+i])
+    const arm=side=>['upperarm','lowerarm','hand'].map(name=>joint(name+side))
+    const bones={trunk:[joint('pelvis'),joint('neck_01')],left:arm('_l'),right:arm('_r')}
     const keep=new Uint8Array(shared)
     for(let k=0;k<refined.length;k+=3){
       const t=refined.subarray(k,k+3)
@@ -265,6 +273,7 @@ export function displayMesh(cloth,pattern){
     }
     const at=(i,line,from)=>{
       const spans=line.slice(1).map((b,j)=>Math.hypot(...b.map((v,c)=>v-line[j][c]))),whole=spans.reduce((a,b)=>a+b,0)
+      if(!whole||spans.includes(0))return
       let near=Infinity,along=0,start=0
       spans.forEach((length,j)=>{
         const a=line[j],b=line[j+1]
@@ -283,7 +292,7 @@ export function displayMesh(cloth,pattern){
     const to=(i,p)=>Math.hypot(...p.map((v,c)=>output[3*i+c]-v))
     for(let i=0;i<shared;i++)if(!keep[i]){
       if(split.of[i]===3)at(i,to(i,bones.left[0])<to(i,bones.right[0])?bones.left:bones.right,.4)
-      else if(split.of[i]===2)at(i,/Right$/.test(panel(i))?bones.right:bones.left,.4)
+      else if(split.of[i]===2)at(i,half(i)===2?bones.right:bones.left,.4)
       else at(i,bones.trunk,0)
     }
     expand(rendered,3)
@@ -341,7 +350,7 @@ export function displayMesh(cloth,pattern){
   }
   const grain=pattern.grain?sample(pattern.grain,3):null
   const surface={attrs,uv,grain,indices:append(folds.indices),topology:append(refined),sync,collisionTree,loose,
-    ...(pattern.shirt&&{settle,trees,showing,hide,settled:()=>!!held})}
+    ...(pattern.shirt&&{settle,trees,showing,hide,settled:id=>held?.coverId===id})}
   surfaces.set(cloth,surface)
   return surface
 }
