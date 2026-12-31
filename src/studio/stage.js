@@ -1,5 +1,5 @@
 import {fittedHeight} from '../character/global-scale.js'
-import {sceneSpan,sceneTrace,traceNote,renderSceneCounters} from './scene-timing.js'
+import {sceneSpan,sceneTrace,traceNote,renderSceneCounters,registerSceneShadowStats} from './scene-timing.js'
 import {previewFiberCulling} from '../portrait/fiber-culling.js'
 import {suspendFiberInspection} from '../portrait/fiber-contact.js'
 import {suspendSkinInspection} from '../skin/motion.js'
@@ -19,6 +19,7 @@ import {createWire} from './wire.js'
 import {fitGate,readOptics,precisionNear} from './optics.js'
 import {graphicsRecovery} from './graphics-recovery.js'
 import {qualityPipeline} from './quality-pipeline.js'
+import {createHDRIGroundShadow,groundShadowCasters} from './hdri-ground-shadow.js'
 import {sceneBackground} from './scene-background.js'
 import {panoramaDefaults} from './background-settings.js'
 import {suspendSceneBackground} from './ground-projection.js'
@@ -38,11 +39,13 @@ class PreviewOrbit extends OrbitControls {
 
 // The contact shadow takes five passes. Both feet remain planted in the
 // standing routines, including the live phase before the bake arrives.
-export function updateFloorShadow(floor,geometry,frame,last,now,group){
+export function updateFloorShadow(floor,geometry,frame,last,now,group,photoGroundLevel){
   if(!floor.floor.visible)return 0
   const playback=frame.blendPreview||isDynamicFrame(frame)
-  if(playback&&last&&now-last<100)return last
-  floor.refresh(geometry,group,frame.preview)
+  // Grounded photos must keep contact and directional shadows in sync.
+  // Retain the original cadence only for the independent studio floor.
+  if(playback&&last&&now-last<100&&!Number.isFinite(photoGroundLevel))return last
+  floor.refresh(geometry,group,frame.preview,photoGroundLevel)
   return playback?now:0
 }
 
@@ -83,7 +86,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   let camera=new T.PerspectiveCamera(20,1,.012,80)
   const renderer=new T.WebGLRenderer({antialias:!safeGraphics,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
   renderer.setPixelRatio(safeGraphics?1:Math.min(devicePixelRatio,2))
-  let quality,safeMaterial,ready=false,comparison
+  let quality,safeMaterial,ready=false,comparison,castShadowRenderer,shadowDirty=true,shadowMode=null
   const graphics=onGraphics&&graphicsRecovery(renderer,{
     safe:safeGraphics,report:onGraphics,cancel:()=>{quality?.cancel();comparison?.stop()},redraw:render
   })
@@ -93,6 +96,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   const background=sceneBackground(scene,renderer,{
     enabled:()=>!safeGraphics&&!graphics?.safe&&!graphics?.blocked,
     onStatus:onReflectionStatus,
+    onShadowReady:()=>{shadowDirty=true;if(ready)render()},
     onReady:()=>{
       if(!ready||graphics?.safe||graphics?.blocked)return
       // Refresh light-dependent materials on the current posed frame.
@@ -100,6 +104,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       figure.update(state,pipeline.look)
       applySceneRig(pipeline.look)
       renderer.shadowMap.needsUpdate=true
+      shadowDirty=true
       render()
     }
   })
@@ -280,7 +285,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     const near=precisionNear(lensNear,camera.far,closest,enabled)
     if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
   }
-  let preview=null,orbitFrame=0,lastFloor=0
+  let preview=null,orbitFrame=0,lastFloor=0,lastPhotoGroundLevel
   // A lower resolution alone still compiles the shaders that may have
   // failed. Use one unlit material for this draw only, with no shadow maps,
   // offscreen buffers or temporal passes. Leave the actual scene intact.
@@ -320,6 +325,41 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     if(!sceneTrace())return renderFrame(options)
     return sceneSpan('Viewport render',()=>renderSceneCounters(renderer,()=>renderFrame(options)))
   }
+  function refreshHDRIShadow(studioOnly){
+    const settings=appearance?.sceneBackground,mode=settings?.hdriShadowQuality
+    const playback=!studioOnly&&!!(state?.blendPreview||state?.hairPlayback||isDynamicFrame(state))
+    const active=!!(mode&&mode!=='off'&&settings.projection==='grounded'&&settings.lighting&&settings.hdriShadowStrength>0&&appearance?.floor!==false&&!reference&&!graphics?.safe&&!graphics?.blocked)
+    // A change of quality/calibration or playback mode starts a fresh
+    // shadow-map grid. Static camera movement can reuse the existing mask.
+    const modeKey=active?JSON.stringify([mode,playback,settings.id,settings.projection,settings.lighting,
+      settings.placementXMeters,settings.placementYMeters,settings.groundOffsetMeters,settings.cameraHeightMeters,
+      settings.radiusMeters,settings.rotation,settings.pitch,settings.roll,settings.hdriShadowResolution,settings.hdriShadowStrength,settings.hdriShadowSoftness]):null
+    if(shadowMode!==modeKey){shadowMode=modeKey;shadowDirty=true;castShadowRenderer?.resetBounds()}
+    if(!active){quality.stats.hdriShadow=null;background.setGroundShadow(null);return}
+    // Never throttle or silently reduce the selected quality in animation.
+    // Rebuild before every live playback draw, even if a deferred pose update
+    // reused the same state object. Static camera-only draws reuse the mask.
+    if(!shadowDirty&&!playback)return
+    shadowDirty=false
+    const setup=background.shadowSetup(playback)
+    if(!setup){castShadowRenderer?.resetBounds();quality.stats.hdriShadow=null;background.setGroundShadow(null);return}
+    try{
+      castShadowRenderer??=createHDRIGroundShadow(renderer)
+      const result=sceneSpan('HDRI cast shadow',()=>castShadowRenderer.refresh(groundShadowCasters(figure),setup))
+      // DevTools: distinguish actual texture size, world texel size and
+      // viewport resolution without adding another control or status row.
+      quality.stats.hdriShadow=result?{
+        requestedResolution:setup.resolution,width:result.texture.image.width,height:result.texture.image.height,sources:setup.samples.length,
+        metersPerTexel:[result.span.x/result.texture.image.width,result.span.y/result.texture.image.height],
+        playback
+      }:null
+      background.setGroundShadow(result,setup.samples)
+    }catch(error){
+      quality.stats.hdriShadow=null
+      background.setGroundShadow(null)
+      console.warn('Humanoit HDRI cast shadow:',error.message)
+    }
+  }
   function renderFrame({studioOnly=false}={}){
     if(!ready||graphics?.blocked)return
     if(orbitFrame){cancelAnimationFrame(orbitFrame);orbitFrame=0}
@@ -333,6 +373,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       seat.group.position.x=figure.group.position.x
       renderer.shadowMap.needsUpdate=true
     }
+    refreshHDRIShadow(studioOnly)
     syncPrecisionNear()
     if(cropDepth)syncCrop()
     // Keep the live camera marked for all deferred temporal samples.
@@ -345,7 +386,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       if(graphics?.safe)simplePreview(lens,studioOnly)
       else if(preview&&!studioOnly){quality.cancel();preview()}
       else{
-        sceneSpan('Quality pipeline first draw',()=>quality.draw(scene,lens,orbit,pipeline.look,studioOnly))
+        sceneSpan('Quality pipeline first draw',()=>quality.draw(scene,lens,orbit,pipeline.look,studioOnly,!!quality.stats.hdriShadow))
       }
     }finally{restoreFibers?.();restore?.();lens.userData.studioViewport=true}
     for(const fn of onRender)fn()
@@ -416,7 +457,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   function clearComparison(){
     sequence++
     if(!reference)return
-    reference.figure.dispose();reference.floor.destroy();reference.wire.dispose();reference=null
+    reference.figure.dispose();reference.floor.destroy();reference.wire.dispose();reference=null;shadowDirty=true
     for(const node of [figure.group,floor.floor,wire.lines])node.position.set(0,node.position.y,0)
     renderer.shadowMap.needsUpdate=true
   }
@@ -432,7 +473,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     const topology=createWire(body,other.mesh)
     const next={figure:other,model,look,floor:shadow,wire:topology,caption,stature:fittedHeight(body,model)}
     syncComparisonPipeline(next,appearance??look,pipeline??resolvePipeline(look,pipelineDraft))
-    if(!graphics?.safe&&!graphics?.blocked)shadow.refresh(other.geometry)
+    if(!graphics?.safe&&!graphics?.blocked)shadow.refresh(other.geometry,undefined,undefined,lastPhotoGroundLevel)
     shadow.surface.uniforms.deep.value=floor.surface.uniforms.deep.value
     shadow.surface.uniforms.photoGround.value=floor.surface.uniforms.photoGround.value
     shadow.surface.uniforms.photoShadowStrength.value=floor.surface.uniforms.photoShadowStrength.value
@@ -457,6 +498,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   function previewSurface(frame){
     state={...state,positions:frame.positions,normals:frame.normals,values:frame.values??state.values}
     figure.previewSurface(frame)
+    shadowDirty=true
     wire.update(appearance.shade==='wire',pipeline.look.wireShading)
     render()
   }
@@ -477,7 +519,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   function updateStage(m,look,fit,contactOnly){
     // Update wearable geometry in the same frame as body edits and motion playback.
     sceneSpan('Wearable update layers',()=>{for(const updateLayer of onUpdate)look=updateLayer(m,look)??look})
-    state=m;appearance=look
+    state=m;appearance=look;shadowDirty=true
     if(!contactOnly||!ready||fit||reference)
       sceneSpan('Apply background/environment',()=>background.apply(look.sceneBackground,look.environmentResolution))
     pipeline=sceneSpan('Resolve shading pipeline',stagePipeline)
@@ -509,14 +551,21 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     if(reference)reference.floor.floor.visible=floor.floor.visible
     // A local edit above the ground leaves the contact patch alone.
     // Keep the main shadow live and refresh ground contact on release.
-    if(!look.fixedGround&&!graphics?.safe&&!graphics?.blocked)lastFloor=sceneSpan('Ground contact shadow refresh',()=>updateFloorShadow(floor,figure.geometry,m,lastFloor,performance.now(),figure.group))
+    const photoGroundLevel=photoGround?(look.sceneBackground.groundOffsetMeters??0):undefined
+    const groundChanged=lastPhotoGroundLevel!==photoGroundLevel
+    if(groundChanged)lastFloor=0
+    if((!look.fixedGround||groundChanged)&&!graphics?.safe&&!graphics?.blocked){
+      lastFloor=sceneSpan('Ground contact shadow refresh',()=>updateFloorShadow(floor,figure.geometry,m,lastFloor,performance.now(),figure.group,photoGroundLevel))
+      if(reference&&groundChanged)reference.floor.refresh(reference.figure.geometry,undefined,undefined,photoGroundLevel)
+      lastPhotoGroundLevel=photoGroundLevel
+    }
     renderer.shadowMap.needsUpdate=true
     ready=true
     if(fit)frame()
     else render()
   }
   if(figure.studio)figure.studio.render=(shadows=true)=>{
-    if(shadows)renderer.shadowMap.needsUpdate=true
+    if(shadows){renderer.shadowMap.needsUpdate=true;shadowDirty=true}
     render()
   }
   const observer=new ResizeObserver(resize);observer.observe(host);resize()
@@ -545,15 +594,16 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     const {mountSyntheticComparison}=await import('./synthetic-comparison.js')
     comparison=mountSyntheticComparison(host,renderer.domElement)
   }
+  const releaseShadowStats=registerSceneShadowStats(quality.stats)
   return {renderer,quality,background,get safeGraphics(){return !!graphics?.safe},setPreview,get camera(){return camera},setProjection,setLens,setOptics,padding,orbit,scene,frame,render,update,previewSurface,onRender,onUpdate,light,floor,figure,compare,clearComparison,
     get lensNear(){return lensNear},setCropDepth,get cropDepth(){return cropDepth},get cropGate(){return cropGate},
     get floors(){return reference?[floor.floor,reference.floor.floor]:[floor.floor]},
     get pipeline(){return pipeline},previewPipeline,previewBackdrop,
     get baseDistance(){return baseDistance},get model(){return state},get look(){return appearance},get reference(){return reference},
     dispose(){
-      comparison?.dispose();graphics?.dispose();safeMaterial?.dispose()
+      releaseShadowStats();comparison?.dispose();graphics?.dispose();safeMaterial?.dispose()
       viewport?.classList.remove('camera-gate');host.style.removeProperty('--gate')
-      background.dispose();materials.dispose();seat.dispose();cancelAnimationFrame(orbitFrame);detail.dispose();quality.dispose();clearComparison();wire.dispose();observer.disconnect();orbit.dispose();figure.dispose();floor.destroy();light.dispose();renderer.dispose();renderer.domElement.remove()}}
+      background.dispose();castShadowRenderer?.dispose();materials.dispose();seat.dispose();cancelAnimationFrame(orbitFrame);detail.dispose();quality.dispose();clearComparison();wire.dispose();observer.disconnect();orbit.dispose();figure.dispose();floor.destroy();light.dispose();renderer.dispose();renderer.domElement.remove()}}
 }
 
 export function keepFrame(m){

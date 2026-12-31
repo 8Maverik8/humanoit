@@ -1,0 +1,183 @@
+<!doctype html><meta charset="utf-8">
+<script type="module">
+import * as T from 'three'
+import {createHDRIGroundShadow,groundShadowCasters} from '/src/studio/hdri-ground-shadow.js'
+import {groundedProjection,groundedLightPosition} from '/src/studio/ground-projection.js'
+import {sceneBackground} from '/src/studio/scene-background.js'
+import {shadowQuality} from '/src/studio/hdr-light-probe.js'
+import {shadowResolutions} from '/src/studio/background-settings.js'
+const check=(ok,message)=>{if(!ok)throw Error(message)}
+try{
+  const renderer=new T.WebGLRenderer({alpha:true,preserveDrawingBuffer:true})
+  renderer.setSize(128,128)
+  const gl=renderer.getContext()
+  const scene=new T.Scene(),grounded=groundedProjection(scene)
+  const camera=new T.OrthographicCamera(-3,3,3,-3,.01,20)
+  camera.position.set(0,5,0);camera.up.set(0,0,-1);camera.lookAt(0,0,0)
+  const texture=new T.DataTexture(new Float32Array(64*32*4).fill(1),64,32,T.RGBAFormat,T.FloatType)
+  texture.needsUpdate=true;texture.minFilter=texture.magFilter=T.LinearFilter
+  grounded.apply(texture,{cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0,brightness:100})
+  const group=new T.Group(),mesh=new T.Mesh(new T.BoxGeometry(.5,1,.5),new T.MeshBasicMaterial())
+  mesh.castShadow=true;mesh.position.y=1;group.add(mesh)
+  const figure={group,mesh,geometry:mesh.geometry},shadow=createHDRIGroundShadow(renderer)
+  const d=Math.sqrt(.5)
+  const sampleA={direction:[d,d,0],weight:1,spread:0},sampleB={direction:[-d,d,0],weight:1,spread:0}
+  const setup={samples:[sampleA],resolution:256,ground:0,softness:0,strength:1}
+  function draw(result){
+    grounded.setShadow(result);renderer.render(scene,camera)
+    const p=new Uint8Array(128*128*4);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,p)
+    return p
+  }
+  function pixel(p,x,z=0){
+    const ix=Math.round((x+3)/6*127),iy=Math.round((3-z)/6*127)
+    return p[(iy*128+ix)*4]
+  }
+  const base=draw(null)
+  const beforeTarget=new T.WebGLRenderTarget(8,8)
+  renderer.setRenderTarget(beforeTarget);renderer.setClearColor(0x223344,.35);renderer.autoClear=true;renderer.shadowMap.enabled=true
+  const red=shadow.refresh(groundShadowCasters(figure),setup)
+  check(renderer.getRenderTarget()===beforeTarget&&renderer.autoClear&&renderer.shadowMap.enabled&&Math.abs(renderer.getClearAlpha()-.35)<1e-5,'render state leaked')
+  renderer.setRenderTarget(null)
+  const left=draw(red)
+  check(pixel(left,-1)<15&&pixel(left,1)>pixel(base,1)-4,'single light did not cast left: '+[pixel(left,-1),pixel(left,1)])
+  const right=draw(shadow.refresh(groundShadowCasters(figure),{...setup,samples:[sampleB]}))
+  check(pixel(right,1)<15&&pixel(right,-1)>pixel(base,-1)-4,'reversed light did not cast right')
+  const both=draw(shadow.refresh(groundShadowCasters(figure),{...setup,samples:[{...sampleA,weight:.5},{...sampleB,weight:.5}]}))
+  check(pixel(both,-1)>50&&pixel(both,-1)<pixel(base,-1)-20&&Math.abs(pixel(both,-1)-pixel(both,1))<5,'weighted mask failed: '+[pixel(both,-1),pixel(both,1)])
+  mesh.position.x=1
+  const moved=draw(shadow.refresh(groundShadowCasters(figure),setup))
+  check(pixel(moved,0)<15&&pixel(moved,-1.3)>pixel(base,-1.3)-4,'moving mesh did not update shadow')
+  mesh.position.x=0
+  // A light near the right side of a small dome projects left until
+  // character placement moves it past the caster. The mesh is unchanged.
+  const calibration={cameraHeightMeters:1,radiusMeters:4,groundOffsetMeters:0,brightness:100}
+  const placed={...sampleA,direction:[.6,.8,0]}
+  function placedShadow(settings){
+    grounded.apply(texture,settings)
+    const positioned={...placed,position:groundedLightPosition(placed.direction,settings).toArray()}
+    return draw(shadow.refresh(groundShadowCasters(figure),{...setup,samples:[positioned],ground:settings.groundOffsetMeters}))
+  }
+  const placeA=placedShadow(calibration)
+  const placeB=placedShadow({...calibration,placementXMeters:3.2})
+  check(pixel(placeA,-.8)<20&&pixel(placeA,.6)>240,'finite emitter did not cast left')
+  check(pixel(placeB,.6)<20&&pixel(placeB,-.8)>240,'placement did not change shadow direction')
+  grounded.apply(texture,{cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0,brightness:100})
+  const soft=draw(shadow.refresh(groundShadowCasters(figure),{...setup,softness:1,samples:[{...sampleA,spread:.4}]}))
+  check(pixel(soft,-1.85)<pixel(base,-1.85)-5&&pixel(soft,-1.85)>10,'angular spread did not soften edge: '+pixel(soft,-1.85))
+  const disabled=draw(null)
+  check(disabled.every((v,i)=>v===base[i]),'disabling casts changed the backdrop')
+  // The computed shadow never modifies the distant panorama.
+  camera.position.set(0,1.55,0);camera.up.set(0,1,0);camera.lookAt(1,1.55,0)
+  const distantA=draw(null),distantB=draw(red)
+  check(distantA.every((v,i)=>v===distantB[i]),'sky was darkened by a ground mask')
+  // Mark a ray exactly at the center of a perspective view; diagnostic is
+  // not baked into the panorama and capture cameras omit it.
+  const lens=new T.PerspectiveCamera(50,1,.01,20)
+  lens.position.set(0,1.55,0);lens.lookAt(1,1.55,0)
+  lens.userData.studioViewport=true
+  grounded.setLightSources([{direction:[1,0,0],weight:1,spread:.1}],true)
+  function markerPixel(){renderer.render(scene,lens);const p=new Uint8Array(4);gl.readPixels(64,64,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return p}
+  const marker=markerPixel()
+  check(marker[0]>200&&marker[2]<100,'diagnostic marker not on source: '+marker)
+  lens.userData.studioViewport=false
+  const clean=markerPixel()
+  check(clean[0]>200&&clean[2]>200,'diagnostic leaked into still capture')
+  grounded.setLightSources([],false)
+  camera.position.set(0,5,0);camera.up.set(0,0,-1);camera.lookAt(0,0,0)
+  // Actual worker and stage background manager, with an authorized synthetic HDR.
+  const hdr=[...new TextEncoder().encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 32 +X 64\n')]
+  for(let y=0;y<32;y++){
+    hdr.push(2,2,0,64)
+    for(let c=0;c<4;c++){
+      hdr.push(64)
+      for(let x=0;x<64;x++)hdr.push(c===3?(x===32&&y===8?137:129):128)
+    }
+  }
+  const raw=new Uint8Array(hdr),id='6'.repeat(64),asset={id,name:'synthetic.hdr',format:'hdr',size:raw.length,width:64,height:32}
+  const other=new T.Scene(),background=sceneBackground(other,renderer)
+  await background.prepare(asset,async()=>raw)
+  const settings={id,mode:'panorama',projection:'grounded',lighting:true,lightingIntensity:100,brightness:100,
+    cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0,rotation:0,pitch:0,roll:0,
+    hdriShadowQuality:'ultra',hdriShadowResolution:2048,hdriShadowStrength:70,hdriShadowSoftness:100}
+  background.apply(settings,1024)
+  const probe=await background.getLightProbe(id)
+  check(probe?.version===2&&probe.regions.length===1,'probe worker failed')
+  const end=performance.now()+45000
+  while(background.status().state==='pending'&&performance.now()<end)await new Promise(r=>setTimeout(r,20))
+  check(background.status().state==='ready','reflection worker failed')
+  const staticSetup=background.shadowSetup(),motionSetup=background.shadowSetup(true)
+  check(staticSetup?.resolution===2048&&staticSetup.samples.length<=64,'static quality incorrect')
+  check(motionSetup?.resolution===staticSetup.resolution&&JSON.stringify(motionSetup.samples)===JSON.stringify(staticSetup.samples)&&motionSetup.stabilizeBounds,'motion quality changed')
+  // Compare an identical compact pose after a very wide animated pose:
+  // the texture dimensions and its usable texel density must both recover.
+  const fullOptions={...motionSetup,softness:0}
+  const tight=shadow.refresh(groundShadowCasters(figure),{...fullOptions,stabilizeBounds:false})
+  mesh.scale.x=10
+  shadow.refresh(groundShadowCasters(figure),fullOptions)
+  mesh.scale.x=1
+  const compact=shadow.refresh(groundShadowCasters(figure),fullOptions)
+  check(compact.texture.image.width===2048&&compact.texture.image.height===2048,'playback texture size changed')
+  check(compact.span.x<=tight.span.x*1.25&&compact.span.y<=tight.span.y*1.25,'playback texel density did not recover')
+  background.apply({...settings,hdriShadowResolution:256},1024)
+  const reduced=background.shadowSetup(true)
+  check(reduced?.resolution===256&&JSON.stringify(reduced.samples)===JSON.stringify(staticSetup.samples),'resolution changed light sources')
+  background.apply({...settings,hdriShadowQuality:'off'},1024)
+  check(background.shadowSetup()===null,'disabled renderer returned a setup')
+  background.dispose()
+  // Benchmark the shadow passes alone (CPU + GPU completion, not total
+  // editor FPS). Compare full-quality playback with the retired per-update
+  // caps, varying resolution independently of the source budget.
+  const benchmarks=[]
+  const extension=gl.getExtension('WEBGL_debug_renderer_info')
+  const gpu={vendor:gl.getParameter(extension?extension.UNMASKED_VENDOR_WEBGL:gl.VENDOR),
+    renderer:gl.getParameter(extension?extension.UNMASKED_RENDERER_WEBGL:gl.RENDERER)}
+  if(new URLSearchParams(location.search).has('benchmark')){
+    const params=new URLSearchParams(location.search)
+    const geometry=new T.SphereGeometry(.6,128,128)
+    mesh.geometry=figure.geometry=geometry
+    const triangles=geometry.index.count/3
+    const frames=Math.max(3,Math.min(60,Number(params.get('frames'))||12))
+    function renderPose(frame,options){
+      // Vary width, height and translation, exercising temporal bounds.
+      mesh.position.x=.12*Math.sin(frame*.38)
+      mesh.scale.set(1+.15*Math.sin(frame*.47),1+.15*Math.cos(frame*.39),1)
+      shadow.refresh(groundShadowCasters(figure),options)
+      gl.finish()
+    }
+    const run=(mode,scenario,policy,options)=>{
+      shadow.resetBounds()
+      renderPose(-2,options);renderPose(-1,options)
+      const timings=[]
+      for(let frame=0;frame<frames;frame++){
+        const start=performance.now();renderPose(frame,options);timings.push(performance.now()-start)
+      }
+      const sorted=timings.slice().sort((a,b)=>a-b)
+      const round=num=>Math.round(num*100)/100
+      benchmarks.push({mode,scenario,policy,frames,samples:options.samples.length,resolution:options.resolution,triangles,
+        meanMs:round(timings.reduce((a,b)=>a+b,0)/frames),
+        medianMs:round(sorted[Math.floor((frames-1)*.5)]),
+        p95Ms:round(sorted[Math.ceil(frames*.95)-1])})
+    }
+    function benchmarkCase(mode,scenario,resolution,n){
+      const samples=Array.from({length:n},(_,i)=>{
+        const direction=[Math.cos(i*2*Math.PI/n)*d,d,Math.sin(i*2*Math.PI/n)*d]
+        return {direction,position:groundedLightPosition(direction,{cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0}).toArray(),weight:1/n,spread:.16}
+      })
+      const options={...setup,resolution,samples,softness:1}
+      run(mode,scenario,'old-capped-per-update',{...options,resolution:Math.min(512,resolution),samples:samples.slice(0,8),stabilizeBounds:false})
+      run(mode,scenario,'full-quality-per-frame',{...options,stabilizeBounds:true})
+    }
+    for(const resolution of shadowResolutions)
+      benchmarkCase('medium','two-lights',resolution,2)
+    for(const mode of ['low','medium','high',...(params.has('ultra')?['ultra']:[])])
+      benchmarkCase(mode,'max-lights',1024,shadowQuality[mode].samples)
+    if(params.has('ultra'))benchmarkCase('ultra','max-lights',2048,shadowQuality.ultra.samples)
+    mesh.scale.set(1,1,1)
+    geometry.dispose()
+  }
+  const result={ok:true,unshadowed:pixel(base,-1),single:pixel(left,-1),dual:pixel(both,-1),moved:pixel(moved,0),soft:pixel(soft,-1.85),
+    staticSamples:staticSetup.samples.length,motionSamples:motionSetup.samples.length,gpu,benchmarks}
+  shadow.dispose();grounded.dispose();beforeTarget.dispose();mesh.geometry.dispose();mesh.material.dispose();texture.dispose();renderer.dispose()
+  window.result=result
+}catch(e){window.result={ok:false,error:e.stack}}
+</script>

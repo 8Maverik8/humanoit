@@ -2,7 +2,7 @@ import {sceneAction,traceSpan} from '../studio/scene-timing.js'
 import {nixiePicker} from './nixie/picker.jsx'
 import {button,div,info,section,h,attr,select,row,slider,toggle,download} from './ui.js'
 import {importBackground,listBackgrounds,setBackground,readSceneDefaults,storeCalibration,saveSceneToLibrary} from './background-library.js'
-import {backgroundKind,readBackground,environmentIntensityLimit,lightingResolutions,lightingResolution} from '../studio/background-settings.js'
+import {backgroundKind,readBackground,environmentIntensityLimit,lightingResolutions,lightingResolution,shadowResolutions} from '../studio/background-settings.js'
 import {readBackgroundFov,setBackgroundFov} from './background-camera.js'
 import {sceneLightingMode} from './scene-light.js'
 import {reflectionCacheControls} from './reflection-cache-controls.js'
@@ -145,6 +145,15 @@ export function backgroundPanel(ctx){
     reset
   ]
   const panorama=current.mode==='panorama',grounded=panorama&&current.projection==='grounded'
+  const probeStatus=grounded&&current.lighting&&current.hdriShadowQuality!=='off'&&ctx.stage.background.watchShadowStatus?attr(h('p','info'),{'aria-live':'polite'}):null
+  if(probeStatus){
+    const off=ctx.stage.background.watchShadowStatus(status=>{
+      probeStatus.textContent={pending:'Analyzing HDRI light sources…',failed:'Could not analyze HDRI lights. Contact shadows remain available. Toggle cast shadows to retry.'}[status]??''
+      probeStatus.hidden=!probeStatus.textContent
+    })
+    ctx.pickerCleanups.push(off)
+  }
+  const showSources=grounded&&current.lighting&&current.hdriShadowQuality!=='off'&&ctx.stage.background.setShowLightSources
   const subsection=(name,contents,open=false)=>section(ctx,name,contents,open,null,'scene-background-controls')
   return div('scene-background-panel',
     div('pad stack',
@@ -173,7 +182,22 @@ export function backgroundPanel(ctx){
         current.lighting&&row('Lighting resolution',select('Lighting resolution',lightingResolutions.map(value=>[value,value/1024+'K']),lightingResolution(ctx.s.look.environmentResolution),changeLightingResolution)),
         current.lighting&&numeric('lightingIntensity','Environment light',0,environmentIntensityLimit,'%',1,
           'Multiplied by Background brightness; 100% is half the original HDRI gain.'),
-        grounded&&numeric('groundShadowStrength','Contact shadow',0,100,'%')
+        grounded&&numeric('groundShadowStrength','Contact shadow',0,100,'%'),
+        grounded&&current.lighting&&[
+          row('HDRI cast shadows',select('HDRI cast shadows',[['off','Off'],['low','Low · up to 4 sources'],['medium','Medium · up to 8 sources'],['high','High · up to 16 sources'],['ultra','Ultra · up to 64 sources']],current.hdriShadowQuality,
+            value=>ctx.edit(s=>{s.look.sceneBackground.hdriShadowQuality=value},'commit',{panel:true}))),
+          current.hdriShadowQuality!=='off'&&[
+            row('Shadow resolution',select('Shadow resolution',shadowResolutions.map(value=>[value,value+' × '+value]),current.hdriShadowResolution,
+              value=>ctx.edit(s=>{s.look.sceneBackground.hdriShadowResolution=Number(value)},'commit',{panel:true}))),
+            probeStatus,
+            showSources&&toggle('Show light sources',ctx.stage.background.showLightSources,on=>{
+              ctx.stage.background.setShowLightSources(on);ctx.stage.render()
+            }),
+            numeric('hdriShadowStrength','Cast shadow intensity',0,100,'%'),
+            numeric('hdriShadowSoftness','Cast shadow softness',0,200,'%',1,'Scales the angular spread of the HDRI light-source regions.'),
+            info('HDRI shadows use the photographed ground plane and update with the character. More sources and higher resolution use more GPU work.')
+          ]
+        ]
       ],
       reflectionCacheControls(ctx)
     ]),

@@ -39,6 +39,19 @@ test('floor shadow cadence continues across handoff and resets on ordinary edits
   assert.equal(calls.length,6)
 })
 
+test('floor shadow update forwards calibrated photographic ground',()=>{
+  const calls=[],floor={floor:{visible:true},refresh:(...args)=>calls.push(args)}
+  const geometry={},group={}
+  updateFloorShadow(floor,geometry,{},0,1,group,-.3)
+  assert.deepEqual(calls,[[geometry,group,undefined,-.3]])
+})
+test('grounded photo contact shadow refreshes on every playback pose',()=>{
+  const calls=[],floor={floor:{visible:true},refresh:(...args)=>calls.push(args)}
+  let last=0
+  for(const now of [10,26,42,58])last=updateFloorShadow(floor,{},live,last,now,undefined,0)
+  assert.equal(calls.length,4)
+  assert.equal(last,58)
+})
 test('the live body retains tight Three bounds and picking, the exact player retains its box sphere',()=>{
   const geometry=new BufferGeometry()
   geometry.setAttribute('position',new Float32BufferAttribute([-1,0,0,1,0,0,0,2,0,0,-.6,0],3))

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {PlaneGeometry} from 'three'
+import {PlaneGeometry,Scene,PerspectiveCamera} from 'three'
+import {qualityPipeline} from '../../src/studio/quality-pipeline.js'
+import {qualitySet} from '../../src/studio/quality.js'
 import {buildPatches} from '../../src/clothing/preview-patches.js'
 import {choosePatch} from '../../src/clothing/preview-geometry.js'
 import {frameBudget,pressureController} from '../../src/studio/frame-budget.js'
@@ -47,6 +49,42 @@ test('only sustained work changes the budget, and quiet frames recover it',()=>{
   assert.equal(c.sample(1,7,false),3)
   for(let i=0;i<180;i++)c.sample(2,4,false)
   assert.equal(c.sample(1,6,false),0)
+})
+
+test('visible HDRI casts preserve viewport dimensions even under sustained adaptive load',t=>{
+  const scene=new Scene(),camera=new PerspectiveCamera(),orbit={state:-1,getDistance:()=>1}
+  const gl={getExtension:()=>null,fenceSync:()=>({}),deleteSync(){},getSyncParameter:()=>1,UNSIGNALED:1}
+  let target=null,drawSize
+  const renderer={getContext:()=>gl,getPixelRatio:()=>2,extensions:{has:()=>true},
+    compile(){},properties:{get:()=>({currentProgram:{getUniforms(){}}})},
+    domElement:{width:1600,height:1200},capabilities:{maxTextureSize:4096},transmissionResolutionScale:1,
+    getRenderTarget:()=>target,setRenderTarget:value=>{target=value},
+    render(object){if(object===scene)drawSize=[target?.width??1600,target?.height??1200]}}
+  const originalCancel=globalThis.cancelAnimationFrame
+  globalThis.cancelAnimationFrame=()=>{}
+  const pipeline=qualityPipeline(renderer)
+  t.after(()=>{
+    pipeline.dispose()
+    if(originalCancel===undefined)delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame=originalCancel
+  })
+  // Simulate sustained expensive scene draws and GPU backlog. No wall-clock
+  // GPU performance assumptions or real WebGL/character assets are required.
+  for(let i=0;i<16;i++){
+    pipeline.stats.cpuMs=25
+    pipeline.draw(scene,camera,orbit,{},false)
+  }
+  assert.equal(pipeline.stats.pressure,3)
+  assert.equal(pipeline.stats.scale,.72)
+  assert.deepEqual(drawSize,[1152,864])
+  pipeline.draw(scene,camera,orbit,{},false,true)
+  assert.equal(pipeline.stats.pressure,3,'adaptive pressure is still measured')
+  assert.equal(pipeline.stats.scale,1)
+  assert.deepEqual(drawSize,[1600,1200])
+  pipeline.draw(scene,camera,orbit,{quality:qualitySet('Medium')},false,true)
+  assert.deepEqual(drawSize,[800,600],'explicit 50% viewport profile remains authoritative')
+  pipeline.draw(scene,camera,orbit,{},false)
+  assert.equal(pipeline.stats.scale,.72,'adaptive scaling returns when casts are disabled')
 })
 
 test('sparse timer and fence observations survive fast intervening submissions',()=>{

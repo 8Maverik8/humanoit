@@ -68,6 +68,90 @@ If the renderer enters its graphics recovery mode, imported backgrounds
 are temporarily hidden to keep the simple preview usable; the project
 settings are retained. Normal rendering restores the selected background.
 
+## HDRI cast shadows
+
+In **Background → Grounded HDRI → Lighting**, enable **Use environmental
+lighting** and select **HDRI cast shadows**. Medium is the default when no
+quality was saved; an explicitly saved Off or other quality is retained.
+The existing Contact shadow slider still controls the independent studio
+contact mask. Cast shadow intensity controls how much of the photographed
+ground illumination is attenuated; Cast shadow softness scales the
+estimated angular spread of each light region (0 = hard silhouettes).
+
+| Quality | Maximum directions |
+| --- | ---: |
+| Low | 4 |
+| Medium | 8 |
+| High | 16 |
+| Ultra | 64 |
+
+**Shadow resolution**, directly below the source budget, independently
+selects 256 × 256, 512 × 512, 1024 × 1024 (default), or 2048 × 2048.
+Any resolution can be combined with any enabled quality. Projects and HDR
+calibration without this setting default to 1024 × 1024; the saved source
+budget is retained. With shadows Off, the resolution is hidden but retained.
+
+A CPU worker downsamples the decoded HDR to at most 1K using linear,
+solid-angle-weighted radiance. The v2 probe identifies connected high-contrast
+regions (including across the panorama seam) and stores their angular
+moments separately from ambient fill. Unlike the original equal-energy
+[median cut](https://vgl.ict.usc.edu/Research/MedianCut/), it does not turn
+every diffuse wall into a separate hard shadow. Quality limits the number
+of distinct regions, not a mandatory number of lights. Rotation, pitch and
+roll transform the directions; ground weights include all incident light,
+so diffuse and omitted sources are not renormalized into cast shadows.
+The contrast threshold is a heuristic, not a physical emitter classifier.
+Broad uniformly bright fields use the existing contact mask and ambient IBL.
+The cache is versioned (old probes are regenerated), with 24 browser entries.
+The existing reflection atlas and studio rig are unchanged. Extraction runs
+lazily when cast shadows are enabled (or a portable HDR is saved).
+
+**Show light sources** overlays gold dots at the actual shadow-sample
+directions, with rings for approximate angular spread.
+It is a transient viewport diagnostic and is omitted from still capture
+and saved project/scene settings.
+
+The viewport rasterizes the posed body and visible ordinary shadow-casting
+meshes directly onto the calibrated horizontal ground plane. Each light's
+mask is softened using its angular spread and added with its irradiance
+weight. The accumulated texture attenuates linear panorama radiance only
+where the ground is hit, before tone mapping. This is a projected silhouette
+approximation, not ray tracing: per-light softness is approximate, very
+shallow light directions are bounded, and there is no HDRI self-shadowing,
+colored shadow transmission, per-strand hair shadow, or occlusion of
+photographed walls and furniture. GPU-only deformed/skinned/instanced
+meshes and fiber layers are not included in this first implementation.
+
+Each extracted light is positioned on the calibrated finite dome, using the
+same capture origin, rotation and radius as the photograph. Placement X/Y
+therefore shifts the sources relative to the rig; the silhouette projection
+changes direction and length. Placement Z sets both shadow receivers to the
+photographed ground height. These are approximate emitter positions (the
+original panorama contains no true depth); the original radiance weights and
+character environment reflections are unchanged.
+
+Pose/geometry updates refresh the mask. Ordinary static camera orbit, pan
+and zoom reuse it; changing placement, dome radius, capture height, light
+alignment or ground level regenerates it.
+Playback uses the selected source budget and shadow resolution on every
+rendered animation frame, without a 30 Hz update cap. The ground contact
+mask also follows every grounded-HDRI pose; the studio-only floor retains
+its original cadence. During playback, padded, world-snapped bounds hold
+the texel grid steady across small pose changes, re-centering by whole texels
+or growing when required. Oversized grids shrink when they exceed 125% of
+the current required extent, so a wide pose cannot permanently waste texels
+during playback. Caster bounds follow the current uploaded vertex positions,
+including wardrobe poses. Static draws use tight bounds. When the HDRI cast
+mask is visible, the adaptive viewport does not reduce its screen resolution;
+explicit rendering profile percentages and device memory limits still apply.
+In DevTools (including the local web-mode editor), run
+`humanoitSceneTiming.shadow()` to inspect a read-only snapshot of the
+requested and allocated shadow texture dimensions, source count, world
+meters per texel, playback flag and viewport width, height and scale.
+This does not require enabling timing capture. Comparison view, the infinite skybox, studio rig
+mode, disabled floor, and graphics recovery retain their existing behavior.
+Actual frame rate depends on the caster geometry and GPU.
+
 ## Portable calibration and projects
 
 **Save to Scene Library** asks for a scene name, creates a new Radiance
@@ -89,7 +173,7 @@ The versioned reflection cache is local to this browser, not part of exported fi
 
 ### Metadata format
 
-The Radiance header contains one optional block, before the resolution
+The Radiance header contains the original optional scene block, before the resolution
 line:
 
 ```text
@@ -108,6 +192,16 @@ complete HDR. Descriptors are inert and never cause external requests.
 Future scene-format revisions should preserve compatibility with this
 version.
 
+HDRI shadow calibration and an optional reusable v2 light probe are
+stored in a separate `# HUMANOIT_HDR_SHADOW_BEGIN/DATA/END` block (also
+bounded to 16 KiB). Both quality and resolution are saved explicitly, even
+when they are the current defaults. Older scene readers can ignore these comments and
+retain their original calibration. The probe records algorithm version
+and a SHA-256 digest of the resolution line plus RGBE payload, so editing
+calibration does not change its identity; mismatched or invalid probe data
+is regenerated. Original panorama pixels are never rewritten. EXR uses
+the local cache and project settings, without embedded HDR metadata.
+
 ## Developer checks
 
 ```sh
@@ -115,12 +209,21 @@ npm run test:public
 node --test tests/app/photo.test.mjs tests/studio-points.test.mjs tests/studio/realistic-preview.test.mjs
 node scripts/qa/scene-background.mjs
 node scripts/qa/scene-background-panel.mjs
+node scripts/qa/hdri-shadow.mjs
+# Optional synthetic shadow benchmark (hardware browser if available):
+node scripts/qa/hdri-shadow.mjs --benchmark --ultra --hardware --frames=12
 node scripts/qa/scene-reflections.mjs
 # Optional high-memory CPU validation of actual 16K decoding:
 node --max-old-space-size=6144 scripts/qa/scene-16k.mjs
 npm run build
 npm run packages:audit -- --source-only
 ```
+
+The shadow benchmark reports GPU identity and median/p95 milliseconds per
+shadow-mask update across resolutions with two sources, and across quality
+limits at 1024 × 1024, comparing the old caps with full-quality playback. It does not measure total character/render
+FPS or contact-shadow cost. Software rasterizer timings are not hardware
+benchmarks. No automatic quality reduction is applied by the benchmark.
 
 The browser check uses Chrome (or set `HUMANOIT_BROWSER_PATH` to its
 executable) and synthetic media. For real-character review, use the normal

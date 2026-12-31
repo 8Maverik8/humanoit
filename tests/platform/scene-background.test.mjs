@@ -5,8 +5,9 @@ import {EXRExporter} from 'three/addons/exporters/EXRExporter.js'
 import {checkedBackground,checkedBackgroundAsset,readBackground,backgroundDefaults,panoramaDefaults,checkedCalibration} from '../../src/studio/background-settings.js'
 import {decodeBackground,coverTransform,panoramaSize,rasterSize} from '../../src/studio/background-texture.js'
 import {sceneBackground} from '../../src/studio/scene-background.js'
-import {projectGroundRay,panoramaSampleMatrix,hasSceneBackground,suspendSceneBackground} from '../../src/studio/ground-projection.js'
+import {projectGroundRay,groundedLightPosition,panoramaSampleMatrix,hasSceneBackground,suspendSceneBackground} from '../../src/studio/ground-projection.js'
 import {readBackgroundFov,setBackgroundFov} from '../../src/app/background-camera.js'
+import {rememberLightProbe} from '../../src/studio/hdr-light-probe-cache.js'
 import {setBackground,saveCalibration,currentCalibration} from '../../src/app/background-library.js'
 
 const id=n=>n.toString(16).padStart(64,'0')
@@ -87,6 +88,66 @@ test('cover crop does not stretch and preserves full-camera registration',()=>{
 })
 const waitReflection=()=>new Promise(resolve=>setImmediate(resolve))
 const fakeReflections={generate:async()=>({texture:new DataTexture(new Uint16Array(4),1,1)}),cancel(){},dispose(){}}
+test('shadow setup repositions cached light sources for placement and dome calibration',async t=>{
+  const asset=file(78),scene=new Scene(),texture=new DataTexture()
+  let stored,reflectionCalls=0
+  globalThis.localStorage={getItem:()=>stored,setItem:(_,value)=>{stored=value}}
+  t.after(()=>delete globalThis.localStorage)
+  rememberLightProbe(asset.id,{version:2,regions:[[[1,.6,.8,0]]],ambient:[]})
+  const manager=sceneBackground(scene,{capabilities:{maxTextureSize:4096}},{
+    reflections:{...fakeReflections,generate:async(...args)=>{reflectionCalls++;return fakeReflections.generate(...args)}},
+    decode:async()=>({texture,width:64,height:32,bytes:1024})
+  })
+  t.after(()=>manager.dispose())
+  await manager.prepare(asset,async()=>new Uint8Array(16))
+  const settings={...backgroundDefaults,...panoramaDefaults,id:asset.id,mode:'panorama',projection:'grounded',lighting:true,hdriShadowQuality:'high'}
+  manager.apply(settings,1024)
+  await waitReflection()
+  const base=manager.shadowSetup().samples[0]
+  const moved={...settings,placementXMeters:2,placementYMeters:-3,groundOffsetMeters:.4}
+  manager.apply(moved,1024)
+  const next=manager.shadowSetup().samples[0]
+  assert.deepEqual(next.direction,base.direction)
+  assert.equal(next.weight,base.weight)
+  assert.ok(new Vector3(...next.position).distanceTo(new Vector3(...base.position).add(new Vector3(-2,.4,3)))<1e-10)
+  assert.equal(manager.shadowSetup().ground,.4)
+  const scaled={...moved,radiusMeters:16,rotation:90}
+  manager.apply(scaled,1024)
+  const changed=manager.shadowSetup(true).samples[0]
+  assert.ok(new Vector3(...changed.position).distanceTo(groundedLightPosition(changed.direction,scaled))<1e-10)
+  assert.notDeepEqual(changed.direction,next.direction)
+  assert.equal(reflectionCalls,1,'placement must not regenerate the environment map')
+})
+test('playback preserves the selected shadow resolution and all distinct available samples',async t=>{
+  const asset=file(79),scene=new Scene(),texture=new DataTexture()
+  let stored
+  globalThis.localStorage={getItem:()=>stored,setItem:(_,value)=>{stored=value}}
+  t.after(()=>delete globalThis.localStorage)
+  // 64 distinct emitters exercise the full Ultra budget, not just the
+  // usual two-source scenes that could hide an accidental 8-source cap.
+  rememberLightProbe(asset.id,{version:2,ambient:[],regions:Array.from({length:64},(_,i)=>{
+    const a=2*Math.PI*i/64,e=1/64
+    return [[e,.6*Math.cos(a)*e,.8*e,.6*Math.sin(a)*e]]
+  })})
+  const manager=sceneBackground(scene,{capabilities:{maxTextureSize:4096}},{reflections:fakeReflections,
+    decode:async()=>({texture,width:64,height:32,bytes:1024})})
+  t.after(()=>manager.dispose())
+  await manager.prepare(asset,async()=>new Uint8Array(16))
+  const settings={...backgroundDefaults,...panoramaDefaults,id:asset.id,mode:'panorama',projection:'grounded',lighting:true}
+  manager.apply(settings,1024);await waitReflection()
+  assert.equal(manager.shadowSetup().resolution,1024)
+  assert.equal(manager.shadowSetup().samples.length,8)
+  for(const [quality,count] of [['low',4],['medium',8],['high',16],['ultra',64]])for(const resolution of [256,512,1024,2048]){
+    manager.apply({...settings,hdriShadowQuality:quality,hdriShadowResolution:resolution},1024)
+    const still=manager.shadowSetup(),motion=manager.shadowSetup(true)
+    assert.equal(still.samples.length,count)
+    assert.equal(still.resolution,resolution)
+    assert.deepEqual(motion,{...still,stabilizeBounds:true})
+    assert.equal(still.stabilizeBounds,false)
+  }
+  manager.apply({...settings,hdriShadowQuality:'off'},1024)
+  assert.equal(manager.shadowSetup(true),null)
+})
 test('bounded texture cache, coupled HDRI brightness and illumination, switching back to preset',async()=>{
   const scene=new Scene(),disposed=[],loads=[]
   const manager=sceneBackground(scene,{domElement:{width:100,height:100},capabilities:{maxTextureSize:4096}},{
