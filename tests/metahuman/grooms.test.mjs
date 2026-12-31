@@ -143,14 +143,28 @@ test('a file above the payload limit is refused by its size and never read',()=>
   assert.ok(hairFiles({...pkg,files:new Map(pkg.files).set('Hero/Head.uasset',maxRawSize)},item))
 })
 
-test('compressed strands are refused in the words of the other compressed data',async()=>{
-  const bytes=archive(files()),answers=[]
-  await createReader(message=>answers.push(message))({
-    file:{size:bytes.length,arrayBuffer:async()=>bytes.slice().buffer},
-    hair:{item,target:moved(1),scale:1}})
-  // As for compressed clothing.
-  assert.deepEqual(answers.at(-1),{error:'Decompression failed · '+
-    'Compressed MetaHuman data is not supported. Choose an editable .mhpkg with uncompressed character data.'})
+test('the hair worker unpacks and verifies both the strands and the head',{timeout:10000},async()=>{
+  const bytes=archive(files())
+  async function load(damage){
+    const requests=[],answers=[]
+    const handle=createReader((message,transfer)=>{
+      const sent=structuredClone(message,{transfer:transfer??[]})
+      if(sent.id===undefined){answers.push(sent);return}
+      requests.push(sent.id)
+      let at=0
+      const blocks=sent.sizes.map(([length,rawSize])=>({data:sent.data.subarray(at,at+=length),rawSize}))
+      const data=decompress({...sent,blocks})
+      if(damage===requests.length)data[0]^=1
+      handle({id:sent.id,data})
+    })
+    await handle({file:{size:bytes.length,arrayBuffer:async()=>bytes.slice().buffer},
+      hair:{item,target:moved(1),scale:1}})
+    return {requests,last:answers.at(-1)}
+  }
+  const {requests,last}=await load()
+  assert.deepEqual(requests,[1,2])
+  assert.deepEqual(last.hair.bytes,(await read()).bytes)
+  for(const damage of [1,2])assert.match((await load(damage)).last.error,/checksum/)
 })
 
 test('an item of another class is refused',()=>{

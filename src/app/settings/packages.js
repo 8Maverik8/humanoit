@@ -9,11 +9,13 @@ import {web} from '../../platform/host.js'
 import {currentCompanion} from '../../platform/companion.js'
 import {hairSetup} from '../../hair-studio/setup.js'
 import {attr,button,div,h,info,span} from '../ui.js'
+import {oodlePanel} from './oodle.js'
 
 export function packagesPage(ctx){
   const lifetime=new AbortController(),{signal}=lifetime
   const status=attr(info(''),{role:'status'})
   const hair=hairSetup(signal)
+  const oodle=oodlePanel(signal)
   if(directLibrary){
     const library=contentLibrary(signal,true)
     const atlas=web&&button('Set up with Companion',async()=>{
@@ -30,12 +32,16 @@ export function packagesPage(ctx){
       library.element,loopback?migrationStatus(ctx?.runtime?.root):null,
       web&&[h('h3','package-section','Lower leg anatomy'),
         div('setting-row',info('Feet → Calf uses the browser library first. If unavailable, you can install a local copy with Companion.'),atlas),status],
+      h('h3','package-section','MetaHuman import'),oodle.element,
       h('h3','package-section','Native jobs'),
       info('Use Companion settings to set up portrait hair generation and cloth simulation. Voice baking also needs local speech models and a face mapping.'),
       hair.card,attr(h('a','','Licenses and credits'),{href:'./licenses/index.html',target:'_blank',rel:'noopener noreferrer'}))
     return {id:'packages',title:'Packages',scope:'This browser',fields:[],content,
-      aliases:'local assets models hair SAFE-Hair face pose MediaPipe skin footsie feet standing anatomy lower leg calf jewelry accessories',
-      load:()=>{if(web&&currentCompanion()?.connected)return hair.load()},dispose:()=>lifetime.abort()}
+      aliases:'local assets models hair SAFE-Hair face pose MediaPipe skin footsie feet standing anatomy lower leg calf jewelry accessories Oodle MetaHuman mhpkg',
+      load:()=>{
+        oodle.load()
+        if(web&&currentCompanion()?.connected)return hair.load()
+      },dispose:()=>lifetime.abort()}
   }
   const list=h('ul','package-inventory')
   const referenceOnly=web&&!nativePack()
@@ -56,6 +62,7 @@ export function packagesPage(ctx){
     status,library.element,h('h3','package-section','External packages'),list,
     h('h3','package-section','Portrait hair'),hair.card,
     web&&!currentCompanion()?.connected?info('Connect Companion to check setup.'):null,
+    h('h3','package-section','MetaHuman import'),oodle.element,
     h('h3','package-section','Native jobs'),
     info('Voice requires the licensed Speech models and mapping. Cloth uses the separate NeDO setup. '+
       (web?'Test them in Companion settings.':'See the Companion guide in docs/companion.md.')),
@@ -86,8 +93,10 @@ export function packagesPage(ctx){
     }catch(e){if(!signal.aborted)status.textContent=e.message}
   }
   if(web)window.addEventListener('humanoit-companion-disconnected',()=>{if(content.isConnected&&!content.closest('[hidden]'))load()},{signal})
-  return {id:'packages',title:'Packages',scope:'This computer',fields:[],content,load,dispose:()=>lifetime.abort(),
-    aliases:'install local assets models MetaHuman hair SAFE-Hair face pose MediaPipe stockings skin momentum clothing footsie feet standing anatomy textiles jewelry accessories rings anklets'}
+  // The Oodle row asks for itself and does not wait for the inventory.
+  return {id:'packages',title:'Packages',scope:'This computer',fields:[],content,
+    load:()=>{oodle.load();return load()},dispose:()=>lifetime.abort(),
+    aliases:'install local assets models MetaHuman hair SAFE-Hair face pose MediaPipe stockings skin momentum clothing footsie feet standing anatomy textiles jewelry accessories rings anklets Oodle mhpkg'}
 }
 
 function migrationStatus(body){

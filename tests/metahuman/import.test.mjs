@@ -6,8 +6,13 @@ import {limits} from '../../src/metahuman/package.js'
 import {createReader} from '../../src/metahuman/worker.js'
 import {buildMetaHumanProject} from '../../src/metahuman/project.js'
 import {noBodyColour} from '../../src/metahuman/read.js'
+import {installCompanion} from '../../src/platform/companion.js'
+import {companionDecompressor,decoderMessages,decoderHelp} from '../../src/platform/metahuman-decoder.js'
+import {decoderRoute} from '../../services/decoder-catalog.mjs'
 import {vertices,bones} from '../../src/state/binary.js'
-import {character,manifest,body5,face,png,struct,soft,list,bool,object,nameValue} from './fixture.mjs'
+import {character,manifest,body5,face,png,path,decompress,asset,textureAsset,Out,int,bool,list,object,soft,
+  struct,nameValue} from './fixture.mjs'
+
 
 // The full layout of a selection as a real file has it.
 const itemKey=item=>struct('PaletteItemKey',{Variation:nameValue('None'),
@@ -316,16 +321,165 @@ test('nothing starts during another task or a hairstyle preview',async()=>{
   }
 })
 
-test('compressed data stops the import before loading a character or storing attachments',async()=>{
-  const {ctx,modal,dialogs,replaced}=editor()
-  const {deps,workers,stored,log}=setup()
-  const bytes=character({states:{body:body5(),face:face(1)}})
-  assert.equal(await importMetaHuman(ctx,modal,file(bytes),{deps}),false)
-  assert.equal(replaced.length,0)
-  assert.equal(stored.size,0)
-  assert.deepEqual(log,[])
-  assert.ok(workers[0].terminated)
-  assert.match(dialogs[1].main.textContent,/Compressed MetaHuman data is not supported/)
+const states={body:body5(),face:face(1)}
+// Character states and maps compressed, or one map only.
+const compressed=()=>character({states,synthesized:{Basecolor:png(32,32),Normal:png(32,32)}})
+const compressedMap=()=>character({states,records:plain,synthesized:{Normal:png(32,32)},
+  overrides:{face:{Basecolor:path('T_D')}},
+  textures:{T_D:{width:32,height:32,stored:new Uint8Array(4*32*32).fill(255),payload:{method:3}}}})
+const reply=(value,status=200)=>async()=>new Response(JSON.stringify(value),{status})
+const noRequest=async()=>assert.fail('No request is allowed.')
+
+// The real decompress function, against what is missing on this computer.
+const missing={
+  library:{web:false,localFetch:reply({available:false,reason:'library'})},
+  companion:{web:true,ensureCompanion:async()=>false,localFetch:noRequest},
+  permission:{web:false,localFetch:reply({permission:'decoder'},403)},
+  update:{web:true,ensureCompanion:async()=>true,localFetch:noRequest,
+    currentCompanion:()=>({services:{packages:{available:true,api:1}}})}
+}
+for(const [name,answers] of Object.entries(missing))test('a missing '+name+' ends a compressed import and says what to do',async()=>{
+  for(const bytes of [compressed(),compressedMap()]){
+    const {ctx,modal,dialogs,replaced}=editor(),open=ctx.s
+    const {deps,workers,stored,log}=setup({decompressor:({signal})=>companionDecompressor({signal,deps:answers})})
+    assert.equal(await importMetaHuman(ctx,modal,file(bytes),{deps}),false)
+    assert.equal(ctx.s,open)
+    assert.equal(replaced.length+stored.size,0)
+    assert.deepEqual(log,[])
+    assert.ok(workers[0].terminated)
+    assert.deepEqual(titles(dialogs),[['Import MetaHuman',false],['Import failed',true]])
+    assert.ok(dialogs[1].main.textContent.includes(decoderMessages[name]))
+    const links=find(dialogs[1].main,'a').map(link=>link.attributes.href)
+    if(name==='library'||name==='companion')assert.deepEqual(links,[decoderHelp])
+    else assert.equal(links.length,name==='update'?1:0)
+    assert.equal(!!press(dialogs[1],'Allow unpacking'),name==='permission')
+  }
+})
+
+test('one map which cannot be unpacked is left out, and the summary says why',async()=>{
+  for(const status of [400,413,422]){
+    const answers={web:false,localFetch:async(_,url)=>new Response('{"available":true}',{status:url===decoderRoute?200:status})}
+    const {ctx,modal,dialogs,replaced}=editor()
+    const {deps}=setup({decompressor:({signal})=>companionDecompressor({signal,deps:answers})})
+    assert.equal(await importMetaHuman(ctx,modal,file(compressedMap()),{deps}),true,String(status))
+    assert.equal(replaced.length,1)
+    assert.ok(!ctx.s.attachments.mapFaceBaseColor&&ctx.s.attachments.mapFaceNormal)
+    const text=dialogs[1].main.textContent
+    assert.ok(text.includes('Not carried over'))
+    const why=status===413?'This part of the package is too large to unpack.':decoderMessages.failed
+    assert.ok(text.includes('Face color map: Decompression failed · '+why),text)
+  }
+})
+
+test('the page takes a view and passes on only a hash check which was done',async()=>{
+  const view=data=>{
+    const wider=new Uint8Array(data.length+8)
+    wider.set(data,4)
+    return wider.subarray(4,4+data.length)
+  }
+  for(const [given,expected] of [[out=>view(out),false],[out=>({data:out,hashChecked:'yes'}),false],
+    [out=>({data:view(out),hashChecked:true}),true]]){
+    const {deps}=setup(),answers=[],create=deps.createWorker
+    deps.createWorker=()=>{
+      const w=create(),post=w.postMessage
+      w.postMessage=(message,transfer)=>{
+        if(message.id!==undefined)answers.push(message.hashChecked)
+        post(message,transfer)
+      }
+      return w
+    }
+    await prepareMetaHumanProject(file(compressed()),{decompress:input=>given(decompress(input)),deps})
+    assert.ok(answers.length&&answers.every(x=>x===expected),String(answers))
+  }
+})
+
+test('the error of one buffer keeps its code',async()=>{
+  const {deps}=setup(),answers=[],create=deps.createWorker
+  deps.createWorker=()=>{
+    const w=create(),post=w.postMessage
+    w.postMessage=(message,transfer)=>{
+      if(message.id!==undefined)answers.push(message)
+      post(message,transfer)
+    }
+    return w
+  }
+  const broken=async()=>{throw Object.assign(Error('broken'),{code:'busy'})}
+  await assert.rejects(prepareMetaHumanProject(file(compressed()),{decompress:broken,deps}),/Cannot import this character/)
+  assert.ok(answers.length&&answers.every(x=>x.error==='broken'&&x.code==='busy'))
+})
+
+test('without a given function the import asks for one, with its own cancel',async()=>{
+  const control=new AbortController(),made=[]
+  const {deps}=setup({decompressor:options=>{made.push(options);return decompress}})
+  await prepareMetaHumanProject(file(compressed()),{deps,signal:control.signal})
+  assert.deepEqual(made,[{signal:control.signal}])
+})
+
+// The real decompress function against a service which refuses as Companion does
+// until the permission is given.
+function permission(allow){
+  const state={granted:false,requests:[]}
+  const localFetch=async(key,url)=>{
+    state.requests.push(url)
+    return reply({permission:'decoder'},403)()
+  }
+  installCompanion({allow:name=>allow(name,state)})
+  const decompressor=({signal})=>{
+    const real=companionDecompressor({signal,deps:{web:false,localFetch}})
+    // The service stands in only for the permission, not for the unpacking.
+    return async buffer=>state.granted?decompress(buffer):real(buffer)
+  }
+  const {deps,stored}=setup({decompressor})
+  return {state,deps,stored}
+}
+async function refused(allow){
+  const view=editor(),service=permission(allow)
+  await importMetaHuman(view.ctx,view.modal,file(compressed()),{deps:service.deps})
+  const failure=view.dialogs[1]
+  assert.ok(failure.main.textContent.includes(decoderMessages.permission))
+  return {...view,...service,failure,button:press(failure,'Allow unpacking')}
+}
+
+test('the permission is asked in the click and the same file is imported again',async()=>{
+  let button,answer
+  const names=[]
+  const view=await refused((name,state)=>{
+    // Companion is asked before anything else in the click.
+    assert.equal(button.disabled,false)
+    names.push(name)
+    return new Promise(resolve=>{answer=()=>{state.granted=true;resolve(true)}})
+  })
+  button=view.button
+  const done=button.onclick()
+  assert.deepEqual(names,['decoder'])
+  assert.equal(button.disabled,true)
+  answer()
+  assert.equal(await done,true)
+  assert.equal(view.ctx.s.name,'Hero')
+  assert.deepEqual(titles(view.dialogs).slice(1),
+    [['Import failed',false],['Import MetaHuman',false],['MetaHuman imported',true]])
+})
+
+test('a refused or failed permission keeps the window and tries nothing by itself',async()=>{
+  for(const [allow,message] of [[async()=>false,/Unpacking was not allowed/],
+    [async()=>{throw Error('Allow pop-ups')},/Allow pop-ups/]]){
+    const view=await refused(allow),requests=view.state.requests.length
+    await view.button.onclick()
+    assert.match(view.failure.main.textContent,message)
+    assert.equal(view.button.disabled,false)
+    assert.equal(view.dialogs.length,2)
+    assert.ok(view.failure.dialog.open)
+    assert.equal(view.state.requests.length,requests)
+  }
+})
+
+test('a window closed while waiting starts nothing',async()=>{
+  const view=await refused(async()=>true)
+  const done=view.button.onclick()
+  view.failure.close()
+  await done
+  assert.equal(view.dialogs.length,2)
+  assert.equal(view.replaced.length,0)
 })
 
 // The memory which the browser reports. Node reports none.
@@ -421,9 +575,10 @@ const clad=()=>character({records:plain,states:{body:body5(),face:face(1)},selec
 
 // An import of a character with clothing. add stands for the step of the page
 // which wears it. answers: whether the second Worker gets to answer.
-function dressed(add,{answers=true,clothes}={}){
+function dressed(add,{answers=true,clothes,decompressor}={}){
   const view=editor(),sent=[]
   const {deps,workers}=setup({
+    ...decompressor&&{decompressor},
     createWorker:()=>{
       const second=workers.length>0,w=worker(second?{encode:async()=>assert.fail('encode'),...clothes&&{clothes}}:undefined)
       const post=w.postMessage
@@ -525,18 +680,256 @@ test('the window cannot be closed while the character opens or the clothing is p
   assert.ok(applied)
 })
 
-test('a decompressor which fails for the clothing keeps the character and names the items',async()=>{
-  let received
+// One buffer as the clothing asks for it.
+const buffer=()=>({method:3,compressor:8,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})
+
+// A garment as the reader takes it: a square of cloth, one joint and a material
+// which names its three textures. packed: its mesh and textures are compressed.
+const clothes='/Game/Characters/Hero/'
+const inside=(folder,name)=>clothes+folder+'/'+name+'.'+name
+const properties=(type,props)=>[['StructProperty',[type]],0,(w,p)=>p.props(w,props)]
+const many=values=>list(values)
+function meshBytes(){
+  const element=(name,number,attributes)=>({name,number,attributes})
+  const elements=[
+    element('Vertices',4,[['Position ',1,1,[-10,0,100, 10,0,100, 10,0,120, -10,0,120]],
+      ['SkinWeights',4,0,[[65535],[65535],[65535],[65535]]]]),
+    element('VertexInstances',4,[['VertexIndex',4,1,[0,1,2,3]],['TextureCoordinate',2,1,[0,0, 1,0, 1,1, 0,1]]]),
+    element('Triangles',2,[['VertexInstanceIndex',4,3,[0,1,2,0,2,3]]]),
+    element('PolygonGroups',1,[])]
+  const w=new Out().i32(elements.length)
+  for(const {name,number,attributes} of elements){
+    w.string(name).i32(1).i32(number).u32(2**number-1).i32(0).i32(number).i32(attributes.length)
+    for(const [attribute,type,extent,values] of attributes){
+      w.string(attribute).u32(type).u32(extent).i32(number).i32(1)
+      const size={1:12,2:8,4:4}[type]
+      if(extent){
+        w.i32(extent).i32(size).i32(values.length/(type===4?1:size/4))
+        for(const x of values)type===4?w.i32(x):w.f32(x)
+      }else{
+        // One chunk: the values, then where each element starts, its count and
+        // its room.
+        w.i32(1).i32(values.flat().length)
+        for(const x of values.flat())w.u32(x)
+        w.i32(values.length)
+        let start=0
+        for(const own of values){w.i32(start);start+=own.length}
+        for(const own of [...values,...values])w.i32(own.length)
+        w.i32(values.length).i32(0)
+      }
+      // The default value and the flags.
+      w.raw(new Uint8Array(size)).u32(32)
+    }
+  }
+  return w.done()
+}
+function meshAsset(method){
+  let names
+  const keep=[['IntProperty'],0,(w,p)=>{names=p;w.i32(0)}]
+  return asset({exports:[
+    {cls:'SkeletalMesh',name:'Mesh',props:{Kept:keep,SourceModels:many([properties('SkeletalMeshSourceModel',
+      {VertexCount:int(4),TriangleCount:int(2),MeshDescriptionBulkData:[['ObjectProperty'],0,w=>w.i32(2)]})])},
+    get tail(){
+      const w=new Out().raw(new Uint8Array(58)).i32(0).i32(1)
+      names.name(w,'root')
+      w.i32(-1).string('root').i32(1)
+      for(const x of [0,0,0,1,0,0,0,1,1,1])w.num('setFloat64',8,x)
+      return w.done()
+    }},
+    {cls:'SkeletalMeshDescriptionBulkData',name:'SkeletalMeshDescriptionBulkData_0',
+      records:[{raw:meshBytes(),method}],tail:new Uint8Array(20)}
+  ]})
+}
+function garmentFiles(folder,packed){
+  const method=packed?3:0
+  const texture=(name,pixel,props)=>textureAsset({name,width:4,height:4,payload:{method},props,
+    stored:Uint8Array.from({length:64},(_,i)=>pixel[i%4])})
+  const named=(name,target)=>properties('TextureParameterValue',{
+    ParameterInfo:properties('MaterialParameterInfo',{Name:nameValue(name)}),
+    ParameterValue:object(inside(folder,target))})
+  const one=(cls,name,props)=>asset({exports:[{cls,name,props}]})
+  const files={
+    ['WI_'+folder]:one('MetaHumanWardrobeItem','WI_'+folder,{PrincipalAsset:soft(inside(folder,'OA'))}),
+    OA:one('ChaosOutfitAsset','OA',{Cloth:many([object(inside(folder,'Mesh'))]),
+      Materials:many([properties('SkeletalMaterial',{MaterialInterface:object(inside(folder,'MI'))})])}),
+    Mesh:meshAsset(method),
+    MI:one('MaterialInstanceConstant','MI',{TextureParameterValues:many([named('Basecolor','D'),
+      named('Normal','N'),named('ORM','ORM')])}),
+    D:texture('D',[0,0,100,255]),
+    N:texture('N',[255,128,128,255],{SRGB:bool(false)}),
+    ORM:texture('ORM',[30,60,90,255],{SRGB:bool(false)})
+  }
+  return Object.fromEntries(Object.entries(files).map(([name,bytes])=>[folder+'/'+name+'.uasset',bytes]))
+}
+// One stored garment between nothing and two compressed ones. The character
+// itself is stored.
+const partlyPacked=()=>character({records:plain,states:{body:body5(),face:face(1)},
+  selections:{Outfits:inside('Plain','WI_Plain'),Tops:inside('Packed','WI_Packed'),Bottoms:inside('Other','WI_Other')},
+  info:manifest({},{bContainsClothing:true}),
+  files:{...garmentFiles('Plain',false),...garmentFiles('Packed',true),...garmentFiles('Other',true)}})
+
+// The data of the private character pack, which the wearing step imports.
+const packStubs={
+  '/src/epic/tables.js':'export default {textiles:[]}',
+  '/src/posing/solver-data.js':'export const drivers=[],twists=[],count=0,rows=0,columns=0,basis=[],packed=[],predictor=[]',
+  '/src/posing/index.js':'export const createPoser=()=>()=>{throw Error("No poser")},createBindCleanup=()=>{},loadPoseSkin=()=>{}'
+}
+// A standing box as the body, wound outward.
+const box=Float32Array.from([0,1,2,3,4,5,6,7].flatMap(i=>[i&1?.2:-.2,i&2?1.7:0,i&4?.1:-.1]))
+const boxFaces=Uint32Array.from([0,3,1,0,2,3, 4,7,6,4,5,7, 0,5,4,0,1,5, 2,7,3,2,6,7, 0,6,2,0,4,6, 1,7,5,1,3,7])
+
+// requests: what reaches the service before and after the refusal.
+const refusals={
+  library:{message:'library',requests:1},
+  permission:{message:'permission',requests:1},
+  // Status, the mesh of the first compressed garment, then nothing answers.
+  'lost Companion':{message:'companion',requests:3}
+}
+for(const [name,{message,requests}] of Object.entries(refusals))
+test('a '+name+' costs only the compressed garments, the stored one is worn with its maps',async t=>{
+  const hooks=registerHooks({load(url,context,next){
+    if(url.endsWith('.css'))return {format:'module',shortCircuit:true,source:''}
+    const stub=Object.keys(packStubs).find(end=>url.endsWith(end))
+    return stub?{format:'module',shortCircuit:true,source:packStubs[stub]}:next(url,context)
+  }})
+  t.after(()=>hooks.deregister())
+  let asked=0,buffer
+  const lost={web:false,localFetch:async(_,url)=>{
+    if(url===decoderRoute)return new Response('{"available":true}')
+    // The first buffer is unpacked, then the connection is gone.
+    if(asked>2)throw Error('offline')
+    return new Response(decompress(buffer))
+  }}
+  const answers=missing[name]??lost
+  const decompressor=({signal})=>{
+    const real=companionDecompressor({signal,deps:{...answers,localFetch:(...args)=>{
+      asked++
+      return answers.localFetch(...args)
+    }}})
+    return input=>real(buffer=input)
+  }
+  const encode=({data,width,height})=>{
+    const bytes=new Uint8Array(64)
+    bytes.set(png(width,height))
+    bytes.set([0,0,0,13],8)
+    bytes.set(data.subarray(0,4),40)
+    return {bytes,width,height}
+  }
+  const {ctx,modal,dialogs}=editor()
+  Object.assign(ctx,{body:{jointNames:['root'],parents:[-1],triangles:boxFaces},
+    model:{restPositions:box,restJoints:Float32Array.of(0,.9,0),restRotations:Float32Array.of(0,0,0,1)},
+    origin:{},files:{recovery:{changed:()=>{}}},edit:write=>write(ctx.s)})
+  const saved=[]
+  const {deps}=setup({decompressor,createWorker:()=>worker({encode}),clothing:{
+    fit:async()=>({positions:Float32Array.of(-.1,1,.11, .1,1,.11, .1,1.2,.11, -.1,1.2,.11),category:'top',
+      mask:{restored:0},skin:{joints:['root'],bindJoints:[0,.9,0],influences:1,indices:new Uint16Array(4),
+        weights:new Float32Array(4).fill(1)}}),
+    save:async bytes=>{saved.push(bytes)}
+  }})
+  assert.equal(await importMetaHuman(ctx,modal,file(partlyPacked()),{deps}),true)
+  assert.equal(ctx.s.name,'Hero')
+  assert.deepEqual(titles(dialogs),[['Import MetaHuman',false],['MetaHuman imported',true]])
+  assert.deepEqual(ctx.s.wardrobe?.items.map(item=>item.name),['Plain'])
+  const {material}=ctx.s.wardrobe.items[0].regions.whole
+  assert.ok(material.colorMap&&material.normalMap&&material.roughnessMap)
+  assert.equal(saved.length,3)
+  const text=dialogs[1].main.textContent
+  assert.ok(text.includes('Packed, Other: '+decoderMessages[message]),text)
+  assert.equal(asked,requests)
+})
+
+test('one garment buffer which cannot be unpacked costs only itself',async()=>{
+  let garments,asked=0
   const view=dressed(async(ctx,items,{read})=>{
-    await read(()=>{}).catch(e=>{received=e})
-    return {rows:[{part:'Plain shirt',read:'unread',use:'not-applied',reason:received.message}],used:[]}
-  },{clothes:async(pkg,items,{decompress})=>
-    decompress({method:3,compressor:8,rawSize:1,blocks:[{data:new Uint8Array(1),rawSize:1}]})})
+    ({garments}=await read(()=>{}))
+    return {rows:[],used:[]}
+  },{decompressor:()=>async()=>{
+    if(!asked++)throw Error('broken')
+    return new Uint8Array(1)
+  },clothes:async(pkg,items,{decompress})=>{
+    const out=[]
+    for(const name of ['first','second'])
+      try{out.push({name,length:(await decompress(buffer())).data.length})}
+      catch(e){out.push({name,reason:e.message})}
+    return out
+  }})
   assert.equal(await view.done,true)
-  assert.match(received.message,/Compressed MetaHuman data/)
+  assert.deepEqual(garments,[{name:'first',reason:'broken'},{name:'second',length:1}])
+})
+
+test('packages without compressed data ask nothing of the decompressor, with or without clothing',async()=>{
+  const deps={web:true,ensureCompanion:noRequest,localFetch:noRequest}
+  const decompressor=({signal})=>companionDecompressor({signal,deps})
+  const bare=setup({decompressor}),view=editor()
+  assert.equal(await importMetaHuman(view.ctx,view.modal,file(good()),{deps:bare.deps}),true)
+  let garments
+  const clad=dressed(async(ctx,items,{read})=>{
+    ({garments}=await read(()=>{}))
+    return {rows:[],used:[]}
+  },{decompressor})
+  assert.equal(await clad.done,true)
+  assert.equal(garments.length,1)
+})
+
+// A decompressor whose answers wait for the test. posted holds the answers
+// which reach a Worker.
+function held(){
+  const state={signals:[],waiting:[],posted:[]}
+  state.decompressor=({signal})=>{
+    state.signals.push(signal)
+    return input=>new Promise(resolve=>state.waiting.push(()=>resolve(new Uint8Array(input.rawSize))))
+  }
+  state.watch=create=>()=>{
+    const w=create(),post=w.postMessage
+    w.postMessage=(message,transfer)=>{
+      if(message.id!==undefined)state.posted.push(message.id)
+      post(message,transfer)
+    }
+    return w
+  }
+  return state
+}
+const until=async done=>{while(!done())await new Promise(resolve=>setImmediate(resolve))}
+
+test('Skip clothing ends only the clothing, and a late answer goes nowhere',async()=>{
+  const hold=held()
+  let skipped
+  const view=dressed(async(ctx,items,{read})=>{
+    const done=read(()=>{})
+    await until(()=>hold.waiting.length)
+    press(view.dialogs[0],'Skip clothing').onclick()
+    await assert.rejects(done,{name:'AbortError'})
+    skipped=true
+    return {rows:[],used:[]}
+  },{decompressor:hold.decompressor,clothes:async(pkg,items,{decompress})=>
+    decompress({method:3,compressor:8,rawSize:4,blocks:[{data:new Uint8Array(2),rawSize:4}]})})
+  view.deps.createWorker=hold.watch(view.deps.createWorker)
+  assert.equal(await view.done,true)
+  assert.ok(skipped)
   assert.equal(view.ctx.s.name,'Hero')
-  assert.ok(view.workers[1].terminated)
-  assert.ok(view.summary().includes('Plain shirt: '+received.message))
+  // Each job asked for its own decompressor with its own signal.
+  assert.deepEqual(hold.signals.map(signal=>signal.aborted),[false,true])
+  assert.notEqual(hold.signals[0],hold.signals[1])
+  hold.waiting[0]()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(hold.posted,[])
+})
+
+test('Cancel ends the reading and its decompressor, and a late answer goes nowhere',async()=>{
+  const hold=held(),{ctx,modal,dialogs,replaced}=editor()
+  const {deps,workers,log}=setup({decompressor:hold.decompressor})
+  deps.createWorker=hold.watch(deps.createWorker)
+  const done=importMetaHuman(ctx,modal,file(compressed()),{deps})
+  await until(()=>hold.waiting.length)
+  dialogs[0].close()
+  assert.equal(await done,false)
+  assert.ok(hold.signals.length===1&&hold.signals[0].aborted)
+  assert.ok(workers.length===1&&workers[0].terminated)
+  hold.waiting[0]()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(hold.posted,[])
+  assert.equal(replaced.length,0)
+  assert.deepEqual(log,[])
 })
 
 test('a step of clothing which does not load names every item and keeps the character',async t=>{
@@ -559,7 +952,7 @@ const hairReader=read=>({
 // An import of a character with a hairstyle, and with clothing unless that is
 // turned off. addHair and add stand for the steps of the page, and without
 // addHair the real one runs. answers: whether the Worker of the hair answers.
-function styled({addHair,add=wearing,clothing=true,answers=true,hair=hairReader(),save}={}){
+function styled({addHair,add=wearing,clothing=true,answers=true,hair=hairReader(),save,decompressor}={}){
   const view=editor(),sent=[],starts=[]
   const head=width=>{
     const out=new Float32Array(3*vertices)
@@ -584,6 +977,7 @@ function styled({addHair,add=wearing,clothing=true,answers=true,hair=hairReader(
       return add(ctx,items,options)
     },
     ...addHair&&{addHair},
+    ...decompressor&&{decompressor},
     hair:{skin:async()=>head(.2),save:save??(async entries=>entries.map(([,name])=>({id:name,name})))}
   })
   const source=file(character({records:plain,states:{body:body5(),face:face(1)},
@@ -728,11 +1122,48 @@ test('a failed rollback stops before clothing or a successful import summary',as
   assert.match(view.summary(),/lost wearer/)
 })
 
+// A compressed hairstyle in a package whose character is stored uncompressed.
+const packedHair=()=>hairReader(async(files,{decompress})=>{
+  const {data}=await decompress({method:3,compressor:8,rawSize:4,blocks:[{data:new Uint8Array([2,5]),rawSize:4}]})
+  return {bytes:data,strands:2,points:4,loose:0}
+})
+
+test('the hair worker unpacks through the page and uses a separate cancellation signal',async()=>{
+  const signals=[],calls=[]
+  const view=styled({hair:packedHair(),decompressor:({signal})=>{
+    signals.push(signal)
+    return async({method,blocks,rawSize})=>{
+      calls.push([method,Array.from(blocks[0].data),rawSize,signal])
+      return new Uint8Array([1,2,3,4])
+    }
+  }})
+  assert.equal(await view.done,true)
+  assert.equal(signals.length,3)
+  assert.equal(new Set(signals).size,3)
+  assert.deepEqual(calls,[[3,[2,5],4,signals[1]]])
+  assert.ok(view.ctx.s.attachments.groomHair&&view.ctx.s.attachments.groomSkin)
+  assert.equal(view.starts.length,1)
+})
+
+test('skipping a compressed hairstyle aborts its decoder but still fits clothing',async()=>{
+  const hold=held(),view=styled({hair:packedHair(),decompressor:hold.decompressor})
+  await until(()=>hold.waiting.length)
+  press(view.dialogs[0],'Skip hair').onclick()
+  assert.equal(await view.done,true)
+  assert.deepEqual(hold.signals.map(s=>s.aborted),[false,true,false])
+  assert.equal(view.starts.length,1)
+  assert.ok(!view.ctx.s.attachments.groomHair&&!view.ctx.s.attachments.groomSkin)
+  hold.waiting[0]()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.match(view.summary(),/Hair: The hair was skipped/)
+})
+
 test('a failed hairstyle keeps the character and its clothing',async t=>{
   t.mock.method(console,'error',()=>{})
   for(const [options,reason] of [
     [{hair:hairReader(async()=>{throw Error('broken')})},/Hair: broken/],
-    [{hair:hairReader(async(files,{decompress})=>decompress({}))},/Hair: Compressed MetaHuman data is not supported/],
+    [{hair:packedHair(),decompressor:()=>async()=>{throw Object.assign(Error('Decoder unavailable.'),{code:'decompressor'})}},
+      /Hair: Decoder unavailable/],
     [{addHair:async()=>{throw Error('gone')}},/Hair: The hairstyle could not be added: gone/]]){
     const view=styled(options)
     assert.equal(await view.done,true)

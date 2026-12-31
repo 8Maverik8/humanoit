@@ -66,6 +66,10 @@ test('projects and provider keys stay put whatever HUMANOIT_HOME says',()=>{
     }
     assert.equal(at({HUMANOIT_PROJECTS:target}).projects,target,platform)
     assert.throws(()=>at({HUMANOIT_PROJECTS:'Projects'}),/HUMANOIT_PROJECTS requires an absolute path/)
+    // The user's Oodle library has one folder, under the data root.
+    const oodle=path.join(base,'Humanoit','PrivateAssets','Oodle')
+    assert.equal(at({}).oodle,oodle,platform)
+    assert.equal(at({HUMANOIT_OODLE:target}).oodle,oodle,platform)
   }
 })
 
