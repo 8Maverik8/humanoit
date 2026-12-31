@@ -142,7 +142,7 @@ export function accessoryEditor(ctx,item){
         {...destination,version:destination.version+1,designs:[...destination.designs,design()]}:
         {format:accessoryFormat,id:crypto.randomUUID(),version:1,title:title.value,designs:[design()]})
       close()
-      // The new design is the last tile, so the rebuilt page must not filter or cut it off.
+      // The new design may stand past the first tiles, so the rebuilt page must not filter or cut it off.
       ctx.garmentCategory='Jewelry'
       ctx.garmentWearer='All'
       ctx.garmentCount=Infinity
