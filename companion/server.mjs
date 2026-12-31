@@ -36,9 +36,11 @@ const routes=new Map([
   ['/motion-prompt/motions',['POST']]
 ])
 // Offered only when this computer's owner configured a Projects folder.
+const presetRoute='/api/humanoit/projects/library'
 export const projectRoutes=new Map([
   ['/api/humanoit/projects',['GET','POST']],
-  ['/api/humanoit/projects/hairstyles',['GET']]
+  ['/api/humanoit/projects/hairstyles',['GET']],
+  [presetRoute,['GET','POST']]
 ])
 const forwarded=['accept','content-type','cache-control','x-forma','x-humanoit','x-project-version']
 const allowedHeaders=[...forwarded,'authorization','pragma']
@@ -139,6 +141,9 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     const token=grants.authenticate(origin,headers.authorization)
     if(!token&&status)return json(res,200,{...description,paired:false})
     if(!token)return json(res,401,{error:'Connect Humanoit Companion first.'})
+    // A live update may still be using the previous release's grant manager.
+    const permitsLibrary=()=>grants.permitsLibrary?.(token,projects)
+    if(project&&url.split('?')[0]===presetRoute&&!permitsLibrary())return denied()
     const needed=routePermissions.get(url)
     if(needed&&!grants.allows(token,needed))
       return json(res,403,{error:'Allow this in Humanoit Companion first.',permission:needed})
@@ -161,7 +166,10 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
       return request?json(res,200,{request}):json(res,429,{error:'Try again shortly.'})
     }
     if(status){
-      const current=await capabilities(feature)
+      const current={...await capabilities(feature)}
+      if(current.connection?.library&&!permitsLibrary()){
+        current.connection={...current.connection,library:grants.permitsLibrary?'approval':undefined}
+      }
       if(current.packages?.available)current.packages={...current.packages,
         release:updates?.release,updates:updates?.channel??'standalone',
         permissions:Object.keys(permissions).filter(name=>grants.allows(token,name))}

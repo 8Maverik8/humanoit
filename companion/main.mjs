@@ -58,7 +58,8 @@ export async function capabilities(key){
   // a status request that names them.
   const services={packages:{available:true,api:1,security:1,tools:true,library:libraryProtocol,lowerLeg:true,decoder:decoderApi},connection:{available:true,motion:1},keys:{available:true},wizard:{available:true,api:1},hair:{available:true},lips:{available:true}}
   const folder=projectsFolder()
-  if(folder)services.connection.projects=folderId(folder)
+  // library: saved hand and foot presets in that folder.
+  if(folder)Object.assign(services.connection,{projects:folderId(folder),library:1})
   if(!key||key==='mcp'){
     const port=await chooseBridgePort()
     services.mcp=port?{available:true,api:1,backend:'stdio',port,command:process.execPath,
@@ -75,7 +76,7 @@ export function companionServer({origins:allowed=origins(),port=5868,grants,upda
   const handlers=[]
   const folder=projectsFolder()
   const projects=folder&&projectMiddleware(folder)
-  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,projects:!!projects})
+  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,projects:folder&&folderId(folder)})
   // Adapt only the mount-prefix convention used by our local middleware.
   // The companion validates the exact route and origin before dispatch.
   const middlewares={use(prefix,handler){

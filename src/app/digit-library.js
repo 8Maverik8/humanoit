@@ -2,6 +2,13 @@ import {directLibrary} from '../platform/library-cache.js'
 import {attr,button,div,h,icon,info,pressed,span,title,titleRow,toggle,tool} from './ui.js'
 import {sharePreset} from './community-share.js'
 import './digit-library.css'
+import {projectStore} from './project-catalog.js'
+
+// One listener reaches the latest panel of each part. Closed panels are not kept.
+const panels=new Map()
+if(typeof window!=='undefined')window.addEventListener('humanoit-projects-changed',()=>{
+  for(const changed of panels.values())changed()
+})
 
 export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply,thumbnail,list,save,rename,remove}){
   const side=ctx.side,feet=part==='foot',plural=feet?'feet':'hands',label=title(part)
@@ -19,7 +26,14 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
   const saved=div('stack',div('split',count,search),own,empty)
   saved.hidden=true
   const problem=attr(info(''),{role:'alert'})
-  const retry=button('Retry',()=>reload(),'RefreshCw','link')
+  const retry=button('Retry',async()=>{
+    // A browser folder asks for access again, which needs this click.
+    if(projectStore?.library?.state==='locked'&&projectStore.projectsName){
+      try{await projectStore.authorize()}
+      catch(e){problem.textContent=e.message;return}
+    }
+    reload()
+  },'RefreshCw','link')
   const error=div('split',problem,retry)
   error.hidden=true
   function refresh(){
@@ -47,9 +61,7 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
   async function reload(){
     const version=++revision
     error.hidden=true
-    try{
-      const entries=await list()
-      if(!grid.isConnected||version!==revision)return
+    function show(entries){
       custom.length=0
       own.replaceChildren(...entries.map(item=>tile(item,true)))
       saved.hidden=!entries.length
@@ -58,15 +70,25 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
       search.value=''
       filter()
       refresh()
+    }
+    try{
+      const entries=await list()
+      if(!grid.isConnected||version!==revision)return
+      show(entries)
     }catch(e){
       if(version!==revision)return
-      saved.hidden=true
+      // What could still be read stays usable.
+      if(e.entries&&grid.isConnected)show(e.entries)
+      else saved.hidden=true
       problem.textContent=e.message||'Could not load your presets.'
       error.hidden=false
     }
   }
+  panels.set(part,()=>{if(grid.isConnected)reload()})
   function editItem(action,item){
     const deleting=action==='Delete'
+    // A save goes to the folder this dialog describes, or is refused.
+    const folder=item?item.folder:projectStore?.library?.folder
     const {dialog,main,close}=ctx.modal(action+' '+part+' preset',{cls:cls('-dialog')})
     const input=attr(h('input'),{type:'text',maxlength:64,'aria-label':'Preset name',placeholder:'Preset name'})
     input.value=item?.name??''
@@ -84,9 +106,9 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
       }
       busy(true)
       try{
-        if(deleting)await remove(item.id)
-        else if(item)await rename(item.id,input.value.trim())
-        else await save(input.value.trim(),capture(ctx.s,side))
+        if(deleting)await remove(item.id,folder,item.updated)
+        else if(item)await rename(item.id,input.value.trim(),folder,item.updated)
+        else await save(input.value.trim(),capture(ctx.s,side),folder)
         close()
         ctx.notify(label+' preset '+(deleting?'deleted':item?'renamed':'saved to My presets'))
         await reload()
@@ -94,14 +116,20 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
         busy(false)
         issue.textContent=e.message||'Could not update your presets.'
         if(!deleting)input.focus()
+        // The list shows whether a change went through.
+        reload()
       }
     },deleting?'Trash2':'Save','primary')
     dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()}
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit.click()}}
     const gesture=feet?'skin details, resting curl and toe pose':'skin details and finger pose'
-    if(deleting)main.append(h('p','','Delete “'+item.name+'”? Characters using this preset will keep their current '+plural+'.'))
-    else main.append(input,info(item?'This name is shown across projects in this browser.':
-      'Save '+target+' with shape, nails, '+gesture+'. Available to every project in this browser.'))
+    if(deleting)main.append(h('p','','Delete “'+item.name+'” from '+(folder?'the Projects folder':'this browser')+
+      '? Characters using this preset will keep their current '+plural+'.'))
+    else{
+      const where=folder?'in the Projects folder and to other browsers that use it':'in this browser'
+      main.append(input,info(item?'This name is shown across projects '+where+'.':
+        'Save '+target+' with shape, nails, '+gesture+'. Available to every project '+where+'.'))
+    }
     main.append(issue,div('modal-bottom',cancel,submit))
     if(deleting)cancel.focus()
     else input.select()
@@ -118,6 +146,8 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
       name.append(span('digit-library-description',item.description))
     }
     pick.append(thumb,name,icon('Check',12))
+    if(personal&&(projectStore?.library?.state??'none')!=='none')
+      pick.append(span('digit-library-place',item.folder?'Projects folder':'This browser'))
     const card=div(cls('-card'),pick)
     if(personal){
       const more=tool('Ellipsis',label+' preset options · '+item.name,()=>ctx.showMenu(more,[

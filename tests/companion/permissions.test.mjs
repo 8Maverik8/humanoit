@@ -274,6 +274,36 @@ test('a permission which cannot be stored is not granted',async t=>{
   await fx.refused(token)
 })
 
+test('decoder permission and preset access remain independent across restart and folder changes',async t=>{
+  const original=await grantsFile(t)
+  const folder='companion-1234567890abcdef',other='companion-1111111111111111'
+  const saved=pairing(original)
+  const plain=saved.approve(saved.begin(editor,true))
+  const both=saved.approve(saved.begin(editor,true,folder))
+  const justFolder=saved.approve(saved.begin(editor,true,folder))
+  const session=saved.approve(saved.begin(editor,false,folder))
+  const invalid=saved.approve(saved.begin(editor,true,'not-a-project-folder'))
+  for(const token of [plain,both,session,invalid]){
+    const request=saved.requestPermission(token,'decoder')
+    assert.equal(saved.approve(saved.openPermission(request).challenge),true)
+    assert.ok(saved.allows(token,'decoder'))
+    assert.equal(saved.permitsLibrary(token,folder),token===both||token===session)
+    assert.equal(saved.permitsLibrary(token,other),false)
+  }
+  const again=pairing(original)
+  for(const token of [plain,both,justFolder,session,invalid]){
+    assert.equal(again.allows(token,'decoder'),[plain,both,invalid].includes(token))
+    assert.equal(again.permitsLibrary(token,folder),[both,justFolder].includes(token))
+    assert.equal(again.permitsLibrary(token,other),false)
+  }
+  again.sessionOnly(both)
+  assert.ok(again.allows(both,'decoder')&&again.permitsLibrary(both,folder))
+  assert.equal(pairing(original).permitsLibrary(both,folder),false)
+  again.disconnect(both)
+  assert.equal(again.allows(both,'decoder'),false)
+  assert.equal(again.permitsLibrary(both,folder),false)
+})
+
 test('a hand edited file gives only listed permissions to well formed entries',async t=>{
   const entries=[
     {origin:editor,permissions:['library','look','__proto__',['decoder']]},

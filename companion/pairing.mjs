@@ -14,15 +14,23 @@ export const permissions=Object.freeze({
 })
 const names=Object.freeze(Object.keys(permissions))
 
-// A plain origin, or anything but a listed name, gives no permission.
+// Only a connection which explained the preset library may manage it,
+// and only for the Projects folder that was approved at the time.
+const validFolder=id=>typeof id==='string'&&/^companion-[a-f0-9]{16}$/.test(id)
+
+// Older entries stored the origin alone and grant no additional permissions.
 function connection(value){
   if(typeof value==='string')return {origin:value,permissions:[]}
   if(typeof value?.origin!=='string')return
   const list=Array.isArray(value.permissions)?value.permissions:[]
-  return {origin:value.origin,permissions:names.filter(name=>list.includes(name))}
+  return {origin:value.origin,permissions:names.filter(name=>list.includes(name)),
+    library:validFolder(value.library)?value.library:undefined}
 }
-// Without permissions the entry stays as older versions wrote it.
-const entry=({origin,permissions})=>permissions.length?{origin,permissions}:origin
+// Keep the original representation for a plain connection.
+function entry({origin,permissions,library}){
+  if(validFolder(library))return {origin,library,...permissions.length&&{permissions}}
+  return permissions.length?{origin,permissions}:origin
+}
 
 // Only a hash, the exact approved site and its permissions survive process
 // restarts. Keep this file outside all release directories so an update can
@@ -93,14 +101,15 @@ export function pairing(file){
     supportsRemember:!!file,
     // A server of a newer release checks that this object knows its names.
     permissions:names,
-    begin:(origin,remember=false)=>issue(pending,{kind:'connect',origin,remember:remember&&!!file},2*minute,32),
+    begin:(origin,remember=false,folder)=>issue(pending,{kind:'connect',origin,remember:remember&&!!file,
+      library:validFolder(folder)?folder:undefined},2*minute,32),
     // A new token for a connection, true for a permission. The kind of the
     // challenge decides, so neither can be had with the other.
     approve(id){
       const challenge=take(pending,id)
       if(!challenge)return
       if(challenge.kind==='permission')return allow(challenge.token,challenge.name)
-      const grant={origin:challenge.origin,permissions:[]}
+      const grant={origin:challenge.origin,permissions:[],library:challenge.library}
       if(!challenge.remember)return issue(sessions,grant,12*60*minute,64)
       const token=secret()
       update(fingerprint(token),grant)
@@ -110,6 +119,7 @@ export function pairing(file){
       const token=/^Bearer ([\w-]{43})$/.exec(authorization)?.[1]
       if(token&&origin&&find(token)?.origin===origin)return token
     },
+    permitsLibrary:(token,folder)=>!!token&&validFolder(folder)&&find(token)?.library===folder,
     allows:(token,name)=>!!token&&!!find(token)?.permissions.includes(name),
     // A connection asks, then the page which the user sees redeems the request
     // for a challenge. Only the newest request of a connection counts.
@@ -219,13 +229,13 @@ export function connectPage(res,query,origins,grants,projects=false){
   const origin=query.get('origin'),nonce=query.get('nonce')
   const remember=grants.supportsRemember&&query.get('remember')==='1'
   if(query.size!==(remember?3:2)||!origins.has(origin)||!uuid.test(nonce))return res.writeHead(400).end()
-  const challenge=grants.begin(origin,remember)
+  const challenge=grants.begin(origin,remember,projects)
   if(!challenge)return res.writeHead(429).end()
   // origin is a canonical, validated web origin. All other substitutions are
   // restricted to UUID/base64url characters. The URL never carries a grant.
   page(res,`<h1>Allow this editor to connect?</h1>
 <code>${origin}</code>
-<p id="capabilities">This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion.':''}</p>
+<p id="capabilities">This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion, and list, save, rename and delete the hand and foot presets saved there.':''}</p>
 <p role="status">Only allow a site you trust. ${remember?'This browser can reconnect after Companion restarts until you choose Disconnect in Humanoit.':'Access ends when you disconnect, quit Companion or the temporary session expires.'}</p>
 <footer><button id="cancel">Cancel</button><button id="allow">Allow connection</button></footer>`,`
 const allow=document.querySelector('#allow')
@@ -237,7 +247,7 @@ const copy=new URLSearchParams(location.hash.slice(1)).get('lang')==='zh-CN'
 if(copy){
   document.documentElement.lang='zh-CN'
   document.querySelector('h1').textContent=copy.title
-  document.querySelector('#capabilities').textContent=copy.capabilities+(${projects}?copy.projects:'')
+  document.querySelector('#capabilities').textContent=copy.capabilities+(${!!projects}?copy.projects:'')
   statusText.textContent=copy.trust+(${remember}?copy.remember:copy.temporary)
   cancel.textContent=copy.cancel
   allow.textContent=copy.allow

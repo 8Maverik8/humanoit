@@ -259,13 +259,13 @@ Hover over an After Hours card or use **Tab** to see a second view. Moving away 
 
 The [card renderer](../scripts/clothing-cards/render.mjs) photographs the editable patterns on a synthetic dress form with the included materials. It runs without a character or private swatches. From the repository root with Chrome installed, run `node scripts/clothing-cards/render.mjs` for the collection or append IDs such as `boots look-1` for individual cards. Set `CARD_OUTPUT` to a separate directory when reviewing a change.
 
-In **Hands → Shape → Hand identity**, apply Tapered almond to either hand or both. **Include finger pose** also transfers the finger bends, spread and roll. The wrist, arms, lighting and global complexion stay with the current project. **Save current** stores a reusable hand or pair in the browser on this site.
+In **Hands → Shape → Hand identity**, apply Tapered almond to either hand or both. **Include finger pose** also transfers the finger bends, spread and roll. The wrist, arms, lighting and global complexion stay with the current project. **Save current** stores a reusable hand or pair in the [Projects folder](library.md), or in the browser on this site without one.
 
 **Open crossed hands study** opens a separate Petite draft with the paired gesture, camera and lighting. Choose a standard view to leave the close-up. The example uses the optional Soft Porcelain skin. The hand controls and nails also work with procedural skin.
 
 In **Feet → Shape → Foot identity**, choose a side or both feet and apply Defined instep, Soft Porcelain, Forefoot contact or Footsie 2. Turn off **Include toe pose** to retain the current toe bends and spread. The preset leaves the character’s stance, body, global skin and accessories intact. The foot profile named Soft Porcelain works without the optional skin package. The matching full-body skin is a separate choice in Style → Skin.
 
-**Save current** stores the selected foot or the asymmetric pair in this browser for reuse across projects on the same site. The editor generates thumbnails locally using the installed character. Applying a preset copies its settings into the character, so renaming or deleting the library entry leaves existing projects unchanged.
+**Save current** stores the selected foot or the asymmetric pair in the [Projects folder](library.md) for reuse across its projects. Without a folder it stays in this browser, for projects on the same site. The editor generates thumbnails locally using the installed character. Applying a preset copies its settings into the character, so renaming or deleting the library entry leaves existing projects unchanged.
 
 **Style → Skin → Library → Soft Porcelain** downloads three maps totaling 16.9 MB. Both relief choices reuse these maps. If the download fails, choose Procedural and select the skin again to retry. A material bake needs the selected maps.
 
