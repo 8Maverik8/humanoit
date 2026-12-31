@@ -15,6 +15,8 @@ for(const [key,value] of Object.entries({qa:'1',preset:'asian',pose:'asianFitted
 const ready=()=>page.waitForFunction(()=>document.documentElement.dataset.ready==='true'&&!window.ultrahuman.loading,null,{timeout:60000})
 const panel=page.locator('.garment-inspector')
 const click=async name=>{await panel.getByRole('button',{name,exact:true}).click();await ready()}
+const worn=name=>page.waitForFunction(n=>!document.querySelector('[aria-busy=true]')&&
+  ultrahuman.s.wardrobe?.items.some(i=>i.name===n&&i.visible),name)
 const current=()=>page.evaluate(()=>{
   const w=ultrahuman.s.wardrobe
   return w.items.find(i=>i.id===w.selected)
@@ -40,7 +42,9 @@ try{
   await panel.locator('.garment-template img').evaluateAll(images=>Promise.all(images.map(i=>i.decode())))
   await shot('library')
   await click('Add Sheer tights')
-  assert.equal(await page.evaluate(()=>humanoit.sub),'Outfit')
+  await worn('Sheer tights')
+  assert.equal(await page.evaluate(()=>humanoit.sub),'Library')
+  await tab('Outfit')
   const initial=await controls()
   await tab('Library')
   assert.equal(await panel.locator('.garment-controls,.garment-layers').count(),0)
@@ -91,6 +95,8 @@ try{
   assert.deepEqual([zones.leg.damage.threshold,zones.heel.damage.threshold,zones.toe.damage.threshold],[190,210,225])
   await click('Add garment')
   await click('Add Satin garter')
+  await worn('Satin garter')
+  await tab('Outfit')
   await click('Band')
   await click('Contact')
   await click('Increase Max indentation')
@@ -109,6 +115,8 @@ try{
   await click('Remove garment')
   await click('Add garment')
   await click('Add Knife-pleated skirt')
+  await worn('Knife-pleated skirt')
+  await tab('Outfit')
   await click('Front')
   await click('Increase Across')
   assert.equal((await current()).pattern.panels[0].offsetX,1)

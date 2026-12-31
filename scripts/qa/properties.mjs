@@ -86,6 +86,9 @@ try{
   assert.equal(await read(()=>humanoit.crop),'full')
   await left.getByRole('button',{name:'Add Satin garter'}).click()
   await ready()
+  await page.waitForFunction(()=>!document.querySelector('[aria-busy=true]')&&
+    humanoit.s.wardrobe?.items.some(i=>i.name==='Satin garter'&&i.visible))
+  await sub('Outfit')
   await left.locator('.garment-pick').first().click()
   assert.equal(await title(),'Garment')
   await tool('Body')

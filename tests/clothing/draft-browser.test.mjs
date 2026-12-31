@@ -28,6 +28,9 @@ if(process.env.CLOTH_DRAFT==='1')test('Edit and undo garment pattern changes on 
     }
     await click('Add garment',page)
     await click('Add Knife-pleated skirt',page)
+    await page.waitForFunction(()=>!document.querySelector('[aria-busy=true]')&&
+      window.ultrahuman.s.wardrobe?.items.some(i=>i.name==='Knife-pleated skirt'&&i.visible))
+    await click('Outfit',page.locator('.subtabs'))
     await click('Pattern',page.locator('.garment-controls'))
     await pane.waitFor()
     await hit('front',0)

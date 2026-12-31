@@ -4,34 +4,112 @@ import {registerHooks} from 'node:module'
 import {addGarment,createWardrobe} from '../../src/clothing/wardrobe.js'
 import {templateOptions} from './project-geometry-fixture.mjs'
 
-// Stand in for styles and the data of the private character pack.
+// Stand in for styles and the data of the private character pack. The
+// outfit list also gets an in-memory store and thumbnail.
 const stubs={
   '.css':'',
   '/src/epic/tables.js':'export default {textiles:[]}',
-  '/src/posing/solver-data.js':'export const drivers=[],twists=[],count=0,rows=0,columns=0,basis=[],packed=[],predictor=[]'
+  '/src/posing/solver-data.js':'export const drivers=[],twists=[],count=0,rows=0,columns=0,basis=[],packed=[],predictor=[]',
+  'stub:storage':`export const listOutfits=async scope=>globalThis.outfits.list(scope)
+export const saveOutfit=async(...args)=>globalThis.outfits.save(...args)
+export const removeOutfit=async(...args)=>globalThis.outfits.remove?.(...args)`,
+  'stub:photo':'export const thumbnail=()=>"thumb"'
 }
-registerHooks({load(url,ctx,next){
-  const stub=Object.keys(stubs).find(end=>url.endsWith(end))
-  return stub===undefined?next(url,ctx):{shortCircuit:true,format:'module',source:stubs[stub]}
-}})
+registerHooks({
+  resolve(specifier,context,next){
+    if(context.parentURL?.endsWith('/clothing/library.js')){
+      if(specifier.endsWith('/storage.js'))return {shortCircuit:true,url:'stub:storage'}
+      if(specifier.endsWith('/photo.js'))return {shortCircuit:true,url:'stub:photo'}
+    }
+    return next(specifier,context)
+  },
+  load(url,ctx,next){
+    const stub=Object.keys(stubs).find(end=>url.endsWith(end))
+    return stub===undefined?next(url,ctx):{shortCircuit:true,format:'module',source:stubs[stub]}
+  }
+})
 
-test('a repeated click on a Library card selects the worn layer without an edit',async()=>{
+// Off unless a test needs it. The panel polls diagnostics while connected.
+let connected=false
+class Element{
+  children=[];dataset={};attrs={};style={}
+  get isConnected(){return connected}
+  classList={add(){},toggle(){}}
+  addEventListener(){}
+  adopt(nodes){
+    for(const node of nodes)if(node instanceof Element)node.parent=this
+    return nodes
+  }
+  append(...nodes){this.children.push(...this.adopt(nodes))}
+  prepend(...nodes){this.children.unshift(...this.adopt(nodes))}
+  appendChild(node){this.append(node)}
+  replaceChildren(...nodes){this.children=this.adopt(nodes)}
+  remove(){this.parent.children=this.parent.children.filter(node=>node!==this)}
+  replaceWith(node){
+    const list=this.parent.children
+    list[list.indexOf(this)]=this.parent.adopt([node])[0]
+  }
+  add(option){this.append(option)}
+  setAttribute(key,value){this.attrs[key]=value}
+  getAttribute(key){return this.attrs[key]}
+  removeAttribute(key){delete this.attrs[key]}
+  querySelector(){return this}
+  select(){}
+  focus(){}
+  get childElementCount(){return this.children.length}
+  get textContent(){return this.children.map(c=>c.textContent??c).join('')}
+  find(label){
+    if(this.attrs['aria-label']===label)return this
+    return this.children.map(c=>c.find?.(label)).find(Boolean)
+  }
+  button(text){
+    if(this.type==='button'&&this.textContent===text)return this
+    return this.children.map(c=>c.button?.(text)).find(Boolean)
+  }
+}
+function fakeDocument(t){
+  const el=()=>new Element()
+  globalThis.document={createElement:el,createElementNS:el}
+  globalThis.Option=class{constructor(label,value){this.textContent=label;this.value=value}}
+  globalThis.outfits={list:()=>[],save(){}}
+  t.after(()=>{
+    delete globalThis.document;delete globalThis.Option;delete globalThis.outfits;delete globalThis.window
+    connected=false
+  })
+}
+const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
+
+// The editor writes in place and repaints the watched fields.
+function editor(state={look:{}}){
+  const watchers=[],edits=[],shown=[]
+  const ctx={s:state,open:new Map(),shown,edits,
+    watch(fn){watchers.push(fn);fn()},
+    refresh(){for(const fn of watchers)fn()},
+    edit(write,...options){
+      edits.push(options)
+      write(ctx.s)
+      ctx.refresh()
+    },
+    clothing:{section:'Fit',showOutfit(){},prepareCard:card=>card,showWorn:id=>shown.push([id,edits.length])}}
+  return ctx
+}
+
+test('a Library click wears without a redraw and a repeat makes no edit',async()=>{
   const {wearCard,cardPreview}=await import('../../src/clothing/panel.js')
   const {garmentPresets}=await import('../../src/clothing/atelier.js')
-  let edits=0
-  const selected=[]
-  const ctx={s:{look:{}},clothing:{select:(...args)=>selected.push(args),showOutfit(){}},
-    edit(write){edits++;write(ctx.s)}}
+  const ctx=editor()
   const hoodie=garmentPresets.find(p=>p.id==='hoodie')
   wearCard(ctx,hoodie)
   const [item]=ctx.s.wardrobe.items
   wearCard(ctx,hoodie)
-  assert.deepEqual([edits,selected,ctx.s.wardrobe.items.length],[1,[[item.id,item.region]],1])
+  assert.deepEqual(ctx.edits,[[]])
+  assert.deepEqual(ctx.shown,[[item.id,1],[item.id,1]])
+  assert.equal(ctx.s.wardrobe.items.length,1)
   for(const change of [()=>item.visible=false,()=>ctx.s.look.clothing=false,()=>ctx.s.look.shade='clay']){
     change()
-    const count=edits
+    const count=ctx.edits.length
     wearCard(ctx,hoodie)
-    assert.deepEqual([edits,ctx.s.look.clothing,ctx.s.look.shade,item.visible],[count+1,true,'studio',true])
+    assert.deepEqual([ctx.edits.length,ctx.s.look.clothing,ctx.s.look.shade,item.visible],[count+1,true,'studio',true])
   }
   assert.equal(ctx.s.wardrobe.items.length,1)
 
@@ -44,10 +122,317 @@ test('a repeated click on a Library card selects the worn layer without an edit'
   wearCard(ctx,jewel)
   wearCard(ctx,jewel)
   assert.equal(ctx.s.wardrobe.items.length,3)
+  assert.equal(ctx.shown.at(-1)[0],ctx.s.wardrobe.selected)
   // A community package chooses its own ids.
   wearCard(ctx,hoodie)
   wearCard(ctx,{...jewel,id:'hoodie'})
   assert.equal(ctx.s.wardrobe.items.length,4)
+})
+
+test('an edit which the editor refuses or rolls back selects nothing',async()=>{
+  const {wearCard}=await import('../../src/clothing/panel.js')
+  const {garmentPresets}=await import('../../src/clothing/atelier.js')
+  const hoodie=garmentPresets.find(p=>p.id==='hoodie')
+  const ctx=editor()
+  // Busy editor.
+  ctx.edit=()=>{}
+  wearCard(ctx,hoodie)
+  // Rig lock or failed draw.
+  ctx.edit=write=>{write(ctx.s);ctx.s=structuredClone(ctx.s)}
+  wearCard(ctx,hoodie)
+  assert.deepEqual(ctx.shown,[])
+})
+
+test('Add all stays in the Library and New pattern still opens Outfit',async t=>{
+  fakeDocument(t)
+  const {garmentLibrary}=await import('../../src/clothing/panel.js')
+  const ctx=editor()
+  let opened=0
+  ctx.clothing.showOutfit=()=>opened++
+  const page=garmentLibrary(ctx)
+  page.button('Add all four').onclick()
+  assert.equal(ctx.s.wardrobe.items.length,4)
+  assert.deepEqual(ctx.edits,[[]])
+  assert.deepEqual(ctx.shown,[[ctx.s.wardrobe.selected,1]])
+  assert.equal(opened,0)
+  page.button('New pattern').onclick()
+  assert.equal(opened,1)
+  assert.equal(ctx.edits.at(-1)[1].panel,true)
+})
+
+test('Add block to pattern follows the selection without a redraw',async t=>{
+  fakeDocument(t)
+  const {clothingPanel}=await import('../../src/clothing/panel.js')
+  const ctx=editor({wardrobe:undefined,look:{shade:'studio'}})
+  const block=clothingPanel(ctx,null).button('Add block to pattern')
+  assert.equal(block.hidden,true)
+  ctx.s.wardrobe=createWardrobe()
+  addGarment(ctx.s.wardrobe,'custom')
+  ctx.refresh()
+  assert.equal(block.hidden,false)
+})
+
+test('Save outfit is enabled by the first piece and saves what is worn at submit',async t=>{
+  fakeDocument(t)
+  const {outfitLibrary}=await import('../../src/clothing/library.js')
+  const saved=[]
+  globalThis.outfits.save=wardrobe=>{saved.push(wardrobe);return {id:'a',name:'A',previous:[]}}
+  const ctx=editor()
+  const main=new Element()
+  Object.assign(ctx,{modal:()=>({main,close(){}}),notify(){},error:e=>{throw e}})
+  Object.assign(ctx.clothing,{committed:fn=>fn(),hasDraft:()=>false})
+  const save=outfitLibrary(ctx).button('Save outfit to library')
+  assert.equal(save.disabled,true)
+  const wardrobe=createWardrobe()
+  addGarment(wardrobe,'custom',{name:'First'})
+  ctx.s.wardrobe=wardrobe
+  ctx.refresh()
+  assert.equal(save.disabled,false)
+  save.onclick()
+  assert.equal(main.find('Outfit name').value,'First')
+  const later=ctx.s.wardrobe=createWardrobe()
+  addGarment(later,'custom',{name:'Second'})
+  await main.button('Save outfit').onclick()
+  assert.deepEqual(saved,[later])
+})
+
+test('Recent outfits takes in what was just worn and keeps the other tiles',async t=>{
+  fakeDocument(t)
+  const {outfitLibrary,switchTop}=await import('../../src/clothing/library.js')
+  const row=(id,previous=[])=>({id,name:id,thumb:'',data:{},previous})
+  let rows=[row('old'),row('kept')]
+  globalThis.outfits={
+    list:scope=>scope?rows:[],
+    save:()=>{rows=[row('new',['old']),row('kept')]}
+  }
+  connected=true
+  const wardrobe=createWardrobe()
+  addGarment(wardrobe,'custom')
+  const ctx=editor({wardrobe,look:{},hairHistoryId:'project'})
+  Object.assign(ctx,{error:e=>{throw e},notify(label){throw Error(label)}})
+  ctx.clothing.committed=fn=>fn()
+  // Changing the top needs no page.
+  ctx.edit=()=>{}
+  switchTop(ctx,'top')
+  await tick()
+  rows=[row('old'),row('kept')]
+  const page=outfitLibrary(ctx)
+  await tick()
+  const tiles=()=>['old','new','kept'].map(id=>page.find('Wear outfit · '+id))
+  const [,,kept]=tiles()
+  switchTop(ctx,'top')
+  await tick()
+  const after=tiles()
+  assert.equal(after[0],undefined)
+  assert.ok(after[1])
+  assert.equal(after[2],kept)
+  ctx.clothing.recentChanged('project')
+  await tick()
+  assert.deepEqual(tiles(),after)
+  assert.equal(page.textContent.split('newkept').length,2)
+})
+
+const row=(id,previous=[])=>({id,name:id,thumb:'',data:{},previous})
+const wornTiles=node=>node.getAttribute?.('aria-label')?.startsWith('Wear outfit · ')?
+  [node]:(node.children??[]).flatMap(wornTiles)
+const titles=page=>wornTiles(page).map(node=>node.getAttribute('aria-label').slice('Wear outfit · '.length))
+async function outfitPage(t,list,state={look:{},hairHistoryId:'project'}){
+  fakeDocument(t)
+  const {outfitLibrary}=await import('../../src/clothing/library.js')
+  globalThis.outfits.list=list
+  globalThis.window={confirm:()=>true}
+  connected=true
+  const ctx=editor(state)
+  ctx.error=e=>{throw e}
+  const page=outfitLibrary(ctx)
+  await tick()
+  // The Recent outfits section is the last on the page.
+  return {ctx,page,history:page.children.at(-1)}
+}
+
+test('Recent outfits drops what storage dropped and keeps the other tiles in place',async t=>{
+  let rows=[row('b'),row('a')]
+  const {ctx,page,history}=await outfitPage(t,scope=>scope?rows:[])
+  assert.deepEqual(titles(page),['b','a'])
+  const show=async ids=>{
+    rows=ids.map(id=>row(id))
+    ctx.clothing.recentChanged('project')
+    await tick()
+  }
+  await show(['f','e','d','c','b','a'])
+  assert.deepEqual(titles(page),['b','a','f','e','d','c'])
+  const before=wornTiles(page)
+  // Storage keeps six rows. The new one takes the place of the evicted one.
+  await show(['g','b','a','f','d','c'])
+  assert.deepEqual(titles(page),['b','a','f','g','d','c'])
+  wornTiles(page).forEach((node,i)=>{if(i!==3)assert.equal(node,before[i])})
+  assert.equal(history.hidden,false)
+  // An evicted outfit worn again gets a tile again.
+  await show(['e','g','b','a','f','d'])
+  assert.deepEqual(titles(page),['b','a','f','g','d','e'])
+  await show([])
+  assert.deepEqual(titles(page),[])
+  assert.equal(history.hidden,true)
+})
+
+test('a late answer does not bring back a removed recent outfit',async t=>{
+  const answers=[]
+  const {ctx,page,history}=await outfitPage(t,scope=>scope?new Promise(resolve=>answers.push(resolve)):[])
+  const answer=async(n,...ids)=>{
+    answers[n](ids.map(id=>row(id)))
+    await tick()
+  }
+  await answer(0,'a','b')
+  ctx.clothing.recentChanged('project')
+  ctx.clothing.recentChanged('project')
+  await answer(2,'c','b')
+  await answer(1,'b','a')
+  assert.deepEqual(titles(page),['c','b'])
+  // Asked before the trash button and answered after it.
+  ctx.clothing.recentChanged('project')
+  await page.find('Remove b from recent outfits').onclick()
+  await answer(4,'c')
+  await answer(3,'c','b')
+  assert.deepEqual(titles(page),['c'])
+  await page.find('Remove c from recent outfits').onclick()
+  await answer(5)
+  assert.equal(history.hidden,true)
+})
+
+test('Recent outfits follows the history id of the project',async t=>{
+  const removed=[]
+  const rows={one:[row('a')],two:[row('a'),row('b')]}
+  const {ctx,page}=await outfitPage(t,scope=>scope?rows[scope]:[row('saved')],{look:{}})
+  globalThis.outfits.remove=({id},scope)=>{
+    removed.push([id,scope])
+    if(scope)rows[scope]=rows[scope].filter(entry=>entry.id!==id)
+  }
+  assert.deepEqual(titles(page),['saved'])
+  const change=async id=>{
+    ctx.s.hairHistoryId=id
+    ctx.clothing.recentChanged(id)
+    await tick()
+  }
+  await change('one')
+  assert.deepEqual(titles(page),['saved','a'])
+  // Saving under a new name changes the id without a redraw.
+  await change('two')
+  assert.deepEqual(titles(page),['saved','a','b'])
+  await page.find('Remove a from recent outfits').onclick()
+  await tick()
+  assert.deepEqual(titles(page),['saved','b'])
+  await page.find('Remove saved from library').onclick()
+  assert.deepEqual(removed,[['a','two'],['saved',null]])
+  assert.deepEqual(titles(page),['b'])
+})
+
+test('an outfit tile and an After Hours card wear in place',async t=>{
+  const data=createWardrobe()
+  addGarment(data,'custom',{name:'Look'})
+  fakeDocument(t)
+  const {featuredLooks,outfitLibrary}=await import('../../src/clothing/library.js')
+  globalThis.outfits.list=()=>[{...row('look'),data}]
+  const ctx=editor()
+  const prepared=new Map()
+  let confirmed=false
+  Object.assign(ctx,{runtime:{root:{}},draw(){},repaint(){},error:e=>{throw e}})
+  Object.assign(ctx.clothing,{confirmReplace:()=>confirmed,clearTests:()=>()=>{},
+    prepareCard(card,recipe){
+      prepared.set(card,recipe)
+      return card
+    }})
+  connected=true
+  const saved=outfitLibrary(ctx)
+  await tick()
+  const tile=saved.find('Wear outfit · look')
+  const night=featuredLooks(ctx).find('Wear outfit · Midnight')
+  assert.equal(prepared.get(tile),undefined)
+  assert.equal(typeof prepared.get(night),'function')
+  const edit=ctx.edit
+  for(const pick of [tile,night]){
+    assert.ok(prepared.has(pick))
+    ctx.edit=edit
+    ctx.edits.length=ctx.shown.length=0
+    confirmed=false
+    pick.onclick()
+    assert.deepEqual([ctx.edits,ctx.shown],[[],[]])
+    confirmed=true
+    pick.onclick()
+    assert.deepEqual(ctx.edits,[[]])
+    assert.deepEqual(ctx.shown,[[ctx.s.wardrobe.selected,1]])
+    // Rig lock or failed draw.
+    ctx.edit=write=>{write(ctx.s);ctx.s=structuredClone(ctx.s)}
+    pick.onclick()
+    assert.equal(ctx.shown.length,1)
+  }
+})
+
+test('only enabled Library cards are connected, fitted pieces with a recipe',async t=>{
+  fakeDocument(t)
+  const {garmentLibrary}=await import('../../src/clothing/panel.js')
+  const {garmentPresets}=await import('../../src/clothing/atelier.js')
+  const ctx=editor()
+  // A body without head landmarks leaves some cards disabled.
+  ctx.runtime={root:{}}
+  ctx.model={tapes:{waist:{samples:[0],cm:60},hips:{cm:90}}}
+  const prepared=new Map()
+  ctx.clothing.prepareCard=(card,recipe)=>{
+    prepared.set(card,recipe)
+    return card
+  }
+  const page=garmentLibrary(ctx)
+  const seen=new Set()
+  for(const preset of garmentPresets){
+    const pick=page.find('Add '+preset.name)
+    const kind=pick.disabled?'disabled':preset.accessory?'jewelry':preset.sewn?'sewn':preset.slot?'fitted':'plain'
+    seen.add(kind)
+    assert.equal(prepared.has(pick),!pick.disabled,preset.name)
+    assert.equal(typeof prepared.get(pick),kind==='fitted'?'function':'undefined',preset.name)
+  }
+  for(const kind of ['disabled','jewelry','sewn','fitted'])assert.ok(seen.has(kind),kind)
+  const all=page.button('Add all four')
+  assert.ok(prepared.has(all))
+  assert.equal(prepared.get(all),undefined)
+})
+
+test('the workspace selects what was worn and drops waiting cards on leaving',async t=>{
+  fakeDocument(t)
+  const {clothingWorkspace}=await import('../../src/clothing/workspace.js')
+  const wardrobe=createWardrobe()
+  const first=addGarment(wardrobe,'custom'),second=addGarment(wardrobe,'custom')
+  first.region='missing'
+  const inspected=[]
+  let refreshed=0,applied=0
+  const ctx={s:{wardrobe,look:{}},tab:'Clothing',sub:'Library',pending:{},
+    inspector:{select:(...args)=>inspected.push(args)},refresh:()=>refreshed++}
+  const ui=clothingWorkspace(ctx)
+  wardrobe.selected=second.id
+  ui.showWorn(first.id)
+  assert.deepEqual([wardrobe.selected,first.region,refreshed,ctx.sub],[first.id,'whole',1,'Library'])
+  assert.deepEqual(inspected[0][1],{reveal:false})
+  ui.showWorn('gone')
+  assert.equal(refreshed,1)
+
+  const button=new Element()
+  button.onclick=()=>applied++
+  const card=ui.prepareCard(button)
+  const work=card.onclick()
+  assert.equal(card.getAttribute('aria-busy'),'true')
+  ctx.sub='Outfit'
+  ui.sync()
+  assert.equal(card.getAttribute('aria-busy'),undefined)
+  ctx.sub='Library'
+  ctx.pending=null
+  await work
+  assert.equal(applied,0)
+
+  // Selecting a worn piece syncs the workspace, which drops the waiting cards.
+  ctx.pending={}
+  const next=card.onclick()
+  ctx.sub='Outfit'
+  ui.showWorn(second.id)
+  assert.equal(card.getAttribute('aria-busy'),undefined)
+  await next
 })
 
 test('a card prepares hidden and new layers, not shown ones',async()=>{
@@ -59,25 +444,7 @@ test('a card prepares hidden and new layers, not shown ones',async()=>{
 
 test('the whole surface garment exposes Fit and a working Studio base selector',async t=>{
   const {clothingPanel}=await import('../../src/clothing/panel.js')
-  class Element{
-    children=[];dataset={};attrs={};style={}
-    classList={add(){},toggle(){}}
-    addEventListener(){}
-    append(...nodes){this.children.push(...nodes)}
-    appendChild(node){this.append(node)}
-    add(option){this.append(option)}
-    setAttribute(key,value){this.attrs[key]=value}
-    getAttribute(key){return this.attrs[key]}
-    get textContent(){return this.children.map(c=>c.textContent??c).join('')}
-    find(label){
-      if(this.attrs['aria-label']===label)return this
-      return this.children.map(c=>c.find?.(label)).find(Boolean)
-    }
-  }
-  const el=()=>new Element()
-  globalThis.document={createElement:el,createElementNS:el}
-  globalThis.Option=class{constructor(label,value){this.textContent=label;this.value=value}}
-  t.after(()=>{delete globalThis.document;delete globalThis.Option})
+  fakeDocument(t)
   const wardrobe=createWardrobe()
   const item=addGarment(wardrobe,'projectGarment',templateOptions('projectGarment'))
   const ctx={s:{wardrobe,look:{shade:'studio'}},open:new Map(),clothing:{section:'Fit'},watch(){},

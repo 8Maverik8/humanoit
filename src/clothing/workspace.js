@@ -684,6 +684,8 @@ export function clothingWorkspace(ctx){
     })
   }
   function sync(){
+    // Cards still in line belong to the Library page.
+    if(ctx.tab!=='Clothing'||ctx.sub!=='Library')library.drop()
     if(!toolbar)return
     const item=selected()
     // Removing the last layer also removes the only Stop button.
@@ -840,6 +842,17 @@ export function clothingWorkspace(ctx){
       ui.draftSelection=null
       const item=selected()
       if(item)ctx.inspector.select(garmentProperties(ctx,item.id,item.region),{reveal:false})
+    },
+    // Select what a Library card put on, without leaving the page.
+    showWorn(id){
+      const w=ctx.s.wardrobe,item=w?.items.find(i=>i.id===id)
+      if(!item)return
+      w.selected=id
+      if(!Object.hasOwn(item.regions,item.region))item.region='whole'
+      ctx.inspector.select(garmentProperties(ctx,id,item.region),{reveal:false})
+      // Without this an open Pattern pane would write its pattern into the new selection.
+      sync()
+      ctx.refresh()
     },
     select(id,region){
       const w=ctx.s.wardrobe,item=w?.items.find(i=>i.id===id)

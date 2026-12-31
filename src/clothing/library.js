@@ -12,7 +12,20 @@ async function remember(ctx){
   try{
     const thumb=ctx.clothing.committed(()=>thumbnail(ctx))
     await saveOutfit(wardrobe,thumb,hairHistoryId)
+    // The open Library page, if any, refreshes its list.
+    ctx.clothing.recentChanged?.(hairHistoryId)
   }catch{ctx.notify('Could not update recent outfits.',true)}
+}
+// Run a Library edit and leave the page open. False if the editor refused it
+// or rolled it back, which replaces the project without throwing.
+export function editInPlace(ctx,write){
+  const project=ctx.s
+  let done=false
+  ctx.edit(s=>{
+    write(s)
+    done=true
+  })
+  return done&&ctx.s===project
 }
 export function switchTop(ctx,id){
   remember(ctx)
@@ -35,19 +48,19 @@ function applyOutfit(ctx,data){
   if(!ui.confirmReplace())return
   remember(ctx)
   let restoreTests,next
-  ctx.edit(s=>{
+  const done=editInPlace(ctx,s=>{
     wearOutfit(s,data)
     // A recent look may reuse the same garment IDs. Drop the old test
     // only after the replacement has passed validation.
     next=s.wardrobe
     restoreTests=ui.clearTests()
-    ui.showOutfit()
-  },'commit',{panel:true})
+  })
   if(restoreTests&&next!==ctx.s.wardrobe){
     restoreTests()
     ctx.draw(false,false,true)
     ctx.repaint()
   }
+  if(done)ui.showWorn(ctx.s.wardrobe.selected)
 }
 export function featuredLooks(ctx){
   const looks=nightLooks.map(look=>{
@@ -60,34 +73,63 @@ export function featuredLooks(ctx){
     div('featured-looks',looks),info('Wearing an outfit replaces all clothing layers.'))
 }
 export function outfitLibrary(ctx){
-  const ui=ctx.clothing,scope=ctx.s.hairHistoryId
-  const current=ctx.s.wardrobe
+  const ui=ctx.clothing
+  // Saving under a new name changes the id without a redraw.
+  const scope=()=>ctx.s.hairHistoryId
   const recent=div('outfit-grid'),saved=div('outfit-grid')
   const history=div('stack',titleRow('Recent outfits',span('hint','This project')),recent)
   history.hidden=true
+  const shown=new Map()
   function tile(row,project){
-    const box=div('outfit-tile',card(row.name,row.thumb,()=>applyOutfit(ctx,row.data)))
+    const pick=card(row.name,row.thumb,()=>applyOutfit(ctx,row.data))
+    ui.prepareCard(pick)
+    const box=div('outfit-tile',pick)
     const remove=tool('Trash2','Remove '+row.name+' from '+(project?'recent outfits':'library'),async()=>{
       if(!window.confirm(translate('Remove “'+row.name+'” from '+(project?'recent outfits':'the library')+'? Saved projects keep their copies.')))return
       try{
-        await removeOutfit(row,project?scope:null)
-        box.remove()
-        history.hidden=!recent.childElementCount
+        await removeOutfit(row,project?scope():null)
+        if(project)showRecent()
+        else box.remove()
       }catch(e){ctx.error(e)}
     },'outfit-remove')
     box.append(remove)
     return box
   }
+  // Tiles which stay keep their place, so a second click lands on the same outfit.
+  let asked=0
+  function showRecent(){
+    const ask=++asked,id=scope()
+    if(!id)return
+    listOutfits(id).then(rows=>{
+      // A later request may answer first.
+      if(ask!==asked||!recent.isConnected)return
+      const ids=new Set(rows.map(row=>row.id)),gone=[]
+      for(const [key,box] of shown)if(!ids.has(key)){
+        shown.delete(key)
+        gone.push(box)
+      }
+      for(const row of rows){
+        if(shown.has(row.id))continue
+        const box=tile(row,true),old=gone.shift()
+        shown.set(row.id,box)
+        if(old)old.replaceWith(box)
+        else recent.append(box)
+      }
+      for(const box of gone)box.remove()
+      history.hidden=!recent.childElementCount
+    }).catch(e=>ctx.error(e))
+  }
   const save=button('Save outfit to library',()=>{
     const {main,close}=ctx.modal('Save outfit to library')
     const name=attr(h('input','hair-name'),{'aria-label':'Outfit name',maxlength:64})
-    name.value=outfitName(current)
+    name.value=outfitName(ctx.s.wardrobe)
     const submit=button('Save outfit',async()=>{
       if(!name.value.trim())return name.focus()
       submit.disabled=true
       try{
+        const {wardrobe}=ctx.s
         const thumb=ui.committed(()=>thumbnail(ctx))
-        const row=await saveOutfit(current,thumb,null,name.value)
+        const row=await saveOutfit(wardrobe,thumb,null,name.value)
         close()
         if(saved.isConnected)saved.prepend(tile(row,false))
         ctx.notify('Saved '+row.name+' for all projects in this browser.')
@@ -100,15 +142,12 @@ export function outfitLibrary(ctx){
     main.append(name,info(note),div('modal-bottom',button('Cancel',close,'','secondary'),submit))
     name.select()
   },'Save','secondary fill')
-  save.disabled=!outfitName(current)||ctx.s.look.clothing===false
+  ctx.watch(()=>{save.disabled=!outfitName(ctx.s.wardrobe)||ctx.s.look.clothing===false})
   listOutfits().then(rows=>{
     if(saved.isConnected)saved.prepend(...rows.map(row=>tile(row,false)))
   }).catch(e=>ctx.error(e))
-  if(scope)listOutfits(scope).then(rows=>{
-    if(!recent.isConnected||!rows.length)return
-    recent.append(...rows.map(row=>tile(row,true)))
-    history.hidden=false
-  }).catch(e=>ctx.error(e))
+  ui.recentChanged=id=>{if(id===scope()&&recent.isConnected)showRecent()}
+  showRecent()
   return div('stack outfit-library',titleRow('Saved outfits',span('hint','All projects')),save,
     info('Choosing an outfit replaces all current layers.'),saved,history)
 }

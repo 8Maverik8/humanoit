@@ -20,9 +20,11 @@ try{
       await forma.importAny(new File([await response.blob()],'current.ultrahuman'))
     },process.argv[2])
   }else{
+    await button('Add garment').click()
     for(const name of ['Foldover sweater','Knife-pleated skirt','Sheer tights']){
-      await button('Add garment').click()
       await button('Add '+name).click()
+      await page.waitForFunction(n=>!document.querySelector('[aria-busy=true]')&&
+        forma.s.wardrobe?.items.some(i=>i.name===n&&i.visible),name)
     }
   }
   await page.locator('nav').getByRole('button',{name:'Body',exact:true}).click()

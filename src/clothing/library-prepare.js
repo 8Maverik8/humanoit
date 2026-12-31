@@ -34,15 +34,20 @@ function profileView(card){
 // A hidden worn layer still needs a fit before it is shown again.
 export const unprepared=(items,worn)=>items.filter(item=>!worn?.some(i=>i.visible&&i.id===item.id))
 
-// Fitting is speculative. Only a still-connected, explicitly chosen card
-// gets to run the original undoable edit against the current project.
+// Fitting is speculative. Only an explicitly chosen card gets to run its
+// undoable edit. Clicked cards wait in line and are worn in click order.
 export function prepareLibrary(ctx){
   const capacity=Math.max(1,Math.min(4,(navigator.hardwareConcurrency||4)-1))
   const fits=libraryCache(undefined,capacity)
-  let programs,stage,pending
+  let programs,stage,queue=[]
+  const open=()=>ctx.tab==='Clothing'&&ctx.sub==='Library'
+  // A new array tells a running worker to stop.
+  function drop(){
+    for(const {card} of queue)card.removeAttribute('aria-busy')
+    queue=[]
+  }
   function clear(){
-    pending?.card.removeAttribute('aria-busy')
-    pending=null
+    drop()
     fits.clear()
     programs?.dispose()
     programs=stage=null
@@ -55,69 +60,86 @@ export function prepareLibrary(ctx){
     }
     return programs
   }
+  async function work(){
+    const list=queue
+    // An edit is ignored while a task loads, and would join an unfinished drag.
+    const busy=()=>list===queue&&open()&&(ctx.loading||ctx.pending)
+    const stopped=()=>{
+      if(list===queue&&!open())drop()
+      return list!==queue
+    }
+    while(list.length){
+      while(busy())await new Promise(resolve=>setTimeout(resolve,50))
+      if(stopped())return
+      const {card,prepare,apply}=list[0]
+      if(prepare){
+        try{
+          // Give the browser a chance to paint the selection before
+          // starting a cold recipe.
+          await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
+          if(stopped())return
+          await prepare()
+        }catch(error){
+          // A blocked worker or missing driver extension must not make a
+          // previously wearable piece inaccessible. Use the normal live fit.
+          console.warn('Preparing clothing on demand.',error)
+        }
+        while(busy())await new Promise(resolve=>setTimeout(resolve,50))
+        if(stopped())return
+      }
+      list.shift()
+      card.removeAttribute('aria-busy')
+      try{apply()}catch(error){ctx.error(error)}
+    }
+  }
   function connect(card,recipe){
     const apply=card.onclick
-    const profile=profileView(card)
-    let ready,timer
-    function valid(project){
-      return card.isConnected&&ctx.s===project&&ctx.tab==='Clothing'&&ctx.sub==='Library'&&!ctx.loading
-    }
-    function prepare(){
-      if(ready)return ready
-      const items=recipe().items.filter(item=>item.visible)
-      const fresh=unprepared(items,ctx.s.wardrobe?.items)
-      // Start both before awaiting either. No garment IDs, motion bakes or
-      // project state are committed by merely hovering over the library.
-      const shaders=shadersForStage().warm(items)
-      const {model}=ctx,body=ctx.runtime.root
-      let work
-      if(!ctx.motion.active&&!ctx.motion.dynamic){
-        // The torn knit in Plum presses on a small area of the leg. Fit
-        // against the same indentation, without advancing the live solver.
-        const frame=hasContacts({items})?createDynamics(body,model).garments(
-          model,ctx.s.dynamics,prepareContacts({items},undefined,model)):model
-        work=fits.prepare(body,model,fresh,frame)
+    let timer,prepare
+    if(recipe){
+      const profile=profileView(card)
+      prepare=()=>{
+        const items=recipe().items.filter(item=>item.visible)
+        const fresh=unprepared(items,ctx.s.wardrobe?.items)
+        // Start both before awaiting either. No garment IDs, motion bakes or
+        // project state are committed by merely hovering over the library.
+        const shaders=shadersForStage().warm(items)
+        const {model}=ctx,body=ctx.runtime.root
+        let fitting
+        if(!ctx.motion.active&&!ctx.motion.dynamic){
+          // The torn knit in Plum presses on a small area of the leg. Fit
+          // against the same indentation, without advancing the live solver.
+          const frame=hasContacts({items})?createDynamics(body,model).garments(
+            model,ctx.s.dynamics,prepareContacts({items},undefined,model)):model
+          fitting=fits.prepare(body,model,fresh,frame)
+        }
+        return Promise.all([fitting,shaders])
       }
-      ready=Promise.all([work,shaders])
-      return ready
+      const warm=()=>{
+        clearTimeout(timer)
+        profile.show()
+        timer=setTimeout(()=>{
+          if(queue.length||!card.isConnected||!open()||ctx.loading)return
+          try{prepare().catch(()=>{})}catch{}
+        },80)
+      }
+      card.onpointerenter=event=>{if(event.pointerType!=='touch')warm()}
+      card.onpointerleave=card.onblur=()=>{
+        clearTimeout(timer)
+        profile.hide()
+      }
+      card.onfocus=()=>{if(card.matches(':focus-visible'))warm()}
     }
-    function warm(){
+    // A held Enter repeats the click, with no detail to tell it from a first one.
+    card.onkeydown=event=>{if(event.repeat&&event.key==='Enter')event.preventDefault()}
+    card.onclick=event=>{
       clearTimeout(timer)
-      profile.show()
-      timer=setTimeout(()=>{
-        if(pending||!valid(ctx.s))return
-        try{prepare().catch(()=>{ready=null})}catch{ready=null}
-      },80)
-    }
-    card.onpointerenter=event=>{if(event.pointerType!=='touch')warm()}
-    card.onpointerleave=card.onblur=()=>{
-      clearTimeout(timer)
-      profile.hide()
-    }
-    card.onfocus=()=>{if(card.matches(':focus-visible'))warm()}
-    card.onclick=async()=>{
-      clearTimeout(timer)
-      if(pending?.card===card||!valid(ctx.s))return
-      const project=ctx.s,request={card}
-      pending?.card.removeAttribute('aria-busy')
-      pending=request
+      // Skip the second click of a double click and a card which already waits.
+      if(event?.detail>1||queue.some(entry=>entry.card===card)||!open()||ctx.loading)return
+      if(!prepare&&!queue.length&&!ctx.pending)return apply()
       card.setAttribute('aria-busy','true')
-      try{
-        // Give the browser a chance to paint the selection before starting
-        // a cold recipe. A card already prepared by hover can apply now.
-        if(!ready)await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
-        if(pending===request&&valid(project))await prepare()
-      }catch(error){
-        // A blocked worker or missing driver extension must not make a
-        // previously wearable piece inaccessible. Use the normal live fit.
-        console.warn('Preparing clothing on demand.',error)
-      }
-      if(pending!==request)return
-      card.removeAttribute('aria-busy')
-      pending=null
-      if(valid(project))apply()
+      if(queue.push({card,prepare,apply})===1)return work()
     }
     return card
   }
-  return {connect,read:fits.read,clear,warmStockings:items=>shadersForStage().warmStockings(items)}
+  return {connect,drop,read:fits.read,clear,warmStockings:items=>shadersForStage().warmStockings(items)}
 }
