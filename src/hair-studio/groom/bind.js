@@ -121,7 +121,8 @@ function bindStrands(groom,reference,faces,bvh,rings,distances){
     for(let n=0;n<watched.length;n++){
       const vertex=watched[n],i=3*vertex
       const x=current[i]-applied[i],y=current[i+1]-applied[i+1],z=current[i+2]-applied[i+2]
-      if(moved[vertex]=x*x+y*y+z*z>still*still?1:0){
+      moved[vertex]=x*x+y*y+z*z>still*still?1:0
+      if(moved[vertex]){
         applied[i]=current[i];applied[i+1]=current[i+1];applied[i+2]=current[i+2]
         any=true
       }
