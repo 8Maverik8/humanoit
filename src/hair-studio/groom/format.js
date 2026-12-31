@@ -59,6 +59,7 @@ export function encodeGroom({offsets,positions,radii,group}){
   data.group.set(group)
   checkData(data,strands,points)
   // Integer arrays wrap or truncate silently, so compare with the source.
+  for(let i=0;i<=strands;i++)if(data.offsets[i]!==offsets[i])throw Error('Invalid groom offsets')
   for(let i=0;i<strands;i++)if(data.group[i]!==group[i])throw Error('Invalid groom group')
   const head=new DataView(bytes.buffer)
   head.setUint32(0,magic,true)
@@ -71,8 +72,6 @@ export function encodeGroom({offsets,positions,radii,group}){
 export function decodeGroom(input){
   let bytes=input instanceof Uint8Array?input:new Uint8Array(input)
   if(bytes.byteLength<header)throw Error('Invalid groom file')
-  // Typed views need alignment. Copy only when the caller's slice lacks it.
-  if(bytes.byteOffset%4)bytes=new Uint8Array(bytes)
   const head=new DataView(bytes.buffer,bytes.byteOffset,header)
   if(head.getUint32(0,true)!==magic)throw Error('Invalid groom file')
   if(head.getUint32(4,true)!==version)throw Error('Unsupported groom version')
@@ -80,6 +79,8 @@ export function decodeGroom(input){
   if(head.getUint32(16,true))throw Error('Unsupported groom flags')
   checkCounts(strands,points)
   if(bytes.byteLength!==size(strands,points))throw Error('Invalid groom length')
+  // Only copy unaligned slices after checking the declared size.
+  if(bytes.byteOffset%4)bytes=new Uint8Array(bytes)
   const data=sections(bytes.buffer,bytes.byteOffset,strands,points)
   checkData(data,strands,points)
   return {strands,points,segments:points-strands,...data}

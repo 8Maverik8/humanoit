@@ -11,7 +11,7 @@ import {digest} from '../platform/web/projects.js'
 import {CommandError} from './errors.js'
 import {commitCurl,curlStroke} from '../hair-studio/lock-curl.js'
 import {settingNames} from './groom-protocol.js'
-import {removeGroom} from '../hair-studio/groom/project.js'
+import {importedGroomInputs,removeGroom} from '../hair-studio/groom/project.js'
 
 const zones=['all','fringe','sides','back']
 const revisions=new WeakMap()
@@ -19,8 +19,8 @@ const revisions=new WeakMap()
 // Revisions are local to the mounted character. Never send asset IDs, source
 // archives or brush history to the assistant to implement optimistic edits.
 function revision({s}){
-  const {hair,hairColor,groom,head,showHair,grooms}=s.look
-  const key=JSON.stringify([hair,hairColor,groom,head,showHair,s.attachments.groom?.id,s.attachments.groomHair?.id,grooms])
+  const {hair,hairColor,groom,head,showHair}=s.look
+  const key=JSON.stringify([hair,hairColor,groom,head,showHair,s.attachments.groom?.id,importedGroomInputs(s)])
   if(revisions.get(s)?.key!==key)revisions.set(s,{key,id:crypto.randomUUID()})
   return revisions.get(s).id
 }

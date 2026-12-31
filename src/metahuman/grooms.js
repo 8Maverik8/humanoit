@@ -12,7 +12,8 @@ import {HEAD} from '../head/archive.js'
 // head miss its round surface by far less, and an author may sink the roots a
 // little. Single strands can start further out, inside gathered hair, so those
 // beyond looseGap are only counted.
-const maxMedian=.002,looseGap=.005
+// Root distances are stored as float32. Use the same precision at the cutoffs.
+const maxMedian=Math.fround(.002),looseGap=Math.fround(.005)
 
 // The files of the hairstyle of an opened package. They are copies, so the
 // package can be let go. used: their entries.
@@ -45,7 +46,8 @@ export function hairFiles(pkg,item){
 // scale of that group, so in metres. The stored positions are divided by it
 // again, the radii are not. loose counts the roots which are away from the head.
 export async function readHairstyle(files,{target,scale,decompress,hash}){
-  if(!(Number.isFinite(scale)&&scale>0&&target?.length===3*HEAD))throw Error('The scale of the head is not usable.')
+  if(!(Number.isFinite(scale)&&scale>0&&target?.length===3*HEAD&&target.every(Number.isFinite)))
+    throw Error('The scale of the head is not usable.')
   const take=key=>{
     const bytes=files[key]
     files[key]=undefined

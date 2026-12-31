@@ -412,6 +412,8 @@ test('a second selection which could be hair and was not read stops the hairstyl
     'unexpected item':picked({SlotName:hair,SelectedItem:item(int(1))}),
     'selected item as a name':picked({SlotName:hair,SelectedItem:nameValue('B')}),
     'selected item as a number':picked({SlotName:hair,SelectedItem:int(1)}),
+    'missing slot name':picked({SelectedItem:other}),
+    'empty slot name':picked({SlotName:nameValue('None'),SelectedItem:other}),
     'slot name':picked({SlotName:odd,SelectedItem:other}),
     'selection':struct('SlotSelection',{Selection:odd}),
     'unexpected selection':struct('SlotSelection',{Selection:int(1)})
@@ -419,6 +421,7 @@ test('a second selection which could be hair and was not read stops the hairstyl
   for(const [name,second] of Object.entries(cases)){
     const out=await worn([choice('A'),second])
     assert.equal(out.hairItem,null,name)
+    assert.deepEqual(out.garmentItems,[],name)
     assert.deepEqual(hairRows(out),[[path('A'),lost]],name)
     const alone=await worn([second])
     assert.equal(alone.hairItem,null,name)

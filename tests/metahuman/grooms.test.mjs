@@ -116,7 +116,7 @@ test('the radii keep the authored width at any scale',async()=>{
 })
 
 test('an unusable scale or target is refused',async()=>{
-  for(const change of [{scale:0},{scale:NaN},{scale:Infinity},{target:new Float32Array(3)}])
+  for(const change of [{scale:0},{scale:NaN},{scale:Infinity},{target:new Float32Array(3)},{target:moved(1).fill(NaN,0,1)}])
     await assert.rejects(readHairstyle(hairFiles(open(),item),{target:moved(1),scale:1,decompress,...change}),
       {message:'The scale of the head is not usable.'})
 })
@@ -170,6 +170,7 @@ test('a wrong number of roots is refused',async()=>{
 
 test('a median above 2 mm is refused, one below is not',async()=>{
   assert.equal((await read({strands:crowd(20,0,0,.0019)})).loose,0)
+  assert.equal((await read({strands:crowd(20,1,.005,.002)})).loose,0)
   await assert.rejects(read({strands:crowd(20,0,0,.0021)}),
     {message:'At least half of the roots are more than 2 mm from the head in the file.'})
 })

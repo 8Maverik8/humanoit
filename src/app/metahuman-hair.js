@@ -8,7 +8,7 @@ import {headLandmarks} from '../epic/head-landmarks.js'
 
 const runtime={
   skin:captureSkin,
-  save:async(...args)=>(await import('./storage.js')).saveAsset(...args)
+  save:async(...args)=>(await import('./storage.js')).saveGroomAssets(...args)
 }
 
 const skipped='The hair was skipped.'
@@ -51,16 +51,15 @@ export async function addMetaHumanHair(ctx,item,{start=ctx.s,read,signal=new Abo
         throw plain(e.message)
       }
       check()
-      const files=[]
       // The panel shows the first name.
-      for(const [bytes,name] of [[hair.bytes,clothingName(item)],[encodeSkin(skin),'skin.hgsk']]){
-        try{files.push(await tools.save(bytes,name,{origin:'mhpkg'}))}
-        catch{
-          check()
-          throw plain('Could not store the hairstyle. Check browser storage space.')
-        }
+      const entries=[[hair.bytes,clothingName(item)],[encodeSkin(skin),'skin.hgsk']]
+      let files
+      try{files=await tools.save(entries,signal)}
+      catch{
         check()
+        throw plain('Could not store the hairstyle. Check browser storage space.')
       }
+      check()
       onApply?.()
       const before=ctx.snapshot(),next=ctx.snapshot()
       next.attachments={...next.attachments,[groomSlots.hair]:files[0],[groomSkin]:files[1]}
@@ -83,6 +82,8 @@ export async function addMetaHumanHair(ctx,item,{start=ctx.s,read,signal=new Abo
         (loose?' '+loose+' of '+strands+' strands start more than 5 mm from the head, as in gathered hair.':''))],used:hair.used}
     }catch(e){out=none(signal.aborted?skipped:failed(e))}
   })
-  if(broken)throw broken
+  // A failed rollback leaves no known wearer for the clothing stage.
+  if(broken)throw Object.assign(Error('Could not restore the imported character. '+broken.message,{cause:broken}),
+    {code:'hair-restore'})
   return out
 }

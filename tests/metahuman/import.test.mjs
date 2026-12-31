@@ -197,6 +197,13 @@ test('a crashed Worker is reported',async()=>{
   await assert.rejects(prepareMetaHumanProject(file(good()),{deps:crashed}),/Close other projects/)
 })
 
+test('a worker which cannot receive the package is terminated',async()=>{
+  let terminated=false
+  const deps={createWorker:()=>({terminate(){terminated=true},postMessage(){throw Error('Failed to send')}})}
+  await assert.rejects(prepareMetaHumanProject(file(good()),{deps}),/Failed to send/)
+  assert.equal(terminated,true)
+})
+
 // Just enough of a document for the dialogs.
 function element(tag){
   const listeners={}
@@ -577,7 +584,7 @@ function styled({addHair,add=wearing,clothing=true,answers=true,hair=hairReader(
       return add(ctx,items,options)
     },
     ...addHair&&{addHair},
-    hair:{skin:async()=>head(.2),save:save??(async(bytes,name)=>({id:name,name}))}
+    hair:{skin:async()=>head(.2),save:save??(async entries=>entries.map(([,name])=>({id:name,name})))}
   })
   const source=file(character({records:plain,states:{body:body5(),face:face(1)},
     instance:fullSelections({Hair:hairPath,...clothing&&{Outfits:shirtPath}}),info:manifest({},{bContainsGrooms:true}),
@@ -696,6 +703,29 @@ test('hair without clothing',async()=>{
   assert.equal(view.workers.length,2)
   assert.ok(view.ctx.s.attachments.groomHair&&view.ctx.s.attachments.groomSkin)
   assert.match(view.summary(),/Carried over.*Hair: 2 strands, 4 points\./)
+})
+
+test('a project switch during the hair step cannot put the clothing on the next project',async()=>{
+  const other={name:'Other'}
+  const view=styled({save:async()=>{
+    view.ctx.s=other
+    view.ctx.origin={}
+    return {id:'late'}
+  }})
+  assert.equal(await view.done,false)
+  assert.equal(view.ctx.s,other)
+  assert.equal(view.starts.length,0)
+  assert.match(view.summary(),/open project changed/)
+})
+
+test('a failed rollback stops before clothing or a successful import summary',async t=>{
+  t.mock.method(console,'error',()=>{})
+  const view=styled()
+  view.ctx.setup=async(state,{restore})=>{throw Error(restore?'lost wearer':'cannot attach')}
+  assert.equal(await view.done,false)
+  assert.equal(view.starts.length,0)
+  assert.equal(view.dialogs[1].title,'Import failed')
+  assert.match(view.summary(),/lost wearer/)
 })
 
 test('a failed hairstyle keeps the character and its clothing',async t=>{

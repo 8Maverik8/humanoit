@@ -316,10 +316,13 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
         const selection=choice?.SelectedItem
         const picked=selection?.PrincipalAssetOrExternalWardrobeItem
         const path=(typeof picked?.Asset==='string'?picked.Asset:picked)??'None'
+        // An item without a slot might be another hairstyle. It cannot be
+        // treated as clothing under a made-up "None" slot either.
+        const noSlot=(!slot||slot==='None')&&path!=='None'&&path!=='None.None'
         const unexpected=!plain(element)||typeof slot!=='string'||typeof path!=='string'||
-          selection!==undefined&&!plain(selection)
+          noSlot||selection!==undefined&&!plain(selection)
         if(item===wearer)unsureHair||=hidesHair(instance.unread,i,slot)||choice!==undefined&&!plain(choice)||
-          unexpected&&(typeof slot!=='string'||slot==='Hair'||!plain(element))
+          unexpected&&(noSlot||typeof slot!=='string'||slot==='Hair'||!plain(element))
         if(unexpected){
           partial=true
           add('slot selection','unread','not-applied',source,'Unexpected data.')

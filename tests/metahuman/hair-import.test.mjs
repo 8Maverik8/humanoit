@@ -36,7 +36,7 @@ const hair={bytes:Uint8Array.of(1,2),strands:99,points:2500,loose:0,used:['Hero/
 function setup(changes={}){
   const saved=[],asked=[]
   const deps={skin:async()=>headOf(.2),
-    save:async(bytes,name)=>{saved.push([name,bytes]);return {id:'g'+saved.length,name}},
+    save:async entries=>entries.map(([bytes,name])=>{saved.push([name,bytes]);return {id:'g'+saved.length,name}}),
     ...changes}
   const read=async request=>{asked.push(request);return {hair}}
   return {deps,read,saved,asked}
@@ -64,13 +64,15 @@ test('the hairstyle, its skin and its settings reach the project together',async
   assert.deepEqual(out.used,hair.used)
 })
 
-test('both files are stored as coming from a package',async()=>{
-  const {ctx}=editor(),kept=[]
-  await run(ctx,setup({save:async(bytes,name,meta)=>{
-    kept.push([name,meta])
-    return {id:name,name,...meta}
-  }}))
-  assert.deepEqual(kept,[['Long',{origin:'mhpkg'}],['skin.hgsk',{origin:'mhpkg'}]])
+test('both files use one cancellable save',async()=>{
+  const {ctx}=editor(),skip=new AbortController(),made=setup()
+  const save=made.deps.save,calls=[]
+  made.deps.save=async(entries,signal)=>{
+    calls.push([entries.map(([,name])=>name),signal])
+    return save(entries)
+  }
+  await run(ctx,made,{signal:skip.signal})
+  assert.deepEqual(calls,[[['Long','skin.hgsk'],skip.signal]])
 })
 
 test('it makes no Undo step, and Reset returns to the character with its hair',async()=>{
@@ -108,16 +110,11 @@ for(const stage of ['capturing','reading','saving'])test('Skip hair while '+stag
   unchanged(ctx,log,before)
 })
 
-test('a failed save of either file adds nothing',async()=>{
-  for(const failing of ['Long','skin.hgsk']){
-    const {ctx,log}=editor(),before=ctx.snapshot()
-    const made=setup({save:async(bytes,name)=>{
-      if(name===failing)throw Error('quota')
-      return {id:'g',name}
-    }})
-    notAdded(await run(ctx,made),'Could not store the hairstyle. Check browser storage space.')
-    unchanged(ctx,log,before)
-  }
+test('a failed save adds neither file',async()=>{
+  const {ctx,log}=editor(),before=ctx.snapshot()
+  const made=setup({save:async()=>{throw Error('quota')}})
+  notAdded(await run(ctx,made),'Could not store the hairstyle. Check browser storage space.')
+  unchanged(ctx,log,before)
 })
 
 test('a failure of the reading is told in its own words, one of the page with a prefix',async()=>{

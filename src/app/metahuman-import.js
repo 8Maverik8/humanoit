@@ -40,7 +40,8 @@ function readInWorker(request,{signal,onProgress,createWorker}){
       event?.preventDefault?.()
       end(reject,Error(unreadable))
     }
-    worker.postMessage(request)
+    try{worker.postMessage(request)}
+    catch(e){end(reject,e)}
   })
 }
 
@@ -227,6 +228,8 @@ export async function importMetaHuman(ctx,modal,file,options={}){
       const again=(request,signal,onProgress)=>readInWorker({file,...request},{signal,onProgress,
         createWorker:tools.createWorker})
       if(hair){
+        // Applying hair replaces the state but keeps the project origin.
+        const origin=ctx.origin
         // Closing the window leaves out the clothing too, which would go on unseen.
         stopWith({abort(){skipHair.abort();skipClothing.abort()}})
         cancel.textContent='Skip hair'
@@ -237,10 +240,12 @@ export async function importMetaHuman(ctx,modal,file,options={}){
           made=await tools.addHair(ctx,hair,{signal:skipHair.signal,deps:options.deps?.hair,start:ctx.s,
             read:request=>again({hair:request},skipHair.signal),onApply:()=>stopWith(null)})
         }catch(e){
+          if(e.code==='hair-restore')throw e
           console.error(e)
           made={used:[],rows:[{part:'Hair',read:'unread',use:'not-applied',source:hair.slice(0,300),
             reason:('The hairstyle could not be added: '+e.message).slice(0,300)}]}
         }
+        if(ctx.origin!==origin)throw Error(changed)
         report=withRead(report,[{slot:'Hair',item:hair}],made,'packaged hair')
       }
       if(garments.length){

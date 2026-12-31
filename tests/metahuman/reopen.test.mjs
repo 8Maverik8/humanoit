@@ -19,7 +19,7 @@ registerHooks({load(url,ctx,next){
   return next(url,ctx)
 }})
 const {project}=await import('../../src/app/models.js')
-const {saveAsset,getAsset,bundle,readProject,normalizeProject,assemblyProjectFiles,
+const {saveAsset,saveGroomAssets,getAsset,bundle,readProject,normalizeProject,assemblyProjectFiles,
   assemblyIncludesProject}=await import('../../src/app/storage.js')
 const {schemasFor,prepareMigration}=await import('../../src/character/project-migration.js')
 const {addMetaHumanHair}=await import('../../src/app/metahuman-hair.js')
@@ -30,18 +30,46 @@ const {HEAD}=await import('../../src/head/archive.js')
 
 // The asset store of the browser.
 const assets=new Map()
+let beforeCommit
 globalThis.indexedDB={open(){
   const request={result:{transaction(){
-    const tx={objectStore:()=>({
-      put:(value,key)=>{assets.set(key,value.slice());return {}},
+    const pending=new Map()
+    let aborted=false
+    const tx={abort(){aborted=true},objectStore:()=>({
+      put:(value,key)=>{pending.set(key,value.slice());return {}},
       get:key=>({result:assets.get(key)?.slice()})
     })}
-    queueMicrotask(()=>tx.oncomplete())
+    queueMicrotask(()=>{
+      beforeCommit?.(tx,pending)
+      if(aborted)return tx.onabort?.()
+      for(const [key,value] of pending)assets.set(key,value)
+      tx.oncomplete()
+    })
     return tx
   }}}
   queueMicrotask(()=>request.onsuccess())
   return request
 }}
+
+test('skipping hair or running out of space rolls back both writes and keeps shared assets',async t=>{
+  const entries=[[Uint8Array.of(1),'Hair'],[Uint8Array.of(2),'skin.hgsk']]
+  assets.clear()
+  await saveAsset(entries[0][0],'Existing hair')
+  const previous=new Map(assets)
+  t.after(()=>{beforeCommit=undefined})
+  for(const cancel of [true,false]){
+    const skip=new AbortController()
+    let writes
+    beforeCommit=(transaction,pending)=>{
+      writes=pending.size
+      if(cancel)skip.abort()
+      else transaction.abort()
+    }
+    await assert.rejects(saveGroomAssets(entries,skip.signal))
+    assert.equal(writes,2)
+    assert.deepEqual(assets,previous)
+  }
+})
 
 const body={base:new Float32Array(3*vertices),basis:new Float32Array(0),basisIds:new Uint16Array(0),
   basisOffsets:new Uint32Array(vertices+1),rawNames:['a'],jointRotation:new Float32Array(4*bones),

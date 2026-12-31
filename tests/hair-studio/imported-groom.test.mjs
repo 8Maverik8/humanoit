@@ -66,6 +66,8 @@ test('encoding refuses each broken rule',()=>{
   refuse(s=>{s.offsets[2]=5},/offsets/)
   refuse(s=>{s.offsets[1]=1},/two points/)
   refuse(s=>{s.offsets[1]=7},/two points/)
+  for(const value of [3.5,2**32+3,-(2**32)+3])
+    refuse(s=>{s.offsets=[0,value,6]},/offsets/)
   for(const value of [NaN,Infinity,10.5])refuse(s=>{s.positions[4]=value},/position/)
   for(const value of [NaN,-1e-6,.0051])refuse(s=>{s.radii[2]=value},/radius/)
   for(const value of [70000,-1,1.5])
