@@ -1,3 +1,4 @@
+import {withoutExternalPressure} from '../dynamics/external-pressure.js'
 import {createLegLift} from '../extremities/lift.js'
 import {createToeRelax} from '../extremities/relax.js'
 import {restProfile} from '../extremities/rest-profile.js'
@@ -9,7 +10,7 @@ export function footLift(ctx){
   let leg,target,phase=0,request=0,last=0,source,lift,relax,surface
   const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
   function bind(frame,drag=false){
-    source=frame
+    source=withoutExternalPressure(frame)
     lift=createLegLift(ctx.body,source)
     relax=createToeRelax(ctx.body,source)
     if(!drag||!surface){
@@ -29,7 +30,7 @@ export function footLift(ctx){
     const {base,delta}=surface
     for(let i=0;i<base.length;i++)delta[i]=frame.positions[i]-base[i]
     ctx.clothing.previewSurface(surface,frame)
-    ctx.stage.update(frame,{...ctx.s.look,bodyEditing:true},false,!full)
+    ctx.stage.update(ctx.dynamics.pressureSurface(frame),{...ctx.s.look,bodyEditing:true},false,!full)
   }
   function cancel(redraw=true){
     if(!leg)return
@@ -38,7 +39,7 @@ export function footLift(ctx){
     leg=target=null
     const frame=source
     lift=relax=source=surface=null
-    if(redraw)ctx.stage.update(frame,ctx.s.look)
+    if(redraw)ctx.stage.update(ctx.dynamics.pressureSurface(frame),ctx.s.look)
   }
   function step(now){
     request=0

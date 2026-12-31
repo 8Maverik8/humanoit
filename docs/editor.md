@@ -286,3 +286,10 @@ Import local photographs or HDR/EXR panoramas, adjust lighting and camera calibr
 ## Optional synthetic viewport comparison
 
 Open the editor URL with `?syntheticComparison=1` (or append `&syntheticComparison=1` to existing parameters). The **Synthetic comparison** button opens an opt-in split view with a deterministic color treatment, not a quality enhancement. Select **Compare**, adjust the strength or Original/Treated split, and optionally follow settled viewport changes. Camera or pose changes immediately discard the old comparison; **Original** or Esc stops it. Removing the query parameter restores the normal editor. The feature only reads pixels from the current viewport canvas; it does not alter the project, textures, render pipeline or exports.
+
+
+## Experimental external pressure
+
+In **Dynamics → Probe**, enabling **Show probe** reveals **Probe transparency**. 0% is solid, 100% is hidden; the probe still indents the surface. Transparency is visual-only.
+
+Open **Dynamics → Pressure** and enable external pressure, then adjust 0–20 PSI. This session-only preview blends estimated tissue thickness and existing regional softness using skinning weights. A saturating pressure-to-strain curve moves skin inward along normals, limited to 25 mm. The readout shows peak and mean indentation. Pressure persists across editor tabs, body and pose edits, and live or cached animation. Disable it on the Pressure page, or temporarily suspend it with the Dynamics checkbox. Reset Dynamics, Reset all, or opening a different project clears the preview. It is applied to the current posed surface after the normal solve or cache decode, never to the authored geometry or animation bake. Clothing and other attachments are not simulated under this additional load. This is not a collision solver or a calibrated tissue model: it does not know the shape of internal bones or preserve tissue volume. Real pressure behavior and clothing contact are not validated by this experiment.

@@ -4,6 +4,7 @@ import {garmentTests} from './garment-tests.js'
 import {confirmResetTests} from './reset-dialog.js'
 import {templates,supportsTool,damageRegions,surfaceFamily,isPullover} from './definitions.js'
 import {committedBody} from '../app/committed-body.js'
+import {withoutExternalPressure} from '../dynamics/external-pressure.js'
 import {supportedGarments} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentProperties} from './properties.js'
@@ -308,6 +309,9 @@ export function clothingWorkspace(ctx){
     }
   }
   function update(frame,look,dt,depth=-1){
+    // Environmental pressure is a skin-only experiment. Do not settle or
+    // save cloth against the temporary surface (including idle drape ticks).
+    frame=withoutExternalPressure(frame)
     const items=supportedGarments(ctx)
     if(!items?.length&&!records.size)return
     for(const [id,r] of records){

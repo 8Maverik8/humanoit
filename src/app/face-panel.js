@@ -92,7 +92,7 @@ export function headPanel(ctx){
       preview:proposal=>{
         // The pose evaluator shares vertex buffers across calls. Evaluate
         // the authored state again on release to restore those buffers.
-        if(proposal)ctx.stage.update(ctx.fitIdentity(false,{...ctx.s,head:proposal}),ctx.s.look,false)
+        if(proposal)ctx.stage.update(ctx.dynamics.pressureSurface(ctx.fitIdentity(false,{...ctx.s,head:proposal})),ctx.s.look,false)
         else ctx.draw()
         ctx.guides.paint()
       }
