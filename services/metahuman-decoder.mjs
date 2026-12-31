@@ -97,7 +97,7 @@ async function keep(folder,bytes,record){
 
 // No keys or settings of this process reach the library.
 function environment(dir){
-  const env={HOME:dir,TMPDIR:dir,LANG:'en_US.UTF-8'}
+  const env={HOME:dir,TMPDIR:dir,LANG:'en_US.UTF-8',HUMANOIT_DECODER_TEMP_COPY:'1'}
   // On Windows an omitted PATH is inherited by the child process. Python is
   // an absolute executable path and the library is loaded by absolute path.
   if(process.platform==='win32')Object.assign(env,{SystemRoot:process.env.SystemRoot,USERPROFILE:dir,TEMP:dir,TMP:dir,PATH:''})
@@ -159,8 +159,12 @@ export function metahumanDecoder({folder=humanoitPaths().oodle,inputs=oodleLibra
     let library
     // The bytes read and checked here are the ones which are loaded. A missing,
     // damaged or linked file all count as not added.
-    try{library={bytes:await readVerified(folder,ownName,pin),sha256:pin.sha256}}
-    catch{return {reason:'library'}}
+    try{
+      // readVerified resolves the root. Refuse a linked Oodle directory here
+      // just as we do when keeping a file, while allowing moved parent folders.
+      if(!(await lstat(folder)).isDirectory())return {reason:'library'}
+      library={bytes:await readVerified(folder,ownName,pin),sha256:pin.sha256}
+    }catch{return {reason:'library'}}
     try{interpreter??=await findPython()}
     catch{return {reason:'python'}}
     const program=interpreter

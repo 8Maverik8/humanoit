@@ -132,7 +132,7 @@ Use **Import file** with an authorized [MetaHuman character package](metahuman-i
 
 ## Oodle library
 
-MetaHuman `.mhpkg` packages can hold data compressed with Oodle. Humanoit does not include Oodle. It uses the copy from your Unreal Engine installation. Your use of it is covered by the Unreal Engine EULA for that version. Epic Games has not reviewed or endorsed this feature. Packages without compressed data need no library.
+MetaHuman `.mhpkg` packages can hold data compressed with Oodle. Humanoit does not include Oodle. It uses the copy from your Unreal Engine installation. Only import a copy you are authorized to use locally with Humanoit. Check the terms for your engine version and any additional library terms before choosing the file. Epic Games has not reviewed or endorsed this feature. Packages without compressed data need no library.
 
 Compressed packages have been opened with Epic's Oodle library 2.9.10 from Unreal Engine 5.8 on macOS with Apple silicon. Automated tests use a synthetic stand-in, on Windows too. Epic's library has not been tried on Windows, Linux or an Intel Mac.
 

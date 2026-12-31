@@ -56,7 +56,7 @@ function pause(ms,signal){
 // none may take longer than the 30 seconds of its process.
 const busyDelay=1000,busyLimit=35000
 
-const runtime={web,currentCompanion,ensureCompanion,localFetch}
+const runtime={web,currentCompanion,ensureCompanion,localFetch,pause,now:()=>Date.now()}
 
 // Returns a decompress function for one import, see metahuman/compressed.js.
 // Nothing is asked before the first compressed buffer.
@@ -71,6 +71,10 @@ export function companionDecompressor({signal,deps}={}){
       signal?.throwIfAborted()
       throw unavailable('companion')
     }
+    // Release unused bodies before retrying or leaving the import. Only the
+    // permission and decoder errors below need their JSON response.
+    if(!response.ok&&response.status!==403&&!(url===decompressRoute&&response.status===503))
+      await response.body?.cancel().catch(()=>{})
     // Companion's limit of requests in a minute. Asking again would add to it.
     if(response.status===429)throw unavailable('many')
     if(response.status===403){
@@ -102,11 +106,11 @@ export function companionDecompressor({signal,deps}={}){
     await (available??=check())
     const options={method:'POST',headers:{'Content-Type':'application/octet-stream'},
       body:new Blob(decoderRequest(blocks))}
-    const until=Date.now()+busyLimit
+    const until=tools.now()+busyLimit
     let response
     while((response=await request(decompressRoute,options)).status===409){
-      if(Date.now()>=until)throw unavailable('busy')
-      await pause(busyDelay,signal)
+      if(tools.now()>=until)throw unavailable('busy')
+      await tools.pause(busyDelay,signal)
     }
     if(response.status===503){
       const {reason}=await response.json().catch(()=>({}))

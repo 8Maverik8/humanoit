@@ -43,7 +43,7 @@ export function oodlePanel(signal,deps){
       info(bytes.toLocaleString('en-US')+' bytes · SHA-256 '+sha256)))
   const element=div('oodle-package',
     div('oodle-heading',span('','Oodle library'),status),
-    info('Some MetaHuman packages are compressed. To open them, Humanoit needs one file from your own Unreal Engine.'),
+    info('Some MetaHuman packages are compressed. Choose the library from your own Unreal Engine installation only if your license permits using it locally with Humanoit.'),
     h('p','hint',oodleLibrary.publisher+' · version '+oodleLibrary.revision+
       ' · The terms of your own Unreal Engine version apply. ',link),
     h('p','hint','Source: '+oodleLibrary.source),

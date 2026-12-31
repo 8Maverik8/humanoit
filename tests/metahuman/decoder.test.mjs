@@ -91,12 +91,18 @@ async function fixture(t,{files={[own]:library},before=()=>{},...options}={}){
   // before synchronizing the service's named import.
   t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports()})
   syncBuiltinESMExports()
-  const decoder=metahumanDecoder({folder,temp,inputs:library?pin(library):{},
+  // The stand-in runs natively even on Linux ARM64, which has no publisher
+  // build. Use a supported catalog target except in explicit platform cases.
+  const arch=process.platform==='linux'&&process.arch==='arm64'?'x64':process.arch
+  const decoder=metahumanDecoder({folder,temp,arch,inputs:library?pin(library):{},
     python:async()=>python,...options})
   const server=createServer((req,res)=>decoder(req,res,()=>res.writeHead(418).end()))
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
-  t.after(()=>{server.close();server.closeAllConnections()})
+  t.after(()=>new Promise(resolve=>{
+    server.close(resolve)
+    server.closeAllConnections()
+  }))
   const origin='http://127.0.0.1:'+server.address().port
   const post=(body,headers={},init={})=>fetch(origin+decompressRoute,{method:'POST',body,
     headers:{origin,'content-type':'application/octet-stream',...headers},...init})
@@ -238,7 +244,7 @@ test('an answer of another length is refused, even after a clean exit',{skip},as
 })
 
 test('one job at a time, and leaving a request stops its process',{skip},async t=>{
-  const {post,left,runs}=await fixture(t,{timeout:60000})
+  const {post,left,runs,temp}=await fixture(t,{timeout:60000})
   const controller=new AbortController()
   const slow=post(failing(0xf4),{},{signal:controller.signal})
   const gone=assert.rejects(slow,{name:'AbortError'})
@@ -246,6 +252,11 @@ test('one job at a time, and leaving a request stops its process',{skip},async t
   const busy=await post(good)
   assert.equal(busy.status,409)
   assert.equal(left().length,1)
+  if(!windows){
+    const dir=join(temp,left()[0])
+    await until(()=>existsSync(join(dir,'standin-hung')))
+    assert.equal(existsSync(join(dir,libraryName)),false,'the running decoder already unlinked its copy')
+  }
   const started=Date.now()
   controller.abort()
   await gone
@@ -528,8 +539,10 @@ test('a refused or damaged answer fails that import',async()=>{
   await assert.rejects(run(new Response('{"permission":"decoder"}',{status:403})),{permission:'decoder'})
   await assert.rejects(run(new Response('short')),{message:decoderMessages.failed})
   // Too large concerns this buffer alone, so others may still be unpacked.
-  await assert.rejects(run(new Response('{}',{status:413})),error=>
+  const large=new Response('{}',{status:413})
+  await assert.rejects(run(large),error=>
     error.message==='This part of the package is too large to unpack.'&&!error.code)
+  assert.equal(large.bodyUsed,true)
 })
 
 test('the new messages say what really happened',()=>{
@@ -549,54 +562,38 @@ test('a connection which is lost during the answer ends the import',async()=>{
 // The page against a service which answers the statuses in turn, then the last.
 function busyPage(statuses,signal){
   const posts=[]
+  // Advance only the retry clock. Other requests may still have real HTTP
+  // timers pending, even after the fixture has finished closing its sockets.
+  let elapsed=0
+  const clock=signal?{}:{now:()=>elapsed,pause:async ms=>{elapsed+=ms}}
   const answer=value=>({ok:value<300,status:value,json:async()=>({available:true}),
     arrayBuffer:async()=>new ArrayBuffer(first.length)})
   const localFetch=async(_,url)=>{
     if(url===decoderRoute)return answer(200)
-    posts.push(Date.now())
+    posts.push(elapsed)
     return answer(statuses[Math.min(posts.length,statuses.length)-1])
   }
-  const job=companionDecompressor({signal,deps:{web:false,localFetch}})(unpackable)
+  const job=companionDecompressor({signal,deps:{web:false,localFetch,...clock}})(unpackable)
   return {posts,job}
 }
 const settle=async()=>{
   for(let i=0;i<5;i++)await new Promise(setImmediate)
 }
-// Runs the clock of a job until it ends, half a second at a time.
-async function runClock(t,job){
-  let done=false
-  const end=()=>{done=true}
-  job.then(end,end)
-  for(let i=0;i<120;i++){
-    await settle()
-    if(done)return
-    t.mock.timers.tick(500)
-  }
-  assert.fail('The job did not end.')
-}
-
-test('the page asks a busy service each second until it takes the job',async t=>{
-  t.mock.timers.enable({apis:['setTimeout','Date']})
+test('the page asks a busy service each second until it takes the job',async()=>{
   const {posts,job}=busyPage([409,409,200])
-  await runClock(t,job)
   assert.equal((await job).length,first.length)
   assert.deepEqual(posts,[0,1000,2000])
 })
 
-test('a service which stays busy for 35 seconds, or a limit of requests, is named so',async t=>{
-  t.mock.timers.enable({apis:['setTimeout','Date']})
+test('a service which stays busy for 35 seconds, or a limit of requests, is named so',async()=>{
   for(const [statuses,asked,name] of [[[409],36,'busy'],[[429],1,'many'],[[409,429],2,'many']]){
     const {posts,job}=busyPage(statuses)
-    const refused=assert.rejects(job,{message:decoderMessages[name],code:'decompressor'})
-    await runClock(t,job)
-    await refused
+    await assert.rejects(job,{message:decoderMessages[name],code:'decompressor'})
     assert.equal(posts.length,asked,statuses.join())
   }
 })
 
-test('cancelling ends the wait for a busy service',{timeout:5000},async t=>{
-  // The clock stands still, so only the signal can end the wait.
-  t.mock.timers.enable({apis:['setTimeout','Date']})
+test('cancelling ends the wait for a busy service',{timeout:5000},async()=>{
   const controller=new AbortController()
   const {posts,job}=busyPage([409],controller.signal)
   const gone=assert.rejects(job,{name:'AbortError'})
@@ -717,6 +714,10 @@ test('a linked folder is refused and a linked parent is accepted',
   const linked=await importer(t,{folder:join(root,'real','Oodle')})
   assert.deepEqual(await linked.answer(),[409,{error:'The Oodle folder is a link. Humanoit does not write through it.'}])
   assert.deepEqual(readdirSync(join(root,'elsewhere')),[])
+  writeFileSync(join(root,'elsewhere',own),library)
+  assert.deepEqual(await linked.state(),{available:false,reason:'library'})
+  assert.deepEqual(await (await linked.post(good)).json(),{reason:'library'})
+  assert.deepEqual(linked.runs(),[])
   symlinkSync(join(root,'elsewhere'),join(root,'parent'))
   const through=await importer(t,{folder:join(root,'parent','Oodle')})
   assert.equal((await through.answer())[0],200)

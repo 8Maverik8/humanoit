@@ -4,6 +4,7 @@ services/metahuman-decoder.mjs runs this in a private folder which holds a
 copy of the library whose SHA-256 it has just checked. Nothing else is loaded.
 """
 import ctypes
+import os
 from pathlib import Path
 import signal
 import struct
@@ -78,6 +79,11 @@ def main(mode, seconds=35):
         signal.alarm(seconds)
     name = "decoder.dll" if sys.platform == "win32" else "decoder"
     library = ctypes.CDLL(str(Path(name).resolve()))
+    # POSIX keeps the loaded image mapped. Drop the temporary file before
+    # doing any work so it cannot linger if Companion exits during decoding.
+    # Windows keeps the DLL locked until exit, when Companion removes it.
+    if os.name == "posix" and os.environ.get("HUMANOIT_DECODER_TEMP_COPY") == "1":
+        Path(name).unlink()
     if mode == "check":
         check(library)
     else:
