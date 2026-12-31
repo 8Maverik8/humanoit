@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene,DataTexture,RGBAFormat,HalfFloatType} from 'three'
-import {sceneAction,sceneSpan,traceSpan,traceNote,sceneTrace,sceneTiming,sceneTimingFailure,renderSceneCounters} from '../../src/studio/scene-timing.js'
+import {sceneAction,sceneSpan,traceSpan,traceNote,sceneTrace,sceneTiming,sceneTimingFailure,renderSceneCounters,registerSceneShadowStats} from '../../src/studio/scene-timing.js'
 import {sceneBackground} from '../../src/studio/scene-background.js'
 import {setBackground} from '../../src/app/background-library.js'
 import {setSceneLightingMode} from '../../src/app/scene-light.js'
@@ -18,6 +18,30 @@ test('disabled diagnostics return the original value/promise and collect nothing
   assert.equal(sceneAction('Disabled',{},trace=>{assert.equal(trace,null);return p}),p)
   assert.equal(await p,7)
   assert.deepEqual(reports(),[])
+})
+test('web-safe shadow diagnostics report only a detached snapshot of the current stage',t=>{
+  sceneTiming.disable()
+  assert.equal(sceneTiming.shadow(),null)
+  const stats={width:1600,height:1200,scale:1,hdriShadow:{
+    requestedResolution:2048,width:2048,height:2048,sources:2,metersPerTexel:[.002,.003],playback:true,privateField:'not exported'
+  },privateField:'not exported'}
+  const unregister=registerSceneShadowStats(stats)
+  t.after(unregister)
+  const first=sceneTiming.shadow()
+  assert.deepEqual(first,{shadow:{requestedResolution:2048,width:2048,height:2048,sources:2,metersPerTexel:[.002,.003],playback:true},
+    viewport:{width:1600,height:1200,scale:1}})
+  first.shadow.metersPerTexel[0]=100
+  first.viewport.width=0
+  assert.equal(sceneTiming.shadow().shadow.metersPerTexel[0],.002)
+  assert.equal(sceneTiming.shadow().viewport.width,1600)
+  stats.hdriShadow={...stats.hdriShadow,requestedResolution:1024,width:1024,height:1024}
+  assert.equal(sceneTiming.shadow().shadow.width,1024)
+  const release=registerSceneShadowStats({width:800,height:600,scale:1})
+  t.after(release)
+  unregister()
+  assert.deepEqual(sceneTiming.shadow(),{shadow:null,viewport:{width:800,height:600,scale:1}})
+  release()
+  assert.equal(sceneTiming.shadow(),null)
 })
 test('nested phases, counters, asynchronous isolation, and error status',async t=>{
   enable(t)

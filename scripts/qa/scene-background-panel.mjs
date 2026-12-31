@@ -50,8 +50,8 @@ try{
     const bytes=new Uint8Array([...new TextEncoder().encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n'),...Array.from({length:8},()=>[128,64,32,129]).flat()])
     const hdr=await importBackground(new File([bytes],'Portable.hdr'),16384)
     const updates=[],lighting=[],observations=[],warm=new Set(),widths=new Map([[asset.id,asset.width],[other.id,other.width],[hdr.id,hdr.width]])
-    let cacheBytes=12*1024**2,clearCalls=0
-    const cacheListeners=new Set(),cacheState={generating:false,clearing:false,cached:2}
+    let cacheBytes=12*1024**2,clearCalls=0,showSources=false,sourceRenders=0,probeState='ready'
+    const probeListeners=new Set(),cacheListeners=new Set(),cacheState={generating:false,clearing:false,cached:2}
     const layout=document.querySelector('main'),panelHost=document.createElement('div'),busy=document.createElement('div')
     busy.className='busy';busy.hidden=true;layout.replaceChildren(panelHost,busy)
     const reflectionKey=(id,res)=>id+':'+Math.min(widths.get(id)??res,res)
@@ -61,7 +61,11 @@ try{
       s:{look:{light:'softbox',keyPower:73,point1Power:2,quality:{...qualitySet(),studio:true},
         sceneBackground:checkedBackground({id:asset.id,mode:'panorama',projection:'grounded',lighting:false},asset)},
         attachments:{sceneBackground:asset},camera:{}},
-      stage:{camera:{aspect:1},setOptics(){},model:{},update(model,look){updates.push(structuredClone(look))},background:{
+      stage:{camera:{aspect:1},setOptics(){},render(){sourceRenders++},model:{},update(model,look){updates.push(structuredClone(look))},background:{
+        get showLightSources(){return showSources},
+        setShowLightSources(value){showSources=value},
+        watchShadowStatus(fn){probeListeners.add(fn);fn(probeState);return ()=>probeListeners.delete(fn)},
+        watchLightSources(fn){fn([{direction:[1,0,0],weight:.25,spread:.1}]);return ()=>{}},
         async prepare(asset){widths.set(asset.id,asset.width)},
         async reflectionCacheUsage(){return {bytes:cacheBytes,limit:512*1024**2,count:cacheState.cached}},
         watchReflectionCache(fn){cacheListeners.add(fn);fn(cacheState);return ()=>cacheListeners.delete(fn)},
@@ -86,7 +90,7 @@ try{
       for(const cleanup of ctx.pickerCleanups.splice(0))cleanup()
       panelHost.replaceChildren(scenePanel(ctx))
     }
-    window.fixture={ctx,mount,updates,hdr,lighting,observations,get clearCalls(){return clearCalls},cacheListeners,cacheState}
+    window.fixture={ctx,mount,updates,hdr,lighting,observations,get clearCalls(){return clearCalls},get sourceRenders(){return sourceRenders},setProbeState(value){probeState=value;for(const fn of probeListeners)fn(value)},cacheListeners,cacheState}
     mount()
   })
   assert.equal(await page.evaluate(()=>JSON.parse(humanoitSceneTiming.report()).actions.length),0)
@@ -116,7 +120,7 @@ try{
   assert.equal(await root.getByLabel('Panorama projection').isVisible(),true)
   assert.deepEqual(await root.locator(':scope > .pad .param-label').allTextContents(),['Photo capture height','Dome radius','Background rotation','Pitch adjustment','Roll adjustment'])
   const labels=async i=>child.nth(i).locator('.param-label').allTextContents()
-  assert.deepEqual(await labels(0),['Background brightness','Environment light','Contact shadow'])
+  assert.deepEqual(await labels(0),['Background brightness','Environment light','Contact shadow','Cast shadow intensity','Cast shadow softness'])
   assert.deepEqual(await labels(1),['Field of view'])
   assert.deepEqual(await labels(2),['Placement X','Placement Y','Placement Z (Ground level)'])
   await child.nth(0).locator(':scope > summary').click()
@@ -136,6 +140,44 @@ try{
   const lighting=child.nth(0).getByLabel('Lighting resolution')
   assert.deepEqual(await lighting.locator('option').allTextContents(),['1K','2K','4K','8K'])
   assert.equal(await lighting.inputValue(),'1024')
+  const cast=child.nth(0).getByLabel('HDRI cast shadows')
+  assert.equal(await cast.inputValue(),'medium')
+  await cast.selectOption('high')
+  await page.waitForFunction(()=>window.fixture.ctx.s.look.sceneBackground.hdriShadowQuality==='high')
+  const shadowResolution=child.nth(0).getByLabel('Shadow resolution')
+  assert.equal(await shadowResolution.inputValue(),'1024')
+  assert.equal(await cast.evaluate(el=>el.closest('.line').nextElementSibling?.querySelector('select')?.getAttribute('aria-label')),'Shadow resolution')
+  assert.deepEqual(await shadowResolution.locator('option').allTextContents(),['256 × 256','512 × 512','1024 × 1024','2048 × 2048'])
+  await shadowResolution.selectOption('2048')
+  assert.equal(await page.evaluate(()=>window.fixture.ctx.s.look.sceneBackground.hdriShadowResolution),2048)
+  assert.equal(await cast.inputValue(),'high')
+  await cast.selectOption('low')
+  assert.equal(await shadowResolution.inputValue(),'2048')
+  await cast.selectOption('high')
+  const sourceToggle=child.nth(0).getByLabel('Show light sources')
+  assert.equal(await sourceToggle.isChecked(),false)
+  await sourceToggle.check()
+  assert.equal(await page.evaluate(()=>window.fixture.ctx.stage.background.showLightSources),true)
+  assert.equal(await page.evaluate(()=>window.fixture.sourceRenders),1)
+  assert.equal(await child.nth(0).getByText('1 directional source · 25% of ground light.',{exact:false}).count(),0)
+  assert.equal(await child.nth(0).getByText('HDRI light probe ready.',{exact:true}).count(),0)
+  await page.evaluate(()=>window.fixture.setProbeState('pending'))
+  assert.equal(await child.nth(0).getByText('Analyzing HDRI light sources…',{exact:true}).isVisible(),true)
+  await page.evaluate(()=>window.fixture.setProbeState('failed'))
+  assert.equal(await child.nth(0).getByText('Could not analyze HDRI lights.',{exact:false}).isVisible(),true)
+  await page.evaluate(()=>window.fixture.setProbeState('ready'))
+  assert.equal(await child.nth(0).getByText('Could not analyze HDRI lights.',{exact:false}).count(),0)
+  await sourceToggle.uncheck()
+  const castStrength=child.nth(0).getByLabel('Cast shadow intensity value')
+  await castStrength.fill('80');await castStrength.press('Enter')
+  assert.equal(await page.evaluate(()=>window.fixture.ctx.s.look.sceneBackground.hdriShadowStrength),80)
+  assert.equal(await child.nth(0).getByLabel('Cast shadow softness value').inputValue(),'100')
+  await cast.selectOption('off')
+  assert.equal(await page.evaluate(()=>window.fixture.ctx.s.look.sceneBackground.hdriShadowQuality),'off')
+  assert.equal(await shadowResolution.count(),0)
+  await cast.selectOption('medium')
+  assert.equal(await shadowResolution.inputValue(),'2048')
+  await cast.selectOption('off')
   await lighting.selectOption('2048')
   await page.waitForFunction(()=>window.fixture.ctx.s.look.environmentResolution===2048)
   const first2K=await page.evaluate(()=>window.fixture.observations.at(-1))

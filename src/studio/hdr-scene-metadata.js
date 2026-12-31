@@ -1,7 +1,8 @@
 // Radiance headers permit comment lines. Keep our namespaced payload on
 // short ASCII comment lines so ordinary RGBE readers ignore it; do not
 // re-encode pixels, modify unrelated header fields, or hash a file into itself.
-import {backgroundLimit,checkedCalibration} from './background-settings.js'
+import {backgroundLimit,checkedCalibration,hdriShadowDefaults} from './background-settings.js'
+import {validLightProbe} from './hdr-light-probe.js'
 import {panoramaSize} from './background-texture.js'
 
 const prefix='# HUMANOIT_SCENE_'
@@ -40,7 +41,7 @@ function header(raw){
     }else if(line.startsWith(prefix)||first!==-1&&!closed)throw error()
   }
   if(resolution===-1||first!==-1&&!closed)throw error()
-  return {insert:blank===-1?resolution:blank,first,last,encoded,width,height,
+  return {insert:blank===-1?resolution:blank,resolution,first,last,encoded,width,height,
     newline:scan[scan.indexOf(10)-1]===13?'\r\n':'\n'}
 }
 function assetFor(raw,h){
@@ -62,8 +63,79 @@ function unpack(h,raw){
   return {version:1,settings,...(checked.fov===undefined?{}:{fov:checked.fov}),
     ...(checked.metadata===undefined?{}:{metadata:checked.metadata})}
 }
+// A separate namespaced block keeps the original scene wire format readable
+// by Humanoit versions which do not know about HDRI shadows.
+const shadowPrefix='# HUMANOIT_HDR_SHADOW_'
+function shadowBlock(raw,h){
+  const parts=[];let start=-1,stop=-1,invalid=false,pos=0
+  const text=new TextDecoder()
+  while(pos<h.resolution){
+    const at=pos,nl=raw.indexOf(10,pos)
+    if(nl<0||nl>=h.resolution)break
+    pos=nl+1
+    const line=text.decode(raw.subarray(at,nl)).replace(/\r$/,'')
+    if(line===shadowPrefix+'BEGIN'){
+      if(start!==-1)invalid=true
+      else start=at
+    }else if(line.startsWith(shadowPrefix+'DATA ')){
+      const part=line.slice((shadowPrefix+'DATA ').length)
+      if(start<0||stop>=0||!/^[A-Za-z0-9+/=]{1,96}$/.test(part))invalid=true
+      else parts.push(part)
+    }else if(line===shadowPrefix+'END'){
+      if(start<0||stop>=0)invalid=true
+      else stop=pos
+    }else if((start>=0&&stop<0)||line.startsWith(shadowPrefix))invalid=true
+  }
+  if(start<0||stop<0||invalid)return {start,stop,valid:false}
+  try{
+    const encoded=parts.join('')
+    if(encoded.length>encodedLimit)throw error()
+    const binary=atob(encoded)
+    if(binary.length>limit||btoa(binary)!==encoded)throw error()
+    const result=JSON.parse(decoder.decode(Uint8Array.from(binary,c=>c.charCodeAt(0))))
+    if(result?.version!==1||!result.settings||Object.keys(result.settings).some(k=>!Object.hasOwn(hdriShadowDefaults,k)))throw error()
+    return {start,stop,valid:true,result}
+  }catch{return {start,stop,valid:false}}
+}
 export function readEmbeddedHdrScene(raw){
-  return unpack(header(raw),raw)
+  const h=header(raw),scene=unpack(h,raw)
+  if(!scene)return null
+  const block=shadowBlock(raw,h)
+  if(!block.valid)return scene
+  try{
+    const asset=assetFor(raw,h)
+    const checked=checkedCalibration({version:3,id:asset.id,settings:{...scene.settings,...block.result.settings,
+      hdriShadowResolution:block.result.resolution??block.result.settings.hdriShadowResolution??hdriShadowDefaults.hdriShadowResolution,id:asset.id}},asset)
+    const {id,...settings}=checked.settings
+    return {...scene,settings}
+  }catch{return scene} // derived/optional extension must not break original defaults
+}
+export async function hdrPixelDigest(raw){
+  const h=header(raw)
+  const digest=await crypto.subtle.digest('SHA-256',raw.subarray(h.resolution))
+  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')
+}
+export async function verifiedEmbeddedLightProbe(raw){
+  try{
+    const block=shadowBlock(raw,header(raw)),probe=block.result?.probe
+    if(block.valid&&validLightProbe(probe)&&/^[a-f0-9]{64}$/.test(probe.pixelDigest)&&probe.pixelDigest===await hdrPixelDigest(raw))
+      return {version:probe.version,regions:probe.regions,ambient:probe.ambient}
+  }catch{}
+  return null
+}
+function encodeShadowBlock(h,settings,probe){
+  // Always record the selected quality, even if it is the current default.
+  // Portable HDRs must not change quality when opened by a version with a
+  // different default (older versions of this extension default to Off).
+  // Keep resolution outside the legacy settings object so older shadow
+  // readers can still restore quality, strength, softness and the probe.
+  const {hdriShadowResolution,...legacySettings}=settings
+  const payload={version:1,settings:legacySettings,resolution:hdriShadowResolution,...(validLightProbe(probe)&&/^[a-f0-9]{64}$/.test(probe.pixelDigest)?{probe}:{})}
+  const bytes=encoder.encode(JSON.stringify(payload))
+  if(bytes.length>limit)return null
+  const b64=btoa(String.fromCharCode(...bytes))
+  const lines=[shadowPrefix+'BEGIN',...b64.match(/.{1,96}/g).map(part=>shadowPrefix+'DATA '+part),shadowPrefix+'END']
+  return encoder.encode(lines.join(h.newline)+h.newline)
 }
 // Convert an embedded record to a local, exact-content-ID calibration only
 // after the asset itself has been imported and its hash calculated.
@@ -72,12 +144,14 @@ export function embeddedCalibration(scene,asset){
   if(asset.format!=='hdr'||scene.version!==1)throw error()
   return checkedCalibration({...scene,version:3,id:asset.id,settings:{...scene.settings,id:asset.id}},asset)
 }
-export function embedHdrScene(raw,asset,record){
+export function embedHdrScene(raw,asset,record,probe){
   const h=header(raw)
   // Reject damaged existing metadata rather than silently overwriting it.
   unpack(h,raw)
   if(asset.format!=='hdr'||asset.size!==raw.length||asset.width!==h.width||asset.height!==h.height)throw Error('HDR attachment does not match the original file.')
   const valid=checkedCalibration(record,asset),{id,...settings}=valid.settings
+  const shadowSettings=Object.fromEntries(Object.keys(hdriShadowDefaults).map(k=>[k,settings[k]]))
+  for(const key of Object.keys(hdriShadowDefaults))delete settings[key]
   // The old wire field remains only for legacy calibration compatibility.
   const scene={version:1,settings,...(valid.fov===undefined?{}:{fov:valid.fov}),
     ...(valid.metadata===undefined?{}:{metadata:valid.metadata})}
@@ -87,9 +161,24 @@ export function embedHdrScene(raw,asset,record){
   const lines=[begin,...b64.match(/.{1,96}/g).map(part=>data+part),end]
   const block=encoder.encode(lines.join(h.newline)+h.newline)
   const start=h.first===-1?h.insert:h.first,stop=h.last===-1?start:h.last
-  if(h.insert+block.length-(stop-start)>=headerLimit||raw.length+block.length-(stop-start)>backgroundLimit)
-    throw Error('Calibrated HDR exceeds the supported file or header size.')
-  const out=new Uint8Array(raw.length+block.length-(stop-start))
-  out.set(raw.subarray(0,start));out.set(block,start);out.set(raw.subarray(stop),start+block.length)
+  const existing=shadowBlock(raw,h)
+  if(existing.start>=0&&!existing.valid)throw Error('Invalid embedded HDR shadow metadata.')
+  const from=existing.start<0?h.insert:existing.start,to=existing.stop<0?from:existing.stop
+  const delta=block.length-(stop-start)-(to-from)
+  const resolutionEnd=raw.indexOf(10,h.resolution)+1
+  const fits=shadow=>shadow&&resolutionEnd+delta+shadow.length<=headerLimit&&raw.length+delta+shadow.length<=backgroundLimit
+  let shadow=encodeShadowBlock(h,shadowSettings,probe??existing.result?.probe)
+  // The probe is an optional cache. Preserve the authored calibration if
+  // including it would exceed the block, header or overall file limit.
+  if(!fits(shadow))shadow=encodeShadowBlock(h,shadowSettings)
+  if(!fits(shadow))throw Error('Calibrated HDR exceeds the supported file or header size.')
+  // Replace both comment blocks in one pass. RGBE files can be 576 MiB.
+  const out=new Uint8Array(raw.length+delta+shadow.length)
+  let read=0,write=0
+  for(const [a,b,bytes] of [[start,stop,block],[from,to,shadow]].sort((x,y)=>x[0]-y[0])){
+    out.set(raw.subarray(read,a),write);write+=a-read
+    out.set(bytes,write);write+=bytes.length;read=b
+  }
+  out.set(raw.subarray(read),write)
   return out
 }

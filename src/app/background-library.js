@@ -2,7 +2,7 @@ import {sceneAction,traceSpan,traceNote} from '../studio/scene-timing.js'
 import {tx} from './project-library.js'
 import {backgroundFormats,backgroundFileLimit,backgroundSlot,backgroundKind,checkedBackgroundAsset,checkedBackground,checkedCalibration,readBackground,lightingResolution} from '../studio/background-settings.js'
 import {decodeBackground} from '../studio/background-texture.js'
-import {readEmbeddedHdrScene,embeddedCalibration,embedHdrScene} from '../studio/hdr-scene-metadata.js'
+import {readEmbeddedHdrScene,embeddedCalibration,embedHdrScene,verifiedEmbeddedLightProbe,hdrPixelDigest} from '../studio/hdr-scene-metadata.js'
 import {readBackgroundFov} from './background-camera.js'
 import {patchOptics} from '../studio/optics.js'
 
@@ -27,6 +27,7 @@ export async function importBackground(file,maxSize,{adopt}={}){
     const raw=new Uint8Array(await traceSpan(trace,'Read file',()=>file.arrayBuffer()))
     const embedded=format==='hdr'?traceSpan(trace,'Read embedded metadata',()=>readEmbeddedHdrScene(raw)):null
     const decoded=await traceSpan(trace,'Decode panorama/image',()=>decodeBackground(raw,format,maxSize))
+    if(format==='hdr')decoded.lightProbe=await verifiedEmbeddedLightProbe(raw)
     traceNote(trace,'Imported texture',{width:decoded.width,height:decoded.height,decodedBytes:decoded.bytes})
     let adopted=false
     try{
@@ -93,14 +94,19 @@ export async function saveCalibration(ctx,{expected,metadata}={}, {guard=()=>{},
 }
 // Export a new standalone HDR. Never mutate the stored original bytes,
 // its hash, or the active project's attachment/settings.
+async function portableProbe(stage,asset,raw){
+  const probe=await stage?.background?.getLightProbe?.(asset.id)
+  return probe?{...probe,pixelDigest:await hdrPixelDigest(raw)}:undefined
+}
 export async function exportCalibratedHdr(ctx,{read=getAsset,calibration=readCalibration}={}){
   const project=ctx.s,stage=ctx.stage,origin=ctx.origin,current=readBackground(project),camera=fingerprint(project.camera)
   if(current.asset?.format!=='hdr')throw Error('Select a Radiance HDR panorama.')
   const saved=await calibration(current.asset)
   const raw=asBytes(await read(current.asset.id))
+  const probe=await portableProbe(stage,current.asset,raw)
   if(ctx.s!==project||ctx.stage!==stage||ctx.origin!==origin||fingerprint(readBackground(ctx.s))!==fingerprint(current)||fingerprint(ctx.s.camera)!==camera)
     throw Error('The active scene changed. Retry export on the current project.')
-  return {bytes:embedHdrScene(raw,current.asset,currentCalibration(ctx,saved?.metadata)),
+  return {bytes:embedHdrScene(raw,current.asset,currentCalibration(ctx,saved?.metadata),probe),
     name:current.asset.name.replace(/(?:\.calibrated)?\.hdr$/i,'')+'.calibrated.hdr'}
 }
 export async function saveSceneToLibrary(ctx,name,{read=getAsset,calibration=readSceneDefaults}={}){
@@ -112,9 +118,10 @@ export async function saveSceneToLibrary(ctx,name,{read=getAsset,calibration=rea
   if(!filename)throw Error('Choose a valid scene name.')
   const saved=await calibration(current.asset)
   const raw=asBytes(await read(current.asset.id))
+  const probe=await portableProbe(stage,current.asset,raw)
   if(ctx.s!==project||ctx.stage!==stage||ctx.origin!==origin||fingerprint(readBackground(ctx.s))!==fingerprint(current)||fingerprint(ctx.s.camera)!==camera)
     throw Error('The active scene changed. Retry saving to the library.')
-  const bytes=embedHdrScene(raw,current.asset,currentCalibration(ctx,{...saved?.metadata,title}))
+  const bytes=embedHdrScene(raw,current.asset,currentCalibration(ctx,{...saved?.metadata,title}),probe)
   const {saveAsset}=await import('./storage.js')
   const asset=await saveAsset(bytes,filename+'.hdr',{format:'hdr',size:bytes.length,width:current.asset.width,height:current.asset.height})
   // The exact original RGBE pixels are copied without re-encoding. The
