@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><title>Dynamics pressure synthetic QA</title>
+<style>
+body{margin:0;background:#19212a;color:#ddd;font:14px system-ui;display:flex}
+#canvas{width:600px;height:720px}#tools{width:320px;padding:20px;overflow:auto}
+.pad,.stack{display:grid;gap:12px}.split{display:flex;justify-content:space-between;align-items:center}[hidden]{display:none!important}
+</style>
+<div id="canvas"></div><div id="tools"></div>
+<script type="module">
+import * as T from 'three'
+import {dynamics} from '../../src/app/dynamics.js'
+import {pressureFixture} from '../../tests/fixtures/dynamics-pressure-fixture.mjs'
+import {normals,topology} from '../../src/math/mesh.js'
+const {body,frame:model,geometry}=pressureFixture()
+body.anchor=model.restPositions.slice()
+body.topology=topology(body.anchor.length/3,body.triangles)
+model.normals=normals(model.positions,body.triangles)
+model.footsie=true;model.footLoads=[1,1]
+// Use the real captured-standing-pose Dynamics branch with a completely synthetic body.
+const scene=new T.Scene(),group=new T.Group()
+scene.add(group)
+const mesh=new T.Mesh(geometry,new T.MeshPhongMaterial({color:0xb7bec7}))
+// Use a separate viewport buffer; project buffers must remain immutable.
+geometry.setAttribute('position',new T.BufferAttribute(model.positions.slice(),3))
+group.add(mesh);const figure={group,mesh,geometry}
+scene.add(new T.HemisphereLight(0xffffff,0x8a7980,2))
+const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})
+renderer.setClearColor(0x19212a);renderer.setSize(600,720)
+document.querySelector('#canvas').append(renderer.domElement)
+const camera=new T.OrthographicCamera(-.94,.94,1.128,-1.128,.01,20)
+camera.position.set(0,.86,3);camera.lookAt(0,.86,0)
+let frame=model,cached,watchers=[],updates=0,draws=0
+function draw(){draws++;renderer.render(scene,camera)}
+const ctx={tab:'Dynamics',sub:'Probe',model,runtime:{root:body},s:{engine:'epic',look:{clothing:false},wardrobe:[],dynamics:{}},
+  motion:{active:false,redraw(){ctx.stage.update(lab.presentPressure(cached))}},open:new Map(),watch(fn){watchers.push(fn);fn()},refresh(){watchers.forEach(fn=>fn())},focus(){},
+  stage:{figure,camera,renderer,render:draw,
+    update(next){updates++;frame=next;geometry.attributes.position.array.set(next.positions)
+      geometry.attributes.position.needsUpdate=true;geometry.computeVertexNormals();draw()},
+  },panel(){watchers=[];document.querySelector('#tools').replaceChildren(lab.panel())}
+}
+const lab=dynamics(ctx)
+lab.enter();ctx.panel()
+const probe=()=>group.children.find(x=>x.isGroup)?.children.find(x=>x.isMesh&&x.geometry.type==='SphereGeometry')
+window.pressureQA={
+  page(sub,tab='Dynamics'){if(tab!=='Animation'){ctx.motion.active=false;cached=null}ctx.tab=tab;ctx.sub=sub;lab.enter();ctx.panel()},
+  decoded(){ctx.motion.active=true;cached={...model,positions:model.positions.slice(),normals:model.normals.slice(),baked:true,
+    dynamics:{loads:[1,1]},preview:{group:{}}}
+    ctx.stage.update(lab.presentPressure(cached))
+    return {sourceUnchanged:cached.positions.every((v,i)=>v===model.positions[i]),sourcePressure:cached.externalPressure??null}
+  },
+  clear(keepPressure=false){lab.clear({keepPressure});lab.enter();ctx.panel()},
+  rebind(){ctx.model={...model,skin:{...model.skin,weights:model.skin.weights.slice()}};lab.enter();ctx.panel()},
+  state(){const d=frame.dynamics
+    let maximum=0
+    for(let i=0;i<model.positions.length;i++)maximum=Math.max(maximum,Math.abs(frame.positions[i]-model.positions[i]))
+    return {updates,draws,maximum,opacity:probe()?.material.opacity,visible:probe()?.visible,transparent:probe()?.material.transparent,depthWrite:probe()?.material.depthWrite,
+      hasProbe:!!d?.probe,pressure:frame.externalPressure??null,authored:lab.tools(),bake:lab.committedTools()}
+  }
+}
+</script>
+</html>

@@ -140,7 +140,7 @@ export function motionPlayback(ctx){
     })
     rendered=-1
   }
-  function present(frame,fit=false){
+  function present(frame,fit=false,liveSolved=false){
     // A moving body can leave the isolated hand crop completely. Fit the
     // first usable frame, preserving the camera during loading and speech.
     if(ctx.isolatedHands&&(dynamic||bodyTrack())){
@@ -148,7 +148,7 @@ export function motionPlayback(ctx){
       ctx.crop='full'
       fit=true
     }
-    ctx.stage.update(frame,ctx.s.look,fit)
+    ctx.stage.update(liveSolved?frame:ctx.dynamics.presentPressure(frame),ctx.s.look,fit)
   }
   function draw(fit=false){
     if(!enabled||!player||suspended||time===rendered)return
@@ -191,8 +191,9 @@ export function motionPlayback(ctx){
     const checkpoint=solved?analysis.before[index]:null
     if(checkpoint)player.physics?.restore(checkpoint.cages)
     const m=player.pose(at,!checkpoint&&!direction)
-    const result=ctx.dynamics.active()||ctx.dynamics.hasGarments()?ctx.dynamics.update(m,at,!direction||rendered<0||time<rendered,checkpoint?.contact):m
-    present(direction?{...result,hairPlayback:true}:result,fit)
+    const liveSolved=ctx.dynamics.active()||ctx.dynamics.hasGarments()
+    const result=liveSolved?ctx.dynamics.update(m,at,!direction||rendered<0||time<rendered,checkpoint?.contact):m
+    present(direction?{...result,hairPlayback:true}:result,fit,liveSolved)
     rendered=time
     paintStrip()
     sync()
@@ -419,7 +420,7 @@ export function motionPlayback(ctx){
   // GLB and project export use authored state. PNG captures the live frame.
   async function still(fn){
     // A pending bake may deliver its first frame during an async export.
-    const forceStill=!suspended&&(enabled||ctx.dynamics.active()||ctx.footLift?.active)
+    const forceStill=!suspended&&(enabled||ctx.dynamics.active()||ctx.dynamics.pressureActive()||ctx.footLift?.active)
     suspended++
     try{
       if(forceStill)ctx.dynamics.hide()
@@ -723,7 +724,7 @@ export function motionPlayback(ctx){
           rendered=-1
           draw(fit)
         }else if(player.model.preview.group.visible!==(ctx.s.look.clothing!==false)){
-          ctx.stage.update(displayFootFrame(player.model,ctx.s.digits),ctx.s.look,fit)
+          present(displayFootFrame(player.model,ctx.s.digits),fit)
         }
       }
       baker.request(template,{automatic:restoredRoutine})
@@ -739,7 +740,7 @@ export function motionPlayback(ctx){
     if(takePlayer||baker.pending){
       prepareTake()
       showPendingFootsie(fit)
-      if(!loading&&!suspended&&takePlayer)ctx.stage.update(displayFootFrame(player.model,ctx.s.digits),ctx.s.look,fit)
+      if(!loading&&!suspended&&takePlayer)present(displayFootFrame(player.model,ctx.s.digits),fit)
       return
     }
     create();draw(fit)
@@ -847,7 +848,17 @@ export function motionPlayback(ctx){
     mode=selected==='Idle'?'both':'body'
     ready=null;player=null;time=0
   }
-  return {panel,projectClip,keep,bindFootStrip(panel,refresh){footStrip={panel,refresh}},redraw(){rendered=-1;draw()},selectClip,play,seek,step,stop,cancelPreview,pause,still,start,refresh,previewBody,startRoutine,reviewGarments,setRoutine,setFullTake,get fullTake(){return fullTake},rememberRoutine,restoreRoutine,
+  function redraw(){
+    // The currently displayed decoded frame is valid even when the next
+    // sample is still buffering. A pressure-only edit must not rebake or
+    // wait for the clock to advance (in particular, on a paused take).
+    if(enabled&&!suspended&&(takePlayer||dynamic&&!player?.provisional)&&player?.model?.preview){
+      present(displayFootFrame(player.model,ctx.s.digits))
+      return
+    }
+    rendered=-1;draw()
+  }
+  return {panel,projectClip,keep,bindFootStrip(panel,refresh){footStrip={panel,refresh}},redraw,selectClip,play,seek,step,stop,cancelPreview,pause,still,start,refresh,previewBody,startRoutine,reviewGarments,setRoutine,setFullTake,get fullTake(){return fullTake},rememberRoutine,restoreRoutine,
     gameHairClip:baker.gameHairClip,
     hasClip:id=>Object.hasOwn(clips,id),
     get footClip(){return clips[selected]?.footsie||clips[selected]?.footTest?clips[selected]:null},

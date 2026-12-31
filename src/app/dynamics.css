@@ -13,6 +13,10 @@
 .dyn-tools{border-top:1px solid var(--line);padding-top:14px!important}
 .dyn-tools h3{font-size:12px;font-weight:600}
 .dyn-slider{gap:3px;font-size:12px}
+.dyn-slider-inline{grid-template-columns:max-content minmax(0,1fr) 5ch;gap:8px;align-items:center}
+.dyn-slider-inline>span{white-space:nowrap}
+.dyn-slider-inline>.dyn-range{min-width:0}
+.dyn-slider-inline>.dyn-number{text-align:right}
 .dyn-number{font:11px var(--mono);color:var(--strong)}
 .dyn-range{appearance:none;display:block;width:100%;background:transparent;height:21px;cursor:ew-resize;margin:0}
 .dyn-range::-webkit-slider-runnable-track{height:4px;border-radius:5px;background:linear-gradient(to right,var(--accent) var(--fill),var(--pg-border-3) var(--fill))}

@@ -31,7 +31,7 @@ export function pages(ctx){
     Hands:['Shape','Pose','Measure'],Feet:['Shape','Pose','Measure'],
     Style:epic?['Skin','Makeup','Materials','Textures','Scene']:['Skin','Scene'],
     Clothing:epic?['Outfit','Accessories','Library']:['Outfit'],
-    Dynamics:['Load','Ring','Probe','Material'],Animation:['Library','Voice','Contacts','Bake'],
+    Dynamics:['Load','Ring','Probe','Pressure','Material'],Animation:['Library','Voice','Contacts','Bake'],
     Pose:epic?['Preview','Posture','Motion','Skeleton','Rigging']:['Preview','Skeleton']
   }
 }
