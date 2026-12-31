@@ -8,7 +8,7 @@ import {readGLB} from '../../src/conform/geometry.js'
 // scaled to centimetres, and the inverse binds of its joints cancel both.
 // The tip is shared between Hips and Head with 8-bit weights that sum to 254.
 const spike=[-.2,0,0,.2,0,0,0,0,.2,0,1.7,0]
-function glb(rigged,lift=0){
+function glb(rigged,lift=0,configure){
   const doc={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{name:'Body',mesh:0}],
     meshes:[{primitives:[{attributes:{POSITION:0},indices:1}]}],
     accessors:[{componentType:5126,count:4,type:'VEC3',min:[-.2,0,0],max:[.2,1.7,.2]},{componentType:5123,count:12,type:'SCALAR'}]}
@@ -29,6 +29,7 @@ function glb(rigged,lift=0){
     parts.push(new Float32Array(inverse),new Uint8Array([0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0]),
       new Uint8Array([255,0,0,0,255,0,0,0,255,0,0,0,127,127,0,0]))
   }
+  configure?.(doc,parts)
   let length=0
   doc.bufferViews=parts.map((part,i)=>{
     const view={buffer:0,byteOffset:length,byteLength:part.byteLength}
@@ -47,6 +48,29 @@ function glb(rigged,lift=0){
   return new Uint8Array(out)
 }
 const near=(a,b)=>a.length===b.length&&a.every((x,i)=>Math.abs(x-b[i])<1e-3)
+
+test('baking a mirrored world transform keeps GLB faces and texture corners aligned',()=>{
+  const original=readGLB(glb(false)).triangles
+  for(const [parent,local] of [[1,-1],[-1,1],[-1,-1]]){
+    const file=glb(false,0,(doc,parts)=>{
+      doc.nodes[0].scale=[local,1,1]
+      doc.nodes.push({children:[0],scale:[parent,1,1]})
+      doc.scenes[0].nodes=[1]
+      doc.meshes[0].primitives[0].attributes.TEXCOORD_0=2
+      doc.accessors.push({componentType:5126,count:4,type:'VEC2'})
+      parts.push(new Float32Array([0,0,1,0,0,1,1,1]))
+    })
+    for(const scan of [true,false]){
+      const {positions,triangles,tex}=readGLB(file,{scan})
+      const [a,b,c]=Array.from(triangles.slice(0,3),i=>new Vector3().fromArray(positions,3*i))
+      assert.ok(b.sub(a).cross(c.sub(a)).y>0)
+      if(!scan)assert.deepEqual(Array.from(tex),Array.from(triangles))
+      if(parent*local>0)assert.deepEqual(triangles,original)
+    }
+  }
+  const rigged=glb(true,0,doc=>{doc.nodes[0].scale=[-1,1,1]})
+  assert.deepEqual(readGLB(rigged).triangles,original)
+})
 
 test('a body skinned to a turned, centimetre armature reads as a viewer shows it',()=>{
   for(const scan of [false,true]){
