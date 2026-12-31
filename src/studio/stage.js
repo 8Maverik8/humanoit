@@ -601,7 +601,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     get pipeline(){return pipeline},previewPipeline,previewBackdrop,
     get baseDistance(){return baseDistance},get model(){return state},get look(){return appearance},get reference(){return reference},
     dispose(){
-      releaseShadowStats();comparison?.dispose();graphics?.dispose();safeMaterial?.dispose()
+      comparison?.dispose();releaseShadowStats();graphics?.dispose();safeMaterial?.dispose()
       viewport?.classList.remove('camera-gate');host.style.removeProperty('--gate')
       background.dispose();castShadowRenderer?.dispose();materials.dispose();seat.dispose();cancelAnimationFrame(orbitFrame);detail.dispose();quality.dispose();clearComparison();wire.dispose();observer.disconnect();orbit.dispose();figure.dispose();floor.destroy();light.dispose();renderer.dispose();renderer.domElement.remove()}}
 }
