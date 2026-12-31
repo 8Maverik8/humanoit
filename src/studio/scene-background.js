@@ -1,18 +1,22 @@
 import {sceneTrace,sceneSpan,sceneAction,traceSpan,traceNote} from './scene-timing.js'
-import {groundedProjection,panoramaOrientation} from './ground-projection.js'
-import {checkedBackgroundAsset,environmentIntensityScale,lightingResolution} from './background-settings.js'
+import {groundedProjection,groundedLightPosition,panoramaOrientation,panoramaSampleMatrix} from './ground-projection.js'
+import {checkedBackgroundAsset,environmentIntensityScale,lightingResolution,shadowResolution} from './background-settings.js'
 import {decodeBackground,coverTransform} from './background-texture.js'
 import {reflectionWorker} from './reflection-map.js'
 import {reflectionKey} from './reflection-texture.js'
+import {groundLightSamples,shadowQuality,validLightProbe} from './hdr-light-probe.js'
+import {cachedLightProbe,rememberLightProbe,generateLightProbe} from './hdr-light-probe-cache.js'
+import {verifiedEmbeddedLightProbe} from './hdr-scene-metadata.js'
 import {reflectionCacheUsage,clearReflectionCache} from './reflection-cache.js'
 
 const backgroundBudget=512*1024*1024,lightingBudget=384*1024*1024
 // Separate bounded caches for the backdrop and finished CubeUV atlases.
 // No equirectangular source is ever installed as scene.environment.
-export function sceneBackground(scene,renderer,{decode=decodeBackground,reflections=reflectionWorker(),onStatus=()=>{},onReady=()=>{},enabled=()=>true,
+export function sceneBackground(scene,renderer,{decode=decodeBackground,reflections=reflectionWorker(),generateProbe=generateLightProbe,onStatus=()=>{},onReady=()=>{},onShadowReady=()=>{},enabled=()=>true,
   reflectionStorage={usage:reflectionCacheUsage,clear:clearReflectionCache}}={}){
-  const cache=new Map(),lights=new Map(),cacheListeners=new Set()
-  let retained=null,clearing=false
+  const cache=new Map(),lights=new Map(),cacheListeners=new Set(),shadowListeners=new Set(),sourceListeners=new Set()
+  let showLightSources=false,lightSources=[],sourceSignature=''
+  let retained=null,clearing=false,probeJob=null,probeFailed=null,lastShadowStatus=null,allowCast=true
   let active=null,activeLight=null,desired=null,disposed=false,grounded=null,pending=null,failed=null,settings=null
   const touch=(map,key,item)=>{map.delete(key);map.set(key,item)}
   function removeLight(key){const item=lights.get(key);if(item){lights.delete(key);item.texture.dispose()}}
@@ -40,6 +44,105 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
     const sourceWidth=entry.texture.image?.width||entry.width
     const width=Math.min(sourceWidth,lightingResolution(requested))
     return {key:reflectionKey(entry.sourceKey,sourceWidth,width),width,source:entry.texture}
+  }
+  function cancelProbe(){
+    const job=probeJob
+    probeJob=null
+    job?.cancel()
+  }
+  function getLightProbe(id){
+    const entry=cache.get(id)
+    if(disposed||!entry||!['hdr','exr'].includes(entry.meta.format))return Promise.resolve(null)
+    const key=entry.sourceKey
+    if(entry.lightProbe)return Promise.resolve(entry.lightProbe)
+    if(probeJob?.key===key)return probeJob.promise
+    // Saving an inactive or unlit scene must not launch a second large
+    // panorama copy or interrupt work for the current selection.
+    if(active!==id||!shadowEnabled()||probeFailed===key)return Promise.resolve(null)
+    const cached=cachedLightProbe(key)
+    if(cached){entry.lightProbe=cached;showShadowStatus();return Promise.resolve(cached)}
+    const job=generateProbe(entry.texture)
+    const token={key,cancel:job.cancel}
+    probeJob=token
+    token.promise=job.promise.then(probe=>{
+      if(disposed||probeJob!==token)return null
+      for(const other of cache.values())if(other.sourceKey===key)other.lightProbe=probe
+      rememberLightProbe(key,probe)
+      probeJob=null;probeFailed=null;showShadowStatus()
+      if(cache.get(active)?.sourceKey===key&&shadowEnabled())onShadowReady()
+      return probe
+    }).catch(error=>{
+      if(probeJob===token){
+        probeJob=null;probeFailed=key;showShadowStatus()
+        if(error.name!=='AbortError')console.warn('Humanoit HDR light probe:',error.message)
+        onShadowReady()
+      }
+      return null
+    })
+    showShadowStatus()
+    return token.promise
+  }
+  function shadowEnabled(){
+    return !!(allowCast&&activeLight&&activeLight===desired?.key&&scene.environmentIntensity>0&&
+      settings?.mode==='panorama'&&settings.projection==='grounded'&&settings.lighting&&
+      settings.hdriShadowStrength>0&&shadowQuality[settings.hdriShadowQuality]?.samples&&enabled())
+  }
+  function syncShadow(){
+    // The reflection worker also copies the decoded panorama (up to 256 MiB).
+    // Start extraction only after that job has released its source pixels.
+    if(!shadowEnabled()){
+      cancelProbe();setGroundShadow(null);probeFailed=null
+    }else if(!probeJob&&!probeFailed&&!cache.get(active)?.lightProbe)getLightProbe(active)
+    showShadowStatus()
+  }
+  function shadowStatus(){
+    if(!shadowEnabled())return 'off'
+    const entry=cache.get(active)
+    if(entry?.lightProbe)return 'ready'
+    if(entry&&probeFailed===entry.sourceKey)return 'failed'
+    return 'pending'
+  }
+  function showShadowStatus(){
+    const status=shadowStatus()
+    if(status===lastShadowStatus)return
+    lastShadowStatus=status
+    for(const listener of shadowListeners)listener(status)
+  }
+  function watchShadowStatus(listener){
+    shadowListeners.add(listener);listener(shadowStatus())
+    return ()=>shadowListeners.delete(listener)
+  }
+  function updateLightSources(samples){
+    const signature=JSON.stringify(samples)
+    if(signature===sourceSignature)return
+    lightSources=samples
+    grounded?.setLightSources(lightSources,showLightSources)
+    sourceSignature=signature
+    for(const listener of sourceListeners)listener(lightSources)
+  }
+  function setShowLightSources(on){
+    showLightSources=!!on
+    grounded?.setLightSources(lightSources,showLightSources)
+  }
+  function watchLightSources(listener){
+    sourceListeners.add(listener);listener(lightSources)
+    return ()=>sourceListeners.delete(listener)
+  }
+  function setGroundShadow(result,samples=[]){
+    grounded?.setShadow(result)
+    updateLightSources(samples)
+  }
+  function shadowSetup(playback=false){
+    if(!shadowEnabled())return null
+    const entry=cache.get(active),probe=entry?.lightProbe
+    if(!probe)return null
+    const quality=shadowQuality[settings.hdriShadowQuality]
+    const samples=groundLightSamples(probe,quality.samples,panoramaSampleMatrix(settings))
+    // Keep direction in capture space (after rotation) for the diagnostic
+    // overlay, but project each silhouette from its world-space dome point.
+    const positioned=samples.map(sample=>({...sample,position:groundedLightPosition(sample.direction,settings).toArray()}))
+    return positioned.length?{samples:positioned,resolution:shadowResolution(settings.hdriShadowResolution),stabilizeBounds:playback,ground:settings.groundOffsetMeters,
+      softness:settings.hdriShadowSoftness/100,strength:settings.hdriShadowStrength/100}:null
   }
   function disposeRetained(){
     retained?.item.texture.dispose()
@@ -115,7 +218,7 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
         pending=null
         const texture=result.texture
         lights.set(next.key,{texture,bytes:texture.image.data.byteLength})
-        applyLight();trim()
+        applyLight();trim();syncShadow()
         show();cacheChanged()
         // The character and camera retain their current live state. The
         // final draw may still compile environment-aware material variants.
@@ -129,13 +232,13 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
     })
   }
   function lost(){
-    cancel();desired=null;activeLight=null;failed=null;scene.environment=null;disposeRetained();show();cacheChanged()
+    cancel();desired=null;activeLight=null;failed=null;scene.environment=null;disposeRetained();syncShadow();show();cacheChanged()
   }
   renderer.domElement?.addEventListener?.('webglcontextlost',lost)
   function adoptDecoded(asset,item){
     const meta=checkedBackgroundAsset(asset)
     if(disposed||cache.has(meta.id)||item.width!==meta.width||item.height!==meta.height)return false
-    cache.set(meta.id,{...item,meta,sourceKey:meta.id});trim(meta.id)
+    cache.set(meta.id,{...item,meta,sourceKey:meta.id,lightProbe:validLightProbe(item.lightProbe)?item.lightProbe:null});trim(meta.id)
     return true
   }
   async function prepare(asset,read,{trace=sceneTrace()}={}){
@@ -149,6 +252,7 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
       const data=await traceSpan(trace,'Read scene asset',()=>read(meta.id)),raw=data instanceof Uint8Array?data:new Uint8Array(data)
       if(raw.length!==meta.size)throw Error('Scene background file size changed.')
       const item=await traceSpan(trace,'Decode panorama/image',()=>decode(raw,meta.format,renderer.capabilities.maxTextureSize))
+      if(meta.format==='hdr')item.lightProbe=await verifiedEmbeddedLightProbe(raw)
       if(disposed||item.width!==meta.width||item.height!==meta.height){
         item.texture.dispose();throw Error('Scene background changed or no longer fits this renderer.')
       }
@@ -164,13 +268,17 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
       throw Error('Calibrated copy does not match the source panorama.')
     cache.set(meta.id,{...original,meta});trim(meta.id)
   }
-  function apply(nextSettings,resolution){
+  function apply(nextSettings,resolution,castShadows=true){
     const id=nextSettings?.id??null,entry=id&&cache.get(id)
     if(id&&!entry)throw Error('Load the selected background before rendering.')
     const panorama=nextSettings?.mode==='panorama',ground=panorama&&nextSettings.projection==='grounded'
     const next=panorama&&nextSettings.lighting&&enabled()?descriptor(entry,resolution):null
     if(next?.key!==desired?.key){cancel();failed=null}
-    desired=next;settings=nextSettings
+    desired=next;settings=nextSettings;allowCast=castShadows
+    if(active!==id){
+      if(probeJob&&probeJob.key!==entry?.sourceKey)cancelProbe()
+      probeFailed=null;setGroundShadow(null)
+    }
     active=id;if(entry)touch(cache,id,entry)
     sceneSpan('Grounded projection',()=>{
       if(ground&&!grounded)grounded=groundedProjection(scene)
@@ -181,6 +289,7 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
     scene.backgroundIntensity=entry?nextSettings.brightness/100:1
     scene.backgroundBlurriness=0
     applyLight();trim();show();start(next)
+    syncShadow()
   }
   function frame(camera){
     const entry=active&&cache.get(active)
@@ -190,16 +299,16 @@ export function sceneBackground(scene,renderer,{decode=decodeBackground,reflecti
     const v=coverTransform(entry.width,entry.height,width,height,camera.view)
     entry.texture.repeat.set(v.x,v.y);entry.texture.offset.set(v.u,v.v)
   }
-  return {prepare,adoptDecoded,aliasCalibratedScene,apply,frame,status,
+  return {prepare,adoptDecoded,aliasCalibratedScene,apply,frame,status,getLightProbe,shadowEnabled,shadowSetup,watchShadowStatus,setGroundShadow,watchLightSources,setShowLightSources,get showLightSources(){return showLightSources},
     reflectionCacheUsage:()=>reflectionStorage.usage(),watchReflectionCache,clearReflections,
     get pending(){return !!desired&&activeLight!==desired.key},
     has:id=>cache.has(id),
     dispose(){
-      disposed=true;cancel();reflections.dispose();grounded?.dispose();scene.background=scene.environment=null
+      disposed=true;cancel();cancelProbe();reflections.dispose();grounded?.dispose();scene.background=scene.environment=null
       renderer.domElement?.removeEventListener?.('webglcontextlost',lost)
       for(const id of cache.keys())removeBackground(id)
       for(const key of lights.keys())removeLight(key)
-      disposeRetained();cacheListeners.clear()
+      disposeRetained();cacheListeners.clear();shadowListeners.clear();sourceListeners.clear()
       active=activeLight=desired=null;show()
     }}
 }
