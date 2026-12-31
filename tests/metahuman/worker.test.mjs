@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createReader,canvasMap} from '../../src/metahuman/worker.js'
-import {character,characterAsset,archive,manifest,body5,face,png,path} from './fixture.mjs'
+import {blake3} from '../../src/metahuman/blake3.js'
+import {character,characterAsset,archive,manifest,body5,face,png,path,decompress,rawHash} from './fixture.mjs'
 
 const states={body:body5(),face:face(1)}
 const solid=(size=32)=>({payload:{method:0},width:size,height:size,stored:new Uint8Array(4*size*size).fill(255)})
 const plain=records=>records.forEach(record=>{if(record)record.method=0})
 const file=bytes=>({name:'Hero.mhpkg',arrayBuffer:async()=>bytes.slice().buffer})
 
-async function run(bytes,{options,garments}={}){
+// The page side of the protocol, with the given decompressor.
+async function run(bytes,{unpack,options,garments}={}){
   const messages=[]
   let handle
   const done=new Promise(resolve=>{
@@ -16,7 +18,13 @@ async function run(bytes,{options,garments}={}){
       // Fails like a real postMessage when the message cannot be sent.
       const sent=structuredClone(message,{transfer:transfer??[]})
       messages.push(sent)
-      if(sent.result||sent.garments||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+      if(sent.id!==undefined&&unpack)queueMicrotask(async()=>{
+        let p=0
+        const blocks=sent.sizes.map(([length,rawSize])=>({data:sent.data.subarray(p,p+=length),rawSize}))
+        try{handle({id:sent.id,data:await unpack({...sent,blocks}),hashChecked:false})}
+        catch(e){handle({id:sent.id,error:e.message,code:e.code})}
+      })
+      else if(sent.result||sent.garments||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
     },options)
   })
   handle({file:file(bytes),garments})
@@ -48,16 +56,65 @@ test('the worker checks package size before allocating the archive',async()=>{
   }
 })
 
-test('compressed states and maps stop the import with the same explanation',async()=>{
-  const texture={...solid(),payload:{method:3}}
-  for(const bytes of [character({states}),character({states,records:plain,
-    overrides:{face:{Basecolor:path('T_D')}},textures:{T_D:texture}})]){
-    const {final,messages}=await run(bytes)
-    assert.equal(final.code,'compressed')
-    assert.match(final.error,/uncompressed character data/)
-    assert.equal(final.result,undefined)
-    assert.ok(messages.every(message=>message.id===undefined))
+test('compressed buffers are unpacked by the page one at a time',async()=>{
+  const {final,messages}=await run(character({states,synthesized:{Normal:png(32,32)}}),{unpack:decompress})
+  assert.ok(!final.result.cannotAssemble)
+  const requests=messages.filter(message=>message.id!==undefined)
+  assert.deepEqual(requests.map(r=>r.id),requests.map((_,i)=>i+1))
+  assert.ok(requests.length>=2&&requests.every(r=>r.method===3&&r.sizes.length&&r.rawHash.length===32))
+})
+
+test('a failing decompressor leaves a report and no character',async()=>{
+  const {final}=await run(character({states}),{unpack:()=>{throw Error('broken')}})
+  assert.match(final.result.cannotAssemble,/Decompression failed · broken/)
+  assert.ok(final.result.cannotAssemble.length<=300)
+})
+
+// One buffer through the Worker's request, with the answer of the page.
+async function verified(raw,expected,answer,options={}){
+  let handle,sent
+  const read=async(bytes,{decompress})=>{
+    const out=await decompress({method:3,compressor:8,rawSize:raw.length,rawHash:expected,
+      blocks:[{data:new Uint8Array(1),rawSize:raw.length}]})
+    return {result:{report:[],warnings:[],cannotAssemble:null,slots:{},checked:out.hashChecked},images:{}}
   }
+  await new Promise(resolve=>{
+    handle=createReader(message=>{
+      if(message.id!==undefined)queueMicrotask(()=>handle({id:message.id,...answer}))
+      else if(message.progress===undefined){sent=message;resolve()}
+    },{read,...options})
+    handle({file:file(new Uint8Array(1))})
+  })
+  return sent
+}
+
+test('a whole buffer is verified with BLAKE3, all 32 bytes of it',async()=>{
+  const raw=Uint8Array.from({length:3000},(_,i)=>i%251),expected=blake3(raw)
+  assert.equal((await verified(raw,expected,{data:raw})).result.checked,true)
+  for(const i of [0,31]){
+    const other=expected.slice()
+    other[i]^=1
+    assert.equal((await verified(raw,other,{data:raw,hashChecked:true})).error,'The unpacked data does not match its checksum.')
+  }
+  const changed=raw.slice()
+  changed[2999]^=1
+  assert.match((await verified(raw,expected,{data:changed})).error,/does not match its checksum/)
+})
+
+test('a buffer without its hash keeps the answer of the page',async()=>{
+  const raw=new Uint8Array(8)
+  const options={hash:()=>assert.fail('There is nothing to compare with.')}
+  for(const hashChecked of [false,true])
+    assert.equal((await verified(raw,undefined,{data:raw,hashChecked},options)).result.checked,hashChecked)
+  assert.equal((await verified(raw,new Uint8Array(32),{error:'broken'},options)).error,'broken')
+})
+
+test('the report says which payloads were verified',async()=>{
+  const rows=async unpack=>(await run(character({states}),{unpack,options:{hash:raw=>unpack.hash(raw)}})).final.result.report
+  const state=list=>list.find(row=>row.part==='face state')
+  assert.equal(state(await rows(Object.assign(input=>decompress(input),{hash:rawHash}))).deviation,undefined)
+  const wrong=Object.assign(input=>decompress(input),{hash:()=>new Uint8Array(32)})
+  assert.match(state(await rows(wrong)).reason,/does not match its checksum/)
 })
 
 test('only the maps of the project are sent',async()=>{
@@ -171,18 +228,82 @@ test('the clothing is read on its own request and its arrays are moved to the pa
   assert.equal(wide.buffer.byteLength,16)
 })
 
-test('a clothing request which fails says why, including unsupported compressed data',async()=>{
+test('a clothing request which fails says why',async()=>{
   const failing=async(clothes,options={encode})=>
     (await run(character({states}),{garments,options:{read:noCharacter,clothes,...options}})).final
   assert.equal((await failing(async()=>[],{encode:undefined})).error,'This browser cannot prepare the garment maps.')
   const memory=async()=>{throw new RangeError('Array buffer allocation failed')}
   assert.equal((await failing(memory)).error,'Could not read this package. Close other projects and try again.')
-  const asks=async(pkg,items,{decompress})=>decompress({})
-  assert.match((await failing(asks)).error,/Compressed MetaHuman data/)
+})
+
+test('the clothing request has its buffers unpacked by the page and verified',async()=>{
+  const raw=Uint8Array.from({length:3000},(_,i)=>i%251)
+  const clothes=async(pkg,items,{decompress})=>{
+    const out=await decompress({method:3,compressor:8,rawSize:raw.length,rawHash:blake3(raw),
+      blocks:[{data:new Uint8Array(1),rawSize:raw.length}]})
+    return [{...items[0],checked:out.hashChecked}]
+  }
+  const answered=unpack=>run(character({states}),{unpack,garments,options:{read:noCharacter,clothes,encode}})
+  const {final,messages}=await answered(()=>raw.slice())
+  assert.equal(final.garments[0].checked,true)
+  assert.equal(messages.filter(message=>message.id!==undefined).length,1)
+  assert.equal((await answered(()=>new Uint8Array(raw.length))).final.error,
+    'The unpacked data does not match its checksum.')
 })
 
 test('the first request lists the clothing and reads none of it',async()=>{
   const read=async()=>({result:{report:[],warnings:[],cannotAssemble:null,slots:{},garmentItems:garments},images:{}})
   const {final}=await run(new Uint8Array(1),{options:{read,clothes:()=>assert.fail('Read with the character.')}})
   assert.deepEqual(final.result.garmentItems,garments)
+})
+
+const hairItem='/Game/Characters/Hero/Hero/WI_Long.WI_Long'
+// One request for the hair, with the answer and what was moved to the page.
+async function hairRequest(hair,options){
+  let handle
+  return new Promise(resolve=>{
+    handle=createReader((message,transfer)=>{
+      const sent=structuredClone(message,{transfer:transfer??[]})
+      if(sent.hair||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+    },{read:noCharacter,hair,...options})
+    handle({file:file(character({states})),hair:{item:hairItem,target:new Float32Array(3),scale:2}})
+  })
+}
+const madeHair=bytes=>({
+  files:(pkg,item)=>({pkg:!!pkg.locate,item,used:['Hero/A.uasset']}),
+  read:async(files,{target,scale,decompress,hash})=>{
+    assert.deepEqual([files.pkg,files.item,target.length,scale,typeof decompress,typeof hash],
+      [true,hairItem,3,2,'function','function'])
+    return {bytes,strands:2,points:4,loose:1}
+  }
+})
+
+test('the hair is read on its own request and its bytes are moved to the page',async()=>{
+  const bytes=Uint8Array.of(1,2,3)
+  const final=await hairRequest(madeHair(bytes),{encode})
+  assert.deepEqual(final.hair,{bytes:Uint8Array.of(1,2,3),strands:2,points:4,loose:1,used:['Hero/A.uasset']})
+  assert.equal(final.transferred.length,1)
+  assert.equal(bytes.byteLength,0)
+})
+
+test('a hair request works without a canvas encoder',async()=>{
+  const final=await hairRequest(madeHair(new Uint8Array(1)),{encode:undefined})
+  assert.equal(final.hair.strands,2)
+})
+
+test('a hair request which fails says why',async()=>{
+  const failing=error=>hairRequest({files:()=>({used:[]}),read:async()=>{throw error}},{encode})
+  assert.equal((await failing(Error('This is not a wardrobe item.'))).error,'This is not a wardrobe item.')
+  assert.equal((await failing(new RangeError('Array buffer allocation failed'))).error,
+    'Could not read this package. Close other projects and try again.')
+  // The real reader refuses an item which the package does not have.
+  assert.equal((await hairRequest(undefined,{encode})).error,
+    'This is a reference to Unreal content which is not in the package.')
+})
+
+test('the first request lists the hair item and reads none of it',async()=>{
+  const read=async()=>({result:{report:[],warnings:[],cannotAssemble:null,slots:{},hairItem},images:{}})
+  const {final}=await run(new Uint8Array(1),{options:{read,
+    hair:{files:()=>assert.fail('Read with the character.'),read:()=>assert.fail('Read with the character.')}}})
+  assert.equal(final.result.hairItem,hairItem)
 })

@@ -1,8 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {addGarmentPreset,presetRegions} from '../../src/clothing/atelier.js'
-import {createWardrobe} from '../../src/clothing/wardrobe.js'
+import {addGarmentPreset,garmentPresets,presetRegions,wearGarmentPreset} from '../../src/clothing/atelier.js'
+import {layerType} from '../../src/clothing/definitions.js'
+import {addGarment,createWardrobe,resetRegion} from '../../src/clothing/wardrobe.js'
 import {dressForm} from '../../scripts/clothing-cards/form.mjs'
+import {templateOptions} from './project-geometry-fixture.mjs'
+
+test('every sewn preset layers as its table entry says',()=>{
+  const sewn=garmentPresets.filter(p=>p.sewn)
+  assert.ok(sewn.length)
+  for(const p of sewn)assert.equal(layerType({type:p.type,preset:p.id}),p.sewn,p.id)
+  assert.equal(layerType({type:'custom',preset:'constructor'}),'custom')
+})
+
+test('a reset dress shirt and an imported top hide each other, and a repeated click needs no wearer',()=>{
+  const wearer=dressForm()
+  const top=w=>addGarment(w,'projectGarment',{...templateOptions('projectGarment'),baseCoverage:'top'})
+  const s={look:{}},shirt=wearGarmentPreset(s,'dressShirt',wearer)
+  resetRegion(shirt,'whole',presetRegions(shirt))
+  const own=top(s.wardrobe)
+  assert.deepEqual([shirt.visible,own.visible],[false,true])
+  assert.equal(wearGarmentPreset(s,'dressShirt'),shirt)
+  assert.deepEqual([shirt.visible,own.visible],[true,false])
+  assert.equal(s.wardrobe.items.length,2)
+
+  const other={look:{},wardrobe:createWardrobe()},first=top(other.wardrobe)
+  addGarmentPreset(other,'dressShirt',wearer)
+  assert.equal(first.visible,false)
+})
 
 test('the preset needs a wearer and takes the place of another top',()=>{
   const {body,frame}=dressForm(),state={look:{},wardrobe:createWardrobe()}

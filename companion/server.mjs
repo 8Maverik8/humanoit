@@ -1,10 +1,16 @@
 import {packageRoutes} from '../services/package-catalog.mjs'
+import {decoderRoutes} from '../services/decoder-catalog.mjs'
 import {createServer} from 'node:http'
-import {connectPage,pairing,readyPage} from './pairing.mjs'
+import {allowPage,connectPage,pairing,permissions,readyPage} from './pairing.mjs'
+
+// An approved connection reaches these only with the permission of the route.
+export const routePermissions=new Map([...decoderRoutes.keys()].map(path=>[path,'decoder']))
 
 // Exact paths only. Never expose a new local middleware or file API by accident.
 const routes=new Map([
   ...packageRoutes,
+  ...decoderRoutes,
+  ['/v1/permission',['POST']],
   ['/v1/status',['GET']],
   ['/v1/update',['POST']],
   ['/v1/disconnect',['POST']],
@@ -82,7 +88,10 @@ function dispatch(services,req,res,host){
 
 export function createCompanion({origins,capabilities,services,port=5868,grantFile,grants:shared,updates,projects=false}){
   const allowed=new Set(origins.map(editorOrigin))
-  const grants=shared??pairing(grantFile)
+  // After a self-update the object of the installed release is shared. One
+  // which does not know every permission of this release is never asked.
+  const usable=!!shared?.allows&&Object.keys(permissions).every(name=>shared.permissions?.includes(name))
+  const grants=usable?shared:pairing(grantFile)
   let updating=false,lastAttempt=0
   const description=grants.supportsRemember?{...identity,supportsRemember:true}:identity
   const usage=new Map()
@@ -106,12 +115,18 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
       if(headers['sec-fetch-dest']&&headers['sec-fetch-dest']!=='document')return denied()
       return connectPage(res,new URLSearchParams(url.slice('/connect?'.length)),allowed,grants,projects)
     }
+    if(method==='GET'&&url.startsWith('/allow?')){
+      if(headers['sec-fetch-dest']&&headers['sec-fetch-dest']!=='document')return denied()
+      return allowPage(res,new URLSearchParams(url.slice('/allow?'.length)),allowed,grants)
+    }
     // Only the companion's own approval page can redeem a one-time challenge.
     // This route never receives CORS headers or accepts a requested origin.
     if(method==='POST'&&url==='/v1/approve'){
       if(origin!=='http://'+host||headers['sec-fetch-site']&&headers['sec-fetch-site']!=='same-origin')return denied()
-      const token=grants.approve(headers['x-humanoit-approval'])
-      return token?json(res,200,{token}):denied()
+      const approved=grants.approve(headers['x-humanoit-approval'])
+      // A permission answers without a token.
+      if(approved===true)return res.writeHead(204).end()
+      return approved?json(res,200,{token:approved}):denied()
     }
     const feature=selectedStatus.exec(url)?.[1]
     const status=!!feature||url==='/v1/status'
@@ -129,8 +144,12 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     // A live update may still be using the previous release's grant manager.
     const permitsLibrary=()=>grants.permitsLibrary?.(token,projects)
     if(project&&url.split('?')[0]===presetRoute&&!permitsLibrary())return denied()
+    const needed=routePermissions.get(url)
+    if(needed&&!grants.allows(token,needed))
+      return json(res,403,{error:'Allow this in Humanoit Companion first.',permission:needed})
     // Reject payloads before dispatch strips the original transport headers.
-    if((packageRoutes.has(url)||url==='/v1/update')&&(headers['transfer-encoding']||Number(headers['content-length']||0)!==0))
+    if((packageRoutes.has(url)||url==='/v1/update'||url==='/v1/permission')&&
+       (headers['transfer-encoding']||Number(headers['content-length']||0)!==0))
       return json(res,400,{error:'Package requests must have an empty body.'})
     if(url==='/v1/disconnect'||url==='/v1/session'){
       if(url==='/v1/disconnect')grants.disconnect(token)
@@ -140,13 +159,20 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     const now=Date.now()
     if(!usage.has(origin)||usage.get(origin).reset<=now)usage.set(origin,{count:0,reset:now+60_000})
     if(++usage.get(origin).count>240)return json(res,429,{error:'Too many requests. Try again in a minute.'})
+    if(url==='/v1/permission'){
+      const name=headers['x-humanoit']
+      if(!Object.hasOwn(permissions,name??''))return json(res,400,{error:'Unknown permission.'})
+      const request=grants.requestPermission(token,name)
+      return request?json(res,200,{request}):json(res,429,{error:'Try again shortly.'})
+    }
     if(status){
-      const current=await capabilities(feature)
+      const current={...await capabilities(feature)}
       if(current.connection?.library&&!permitsLibrary()){
         current.connection={...current.connection,library:grants.permitsLibrary?'approval':undefined}
       }
       if(current.packages?.available)current.packages={...current.packages,
-        release:updates?.release,updates:updates?.channel??'standalone'}
+        release:updates?.release,updates:updates?.channel??'standalone',
+        permissions:Object.keys(permissions).filter(name=>grants.allows(token,name))}
       return json(res,200,{...description,paired:true,capabilities:current})
     }
     if(url==='/v1/update'){
@@ -187,6 +213,6 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     })
   })
   server.maxConnections=48
-  if(!shared)server.on('close',grants.clear)
+  if(grants!==shared)server.on('close',grants.clear)
   return server
 }

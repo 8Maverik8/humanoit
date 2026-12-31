@@ -228,6 +228,15 @@ test('a previous Companion never receives a request for a lower leg package',()=
   assert.equal(supportsPackageRoute(modelRoute('anatomy'),{}),true)
 })
 
+test('a previous Companion never receives a request for the MetaHuman decoder',()=>{
+  for(const path of ['/api/metahuman/decoder','/api/metahuman/decompress','/api/metahuman/library']){
+    // They carry a body, so they stay outside the package routes.
+    assert.equal(packageRoutes.has(path),false)
+    assert.equal(supportsPackageRoute(path,{lowerLeg:true}),false)
+    assert.equal(supportsPackageRoute(path,{decoder:1}),true)
+  }
+})
+
 test('a leg surface preserves signed coordinates and rejects a corrupt triangle',()=>{
   // LEG1 with one synthetic triangle, not an atlas fixture.
   const vertices=Buffer.alloc(24)
