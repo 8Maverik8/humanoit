@@ -19,6 +19,7 @@ import './panel.css'
 
 function visible(s){s.look.clothing=true;s.look.shade='studio'}
 const testNote='Test changes · excluded from saves and exports'
+const pageSize=12
 
 function imports(ctx){
   const ui=ctx.clothing
@@ -69,15 +70,20 @@ export function garmentLibrary(ctx){
   function collection(pack){
     const n=pack.designs.length
     const all=n>1&&button(n===4?'Add all four':'Add all '+n,()=>add(s=>wearAccessorySet(s,pack)),'Plus','secondary small')
-    return [titleRow(pack.title,all),div('garment-library',accessoryPresets(pack).map(card))]
+    return all?[titleRow(pack.title,all)]:[]
   }
   const remote=div('stack')
   remote.hidden=true
   installedAccessories().then(packs=>{
-    if(remote.isConnected&&packs.length){
+    if(!remote.isConnected)return
+    // Only append, so tiles under the pointer stay where they are.
+    presets.push(...packs.flatMap(packed))
+    const rows=packs.flatMap(collection)
+    if(rows.length){
       remote.hidden=false
-      remote.append(...packs.flatMap(collection))
+      remote.append(...rows)
     }
+    fill()
   })
   const custom=()=>add(s=>{
     addGarment(s.wardrobe??=createWardrobe(),'custom')
@@ -97,23 +103,62 @@ export function garmentLibrary(ctx){
     if(current)current.visible=false
     visible(s)
   })
-  const builtIn=garmentPresets.filter(p=>!p.accessory)
-  const pieces=div('garment-library')
-  const categories={All:[],Tops:['coat','base','top'],Bottoms:['bottom','stocking'],Dresses:['dress'],
-    Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon']}
-  function showPieces(){
-    const slots=categories[ctx.garmentCategory]
-    const rows=builtIn.filter(p=>!slots.length||slots.includes(p.slot??garmentSlot(p.type)??p.type))
-    pieces.replaceChildren(...rows.map(card))
+  const packed=pack=>accessoryPresets(pack).map(preset=>({...preset,title:pack.title}))
+  const presets=[...garmentPresets.filter(p=>!p.accessory),
+    ...browserAccessories(communityAccessories).active().flatMap(packed)]
+  // Keyed by preset, as a design may share its ID with a built-in piece.
+  const cards=new Map()
+  function tile(preset){
+    let pick=cards.get(preset)
+    if(!pick){
+      cards.set(preset,pick=card(preset))
+      if(preset.title&&!pick.disabled)pick.title+=' · '+preset.title
+    }
+    return pick
   }
-  // Kept on ctx so a rebuilt page remembers it and projects never save it.
+  const pieces=div('garment-library')
+  const empty=info('No matches')
+  const categories={All:[],Tops:['coat','base','top'],Bottoms:['bottom','stocking'],Dresses:['dress'],
+    Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon'],Jewelry:['jewelry']}
+  function matches(p){
+    const slots=categories[ctx.garmentCategory]
+    const slot=p.accessory?'jewelry':p.slot??garmentSlot(p.type)??p.type
+    const fits=ctx.garmentWearer==='All'||!p.for||p.for===ctx.garmentWearer.toLowerCase()
+    return fits&&(!slots.length||slots.includes(slot))
+  }
+  function fill(){
+    const rows=presets.filter(matches)
+    pieces.append(...rows.slice(pieces.childElementCount,ctx.garmentCount).map(tile))
+    more.hidden=rows.length<=ctx.garmentCount
+    empty.hidden=rows.length>0
+  }
+  function refilter(){
+    ctx.garmentCount=pageSize
+    pieces.replaceChildren()
+    fill()
+  }
+  const more=button('Show more',()=>{
+    const from=pieces.childElementCount
+    ctx.garmentCount+=pageSize
+    fill()
+    // The button may be gone now, so keyboard users move on to the new tiles.
+    const added=Array.from(pieces.children).slice(from)
+    added.find(pick=>!pick.disabled)?.focus({preventScroll:true})
+  },'Plus','secondary small')
+  // Kept on ctx so a rebuilt page remembers them and projects never save them.
+  ctx.garmentCount??=pageSize
   const filter=select('Garment category',Object.keys(categories),ctx.garmentCategory??='All',value=>{
     ctx.garmentCategory=value
-    showPieces()
+    refilter()
   })
-  showPieces()
+  const wearers=choose('Garment wearer',['All','Women','Men'],ctx.garmentWearer??='All',value=>{
+    ctx.garmentWearer=value
+    for(const b of wearers.children)pressed(b,b.dataset.id===value)
+    refilter()
+  })
+  fill()
   return div('param-body garment-inspector',div('garment-header stack',
-    featuredLooks(ctx),titleRow('Add garment',filter),pieces,
+    featuredLooks(ctx),titleRow('Add garment',filter),wearers,pieces,empty,more,
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
       button('Packages',()=>ctx.preferences('packages'),'Box','secondary small')),
     browserAccessories(communityAccessories).active().map(collection),remote,
