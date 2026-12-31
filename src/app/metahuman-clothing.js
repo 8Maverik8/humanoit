@@ -5,7 +5,7 @@ import {Vector3} from 'three'
 import {fitClothingInWorker} from './metahuman-clothing-fit.js'
 import {clothingName} from './metahuman-import.js'
 import {resetPoint} from './reset.js'
-import {addGarment,createWardrobe} from '../clothing/wardrobe.js'
+import {addGarment,createWardrobe,detachHidden} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
 import {checkStoredMaps} from '../clothing/stored-maps.js'
 import {encodeWearer,readWearer} from '../clothing/garment-wearer.js'
@@ -189,6 +189,7 @@ export async function addMetaHumanClothing(ctx,items,{start=ctx.s,read,signal=ne
             onProgress:text=>onProgress?.('Garment '+(i+1)+' of '+list.length+': '+text)})
           // Tried on copies, so that a garment above a limit leaves no trace.
           const next={...wardrobe,items:wardrobe.items.slice()}
+          detachHidden(next,{...garment.options,type:'projectGarment'})
           addGarment(next,'projectGarment',garment.options)
           checkWardrobeSize(next)
           const held=new Map([...maps,...garment.maps])

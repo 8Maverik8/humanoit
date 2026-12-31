@@ -31,6 +31,9 @@ function profileView(card){
   return {show,hide}
 }
 
+// A hidden worn layer still needs a fit before it is shown again.
+export const unprepared=(items,worn)=>items.filter(item=>!worn?.some(i=>i.visible&&i.id===item.id))
+
 // Fitting is speculative. Only a still-connected, explicitly chosen card
 // gets to run the original undoable edit against the current project.
 export function prepareLibrary(ctx){
@@ -62,7 +65,7 @@ export function prepareLibrary(ctx){
     function prepare(){
       if(ready)return ready
       const items=recipe().items.filter(item=>item.visible)
-      const fresh=items.filter(item=>!ctx.s.wardrobe?.items.some(i=>i.id===item.id))
+      const fresh=unprepared(items,ctx.s.wardrobe?.items)
       // Start both before awaiting either. No garment IDs, motion bakes or
       // project state are committed by merely hovering over the library.
       const shaders=shadersForStage().warm(items)
