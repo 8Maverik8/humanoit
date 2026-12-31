@@ -5,6 +5,8 @@ import {communityCharacters} from './community.js'
 import {presetPreview} from '../epic/package-reader.js'
 import {bodyPreset,names,presetsFor,engines} from './studio-presets.js'
 import {listProjects} from './project-library.js'
+import {httpLibrary,repeatLost} from '../platform/web/library.js'
+import {folderChanged} from '../platform/library-file.js'
 
 const base='/api/humanoit/projects'
 const hairstyles=base+'/hairstyles'
@@ -26,9 +28,23 @@ async function request({file,bytes,version,path=base,preview=false,mesh=false}={
   return res
 }
 
+// Saved hand and foot presets. A profile-only server has no project route.
+function localLibrary(){
+  const folder=import.meta.env?.HUMANOIT_PROFILE_ONLY?undefined:'local'
+  const http=httpLibrary((query,bytes)=>request({path:base+'/library'+query,bytes}))
+  const check=id=>{if(id!==folder)throw folderChanged()}
+  return {
+    state:folder?'ready':'none',folder,list:http.list,
+    async create(kind,record,id){check(id);await repeatLost(()=>http.create(kind,record))},
+    async rename(kind,entry,name,id){check(id);await http.rename(kind,entry,name)},
+    async remove(kind,entry,id){check(id);await http.remove(kind,entry)}
+  }
+}
+
 // One store per running editor. Hosted mode never falls back to HTTP.
 export let projectStore=web?null:{
   folder:'~/Humanoit/Projects/',
+  library:localLibrary(),
   async list(){
     const {projects}=await (await request()).json()
     return projects.map(row=>({...row,thumb:row.hasThumbnail?url(row.file)+'&thumbnail=1':null}))

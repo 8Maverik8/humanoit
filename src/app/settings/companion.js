@@ -2,6 +2,7 @@ import {attr,button,div,h,info,span,toggle} from '../ui.js'
 import {currentCompanion,ensureCompanion} from '../../platform/companion.js'
 import {hairSetup} from '../../hair-studio/setup.js'
 import {projectStore} from '../project-catalog.js'
+import {companionPresets} from '../../platform/web/library.js'
 
 function projectFolder(signal){
   const name=info(''),error=attr(info(''),{role:'alert'})
@@ -20,11 +21,13 @@ function projectFolder(signal){
     const folder=projectStore.projectsName
     const note=!projectStore.connected?' · Access required':projectStore.sessionOnly?' · This session':''
     const companion=projectStore.source==='companion'
+    const away=!folder&&projectStore.library?.state==='locked'
     name.textContent=companion?'Using the Projects folder set in Companion on this computer. Choose a folder to use that instead.':
-      folder?folder+note:'Choose a folder here or when you open or save a project.'
+      folder?folder+note:away?'Presets are kept in Companion’s Projects folder. Reconnect Companion, or forget that folder to save them in this browser.':
+      'Choose a folder here or when you open or save a project.'
     choose.lastElementChild.textContent=folder&&!companion?'Change Projects folder':'Choose Projects folder'
     grant.hidden=!folder||projectStore.connected
-    forget.hidden=!folder||companion
+    forget.hidden=!away&&(!folder||companion)
   }
   window.addEventListener('humanoit-projects-changed',refresh,{signal})
   refresh()
@@ -40,8 +43,11 @@ export function companionPage(session,change){
   const services=[['cloth','Tailored cloth'],['garment','Pattern garments'],['voice','Voice']]
   const names={metal:'Metal',cuda:'CUDA',cpu:'CPU'}
   const action=button('Connect',async()=>{
-    if(companion.connected)companion.disconnect()
-    else await ensureCompanion('connection',{signal})
+    if(companion.connected){
+      // Only this click ends the use of Companion's folder. First, because disconnect notifies.
+      companionPresets.clear()
+      companion.disconnect()
+    }else await ensureCompanion('connection',{signal})
   },'Link2','secondary')
   const check=button('Check this computer',async()=>{
     check.disabled=true

@@ -32,7 +32,8 @@ const routes=new Map([
 // Offered only when this computer's owner configured a Projects folder.
 export const projectRoutes=new Map([
   ['/api/humanoit/projects',['GET','POST']],
-  ['/api/humanoit/projects/hairstyles',['GET']]
+  ['/api/humanoit/projects/hairstyles',['GET']],
+  ['/api/humanoit/projects/library',['GET','POST']]
 ])
 const forwarded=['accept','content-type','cache-control','x-forma','x-humanoit','x-project-version']
 const allowedHeaders=[...forwarded,'authorization','pragma']

@@ -1,13 +1,23 @@
 import {projectArchiveLimit,problem} from '../project-file.js'
 import {hairstyleBytes,validHairstyle} from '../hairstyles.js'
 import {companion} from './companion.js'
+import {httpLibrary} from './library.js'
 
 export const projectsRoute='/api/humanoit/projects'
 export const companionFolder='Companion Projects'
 
 // The same store interface as a browser folder. Companion owns the path and
 // serves one flat folder, only when HUMANOIT_PROJECTS is set on that computer.
-export function companionProjects(id,request=(path,options)=>companion.request('projects',path,options)){
+export function companionProjects(id,request=(path,options)=>companion.request('projects',path,options),
+  // Asked at each call: an update of Companion keeps the folder ID.
+  presets=()=>companion.services.projects?.library===1){
+  // An older Companion answers this route without CORS headers, so never probe.
+  const library=httpLibrary(async(query,bytes)=>{
+    // Nothing else asks for this update, so the message says how to get it.
+    if(!presets())throw problem(409,'Update Humanoit Companion to use the presets in its Projects folder. Finish running jobs, '+
+      'press Ctrl+C in its terminal, choose Connect in Settings → Integrations → Companion, copy the command and run it in the same terminal.')
+    return send(query,{bytes,path:projectsRoute+'/library'})
+  })
   async function send(query='',{bytes,version,signal,path=projectsRoute}={}){
     const headers={'X-Humanoit':'projects'}
     if(bytes)headers['Content-Type']='application/octet-stream'
@@ -19,7 +29,7 @@ export function companionProjects(id,request=(path,options)=>companion.request('
   }
   const named=file=>'?file='+encodeURIComponent(file)
   return {
-    id,folder:companionFolder+'/',
+    id,folder:companionFolder+'/',library,
     async authorize(){},
     async list(){return (await (await send()).json()).projects},
     async read(file){

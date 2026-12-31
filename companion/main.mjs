@@ -56,7 +56,8 @@ export async function capabilities(key){
   // a status request that names them.
   const services={packages:{available:true,api:1,security:1,tools:true,library:libraryProtocol,lowerLeg:true},connection:{available:true,motion:1},keys:{available:true},wizard:{available:true,api:1},hair:{available:true},lips:{available:true}}
   const folder=projectsFolder()
-  if(folder)services.connection.projects=folderId(folder)
+  // library: saved hand and foot presets in that folder.
+  if(folder)Object.assign(services.connection,{projects:folderId(folder),library:1})
   if(!key||key==='mcp'){
     const port=await chooseBridgePort()
     services.mcp=port?{available:true,api:1,backend:'stdio',port,command:process.execPath,

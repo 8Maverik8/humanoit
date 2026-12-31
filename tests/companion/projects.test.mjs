@@ -9,6 +9,9 @@ import {capabilities,companionServer} from '../../companion/main.mjs'
 import {pairing} from '../../companion/pairing.mjs'
 import {companionProjects,projectsRoute} from '../../src/platform/web/companion-projects.js'
 import {createProjectStore} from '../../src/platform/web/project-store.js'
+import {digitLibrary} from '../../src/platform/digit-library.js'
+import {captureHands,validateHands} from '../../src/extremities/hand-presets.js'
+import {library as browserStore} from '../platform/digit-store.mjs'
 
 const editor='https://editor.test'
 // A fixed date keeps two archives of the same project identical on a slow machine.
@@ -101,6 +104,41 @@ test('the project store saves, reopens and exports through Companion without a p
   assert.deepEqual([store.connected,store.source,store.id],[false,null,undefined])
   assert.deepEqual(await store.list(),[])
   await assert.rejects(store.read('Arpi.humanoit',id),{status:409})
+})
+
+test('a preset saved through Companion is listed by a second browser',async t=>{
+  const {folder,send}=await start(t)
+  const connection=await status(send),id=connection.projects
+  assert.equal(connection.library,1)
+  const browser=browserStore(t)
+  let drop=false
+  const lossy=async(path,options)=>{
+    const response=await send(path,options)
+    if(drop&&options.method==='POST'){
+      drop=false
+      throw Error('Companion disconnected.')
+    }
+    return response
+  }
+  const open=async()=>{
+    const files=companionProjects(id,lossy,()=>connection.library===1)
+    const entry={id,projects:{name:'Companion Projects'},files}
+    const store=await createProjectStore({remote:()=>entry,notify(){},
+      ensure:async()=>true,storage:async()=>undefined})
+    return digitLibrary('hand',validateHands,()=>store)
+  }
+  const first=await open(),identity=captureHands({digits:{fingerPlates:100}})
+  drop=true
+  const saved=await first.save('Arpi hands',identity,id)
+  assert.equal(drop,false)
+  assert.equal(browser.size,0)
+  assert.deepEqual(await readdir(join(folder,'Library','hand')),[saved.id+'.json'])
+  const second=await open()
+  assert.deepEqual(await second.list(),[saved])
+  await second.rename(saved.id,'Renamed',id)
+  assert.equal((await first.list())[0].name,'Renamed')
+  await first.remove(saved.id,id)
+  assert.deepEqual(await second.list(),[])
 })
 
 test('a connected browser folder wins over the Companion folder',async()=>{

@@ -195,6 +195,24 @@ test('blocked storage allows explicit folder access in this tab and never replac
   assert.equal((await env.open()).projectsName,null)
 })
 
+test('a preset change stays in the folder it was made for',async()=>{
+  const dir=directory(),missing=()=>{throw new DOMException('missing','NotFoundError')}
+  dir.getDirectoryHandle=async()=>missing()
+  dir.keys=async function*(){yield file}
+  const env=fixture(dir),store=await env.open()
+  assert.deepEqual([store.library.state,store.library.folder],['ready','retained'])
+  assert.deepEqual(await store.library.list('hand'),[])
+  const id=crypto.randomUUID()
+  env.next=directory('Other')
+  await store.choose()
+  const moved={status:409,message:'The Projects folder changed. Check My presets, close this and try again.'}
+  await assert.rejects(store.library.create('hand',{id},'retained'),moved)
+  await assert.rejects(store.library.rename('hand',id,'Name','retained'),moved)
+  await assert.rejects(store.library.remove('hand',id,'retained'),moved)
+  await store.forget()
+  assert.deepEqual([store.library.state,store.library.folder],['none',undefined])
+})
+
 test('mesh preview reads only single OBJ and GLB names in the authorized folder',async()=>{
   const dir=directory(),store=await fixture(dir).open()
   dir.files.set('Test mesh.obj',strToU8('v 1 2 3'))

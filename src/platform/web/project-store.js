@@ -6,6 +6,8 @@ import {browserProjects} from './projects.js'
 import {listHairstyles,readHairstyle} from './hairstyles.js'
 import {companionFolder,companionProjects} from './companion-projects.js'
 import {companion} from './companion.js'
+import {browserLibrary,repeatLost,companionPresets} from './library.js'
+import {folderChanged,listOutdated} from '../library-file.js'
 
 const permission={mode:'readwrite'}
 const changed=()=>problem(409,'The Projects folder changed. Choose a folder and save a new copy.')
@@ -22,12 +24,13 @@ function exclusive(run){
 
 export async function createProjectStore({
   storage=handles,pick=selectFolder,lock=exclusive,remote=()=>null,
+  ensure=()=>companion.ensure('connection',{interactive:false}),
   notify=()=>window.dispatchEvent(new CustomEvent('humanoit-projects-changed'))
 }={}){
   const load=()=>storage(store=>store.get('workspace'))
   let current,connected=false
   function select({projects,id},sessionOnly=false){
-    current={projects,id,sessionOnly,files:{...browserProjects(projects,id),
+    current={projects,id,sessionOnly,files:{...browserProjects(projects,id),library:browserLibrary(projects),
       listHairstyles:()=>listHairstyles(current),readHairstyle:(row,thumbnail)=>readHairstyle(current,row,thumbnail)}}
   }
   // A folder chosen in this browser always wins. Companion's own folder is
@@ -85,7 +88,14 @@ export async function createProjectStore({
   }
   async function forget(){
     const entry=current
-    if(!entry)return
+    if(!entry){
+      // Without a folder of this browser, what is left to forget is Companion's.
+      if(companionPresets.folder()){
+        companionPresets.clear()
+        notify()
+      }
+      return
+    }
     return lock(async()=>{
       if(entry!==current)throw changed()
       // Never remove a different tab's more recent choice or a pack handle.
@@ -96,13 +106,13 @@ export async function createProjectStore({
       notify()
     })
   }
-  async function access(folderId,action){
+  async function access(folderId,action,moved=changed){
     const entry=active()
-    if(!entry||folderId!==entry.id)throw changed()
+    if(!entry||folderId!==entry.id)throw moved()
     if(!connected&&entry===current)throw Error('Allow access to the Projects folder or choose another folder.')
     try{
       const result=await action(entry)
-      if(active()!==entry)throw changed()
+      if(active()!==entry)throw moved()
       return result
     }catch(error){
       if(entry===current&&['NotAllowedError','SecurityError'].includes(error.name)){
@@ -113,11 +123,51 @@ export async function createProjectStore({
     }
   }
   // A remembered browser folder can change in another tab. Companion's cannot.
-  async function unchanged(entry){
-    if(entry===current&&!entry.sessionOnly&&(await load())?.id!==entry.id)throw changed()
+  async function unchanged(entry,moved=changed){
+    if(entry===current&&!entry.sessionOnly&&(await load())?.id!==entry.id)throw moved()
   }
   const source=()=>connected?'browser':remote()?'companion':null
+  // One change of a saved preset, in the folder it was made for.
+  const change=(folderId,action)=>lock(()=>access(folderId,async entry=>{
+    await unchanged(entry,folderChanged)
+    return action(entry.files.library,entry)
+  },folderChanged))
+  const library={
+    get state(){return source()?'ready':current||companionPresets.folder()?'locked':'none'},
+    get folder(){return active()?.id??companionPresets.folder()},
+    list(kind){
+      return access(active()?.id,async entry=>{
+        const records=await entry.files.library.list(kind)
+        if(entry!==current){
+          if(records.length)companionPresets.set(kind,entry.id)
+          else companionPresets.set(kind)
+        }
+        return records
+      },listOutdated)
+    },
+    create(kind,record,folderId){
+      let http=false,lost=false
+      const send=()=>change(folderId,async(files,entry)=>{
+        if(entry===current)return files.create(kind,record)
+        http=true
+        const before=companionPresets.get(kind)
+        companionPresets.set(kind,entry.id)
+        try{await files.create(kind,record)}
+        catch(error){
+          // A refusal means nothing was written, unless an earlier answer was lost.
+          if(!error.status)lost=true
+          else if(!lost)companionPresets.set(kind,before)
+          throw error
+        }
+      })
+      // Only Companion can lose an answer. It reconnects first.
+      return repeatLost(send,async()=>http&&await ensure()&&active()?.id===folderId)
+    },
+    rename(kind,id,name,folderId){return change(folderId,files=>files.rename(kind,id,name))},
+    remove(kind,id,folderId){return change(folderId,files=>files.remove(kind,id))}
+  }
   return {
+    library,
     get id(){return active()?.id},
     get folder(){return active()?.files.folder??''},
     get projectsName(){return active()?.projects.name??null},

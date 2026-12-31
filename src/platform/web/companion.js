@@ -24,7 +24,7 @@ const features={
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],
   wizard:['/api/humanoit/wizard/generate','/api/humanoit/wizard/scan','/api/humanoit/wizard/poll'],
-  projects:['/api/humanoit/projects','/api/humanoit/projects/hairstyles'],
+  projects:['/api/humanoit/projects','/api/humanoit/projects/hairstyles','/api/humanoit/projects/library'],
   motion:['/motion-prompt/status','/motion-prompt/motions'],
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
@@ -203,9 +203,9 @@ export function createConnection(){
         // Older versions, and any Companion without a configured folder,
         // simply omit it. Never probe for the service separately.
         if(asked==='connection'){
-          const {projects,motion}=feature
+          const {projects,motion,library}=feature
           services.motion={available:true,api:motion??0}
-          if(/^companion-[a-f0-9]{16}$/.test(projects))services.projects={available:true,folder:projects}
+          if(/^companion-[a-f0-9]{16}$/.test(projects))services.projects={available:true,folder:projects,library}
           else delete services.projects
         }
         checked.set(key,Date.now())

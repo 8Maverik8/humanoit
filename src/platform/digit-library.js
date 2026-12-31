@@ -1,27 +1,31 @@
 import {tx} from '../app/project-library.js'
+import {projectStore} from '../app/project-catalog.js'
+import {validId,validName,folderChanged} from './library-file.js'
+
+const reconnect='Reconnect Companion in Settings → Integrations → Companion, or choose a Projects folder'
 
 // Share the browser's recipe store with outfits, lips and faces. Distinct
 // key ranges keep projects and existing foot presets intact. Thumbnails
-// come from the local renderer and never enter the stored recipe.
-export function digitLibrary(part,validate){
+// come from the local renderer and never enter the stored recipe. With a
+// Projects folder new presets are kept there, see docs/library.md.
+export function digitLibrary(part,validate,store=()=>projectStore){
   const prefix=part+':'
   function key(id){
-    if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))
-      throw Error('Invalid '+part+' preset ID.')
+    if(!validId(id))throw Error('Invalid '+part+' preset ID.')
     return prefix+id
   }
   function label(input){
-    const name=typeof input==='string'?input.trim():''
-    if(!name||name.length>64)throw Error('Choose a '+part+' preset name of 1 to 64 characters.')
-    return name
+    if(!validName(input))throw Error('Choose a '+part+' preset name of 1 to 64 characters.')
+    return input.trim()
   }
   function read(row,storageKey){
     if(!row||key(row.id)!==storageKey||!Number.isSafeInteger(row.updated)||row.updated<0)
       throw Error('Invalid saved '+part+' preset.')
     return {id:row.id,name:label(row.name),identity:validate(row.identity),updated:row.updated}
   }
+  const newest=rows=>rows.sort((a,b)=>b.updated-a.updated)
 
-  async function list(){
+  async function browserRows(){
     const rows=[]
     await tx('assets','readonly',store=>{
       const request=store.openCursor(IDBKeyRange.bound(prefix,prefix+'~'))
@@ -34,13 +38,54 @@ export function digitLibrary(part,validate){
       }
       return request
     })
-    return rows.sort((a,b)=>b.updated-a.updated)
+    return newest(rows)
   }
 
-  async function save(name,identity){
+  async function folderRows(){
+    const projects=store(),library=projects.library
+    if(library.state==='locked')throw Error((projects.projectsName?'Allow access to the Projects folder':reconnect)+
+      ' to see the presets saved there.')
+    const folder=library.folder
+    return (await library.list(part)).flatMap(record=>{
+      try{return [{...read(record,key(record.id)),folder}]}catch{return []}
+    })
+  }
+
+  // Presets of both places. What could be read comes with the error for the rest.
+  async function list(){
+    if((store()?.library?.state??'none')==='none')return browserRows()
+    const [browser,disk]=await Promise.allSettled([browserRows(),folderRows()])
+    const local=browser.value??[],shared=disk.value??[]
+    const ids=new Set(shared.map(row=>row.id))
+    const entries=newest([...shared,...local.filter(row=>!ids.has(row.id))])
+    const failed=disk.status==='rejected'?disk:browser
+    if(failed.status==='rejected')throw Object.assign(Error(failed.reason?.message),{entries})
+    return entries
+  }
+
+  // folder is the one the dialog was opened for.
+  async function save(name,identity,folder){
     const row={id:crypto.randomUUID(),name:label(name),identity:validate(identity),updated:Date.now()}
-    await tx('assets','readwrite',store=>store.add(row,key(row.id)))
-    return row
+    const projects=store(),library=projects?.library
+    if((folder??null)!==(library?.folder??null))throw folderChanged()
+    const state=library?.state??'none'
+    if(state==='none'){
+      await tx('assets','readwrite',store=>store.add(row,key(row.id)))
+      return row
+    }
+    if(state==='locked'){
+      if(!projects.projectsName)throw Error(reconnect+' before saving.')
+      await projects.authorize()
+    }
+    // A failure is shown. It never turns into a save in this browser.
+    await library.create(part,{format:1,kind:part,...row},folder)
+    return {...row,folder}
+  }
+
+  function disk(){
+    const library=store()?.library
+    if(!library)throw folderChanged()
+    return library
   }
 
   // Resolve and validate inside the same transaction as the write. Renaming
@@ -67,7 +112,18 @@ export function digitLibrary(part,validate){
     if(!row)throw Error('This '+part+' preset is no longer in your library.')
     return row
   }
-  async function rename(id,name){return change(id,label(name))}
-  async function remove(id){await change(id)}
+  // Without a folder the browser copy, with one the preset on disk.
+  async function rename(id,name,folder){
+    if(!folder)return change(id,label(name))
+    key(id)
+    const next=label(name)
+    await disk().rename(part,id,next,folder)
+    return {id,name:next,folder}
+  }
+  async function remove(id,folder){
+    if(!folder){await change(id);return}
+    key(id)
+    await disk().remove(part,id,folder)
+  }
   return {list,save,rename,remove}
 }
