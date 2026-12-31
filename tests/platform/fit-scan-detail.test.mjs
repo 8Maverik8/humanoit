@@ -107,8 +107,11 @@ test('one offline run preserves geometry, reuses the frozen frame and attaches a
   assert.equal(doc.attachments.mapFaceNormal.id,sha256(image))
   assert.deepEqual(files['assets/'+sha256(image)],image)
   assert.deepEqual(doc.head,readBundle(readFileSync(file('first/geometry/candidate.humanoit'))).doc.head)
-  assert.equal(statSync(file('first')).mode&0o077,0)
-  assert.equal(statSync(output).mode&0o077,0)
+  // Windows does not expose separate owner, group and other permission bits.
+  if(process.platform!=='win32'){
+    assert.equal(statSync(file('first')).mode&0o077,0)
+    assert.equal(statSync(output).mode&0o077,0)
+  }
   assert.deepEqual(await run('second'),report)
   assert.deepEqual(load(file('first/report.json')),report)
   assert.equal(sha256(readFileSync(source)),hash)

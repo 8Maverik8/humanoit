@@ -195,7 +195,7 @@ test('cloth processes write their caches under the data root',()=>{
 // setup.sh sources paths.sh. It must agree with the JS in every case.
 test('the cloth setup script resolves the same locations as Companion',{skip:process.platform==='win32'},async t=>{
   const dir=await home(t)
-  const script=new URL('../../scripts/cloth-bake/paths.sh',import.meta.url).pathname
+  const script=file('../../scripts/cloth-bake/paths.sh')
   const shell=env=>Object.fromEntries(execFileSync('/bin/sh',['-c','. "$0"; printf "%s\\n" "$root" "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR" "$WARP_CACHE_PATH" "$HUMANOIT_CLOTH_CACHE"',script],
     {env:{PATH:process.env.PATH,HOME:dir,...env},encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim().split('\n').map((value,i)=>[i,value]))
   const check=env=>{

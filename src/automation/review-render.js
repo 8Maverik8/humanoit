@@ -27,6 +27,8 @@ export function reviewBounds(figure,nodeId){
     include(portrait?.hair)
     if(studio?.root.visible&&studio.view?.fibers.out)
       bounds.union(new Box3().setFromArray(studio.view.fibers.out).applyMatrix4(studio.view.mesh.matrixWorld))
+    const imported=figure.grooms?.view('hair')?.mesh
+    if(imported?.visible)bounds.union(imported.geometry.boundingBox.clone().applyMatrix4(imported.matrixWorld))
   }
   return bounds
 }

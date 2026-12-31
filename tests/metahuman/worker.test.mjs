@@ -256,3 +256,54 @@ test('the first request lists the clothing and reads none of it',async()=>{
   const {final}=await run(new Uint8Array(1),{options:{read,clothes:()=>assert.fail('Read with the character.')}})
   assert.deepEqual(final.result.garmentItems,garments)
 })
+
+const hairItem='/Game/Characters/Hero/Hero/WI_Long.WI_Long'
+// One request for the hair, with the answer and what was moved to the page.
+async function hairRequest(hair,options){
+  let handle
+  return new Promise(resolve=>{
+    handle=createReader((message,transfer)=>{
+      const sent=structuredClone(message,{transfer:transfer??[]})
+      if(sent.hair||sent.error!==undefined)resolve({...sent,transferred:transfer??[]})
+    },{read:noCharacter,hair,...options})
+    handle({file:file(character({states})),hair:{item:hairItem,target:new Float32Array(3),scale:2}})
+  })
+}
+const madeHair=bytes=>({
+  files:(pkg,item)=>({pkg:!!pkg.locate,item,used:['Hero/A.uasset']}),
+  read:async(files,{target,scale,decompress,hash})=>{
+    assert.deepEqual([files.pkg,files.item,target.length,scale,typeof decompress,typeof hash],
+      [true,hairItem,3,2,'function','function'])
+    return {bytes,strands:2,points:4,loose:1}
+  }
+})
+
+test('the hair is read on its own request and its bytes are moved to the page',async()=>{
+  const bytes=Uint8Array.of(1,2,3)
+  const final=await hairRequest(madeHair(bytes),{encode})
+  assert.deepEqual(final.hair,{bytes:Uint8Array.of(1,2,3),strands:2,points:4,loose:1,used:['Hero/A.uasset']})
+  assert.equal(final.transferred.length,1)
+  assert.equal(bytes.byteLength,0)
+})
+
+test('a hair request works without a canvas encoder',async()=>{
+  const final=await hairRequest(madeHair(new Uint8Array(1)),{encode:undefined})
+  assert.equal(final.hair.strands,2)
+})
+
+test('a hair request which fails says why',async()=>{
+  const failing=error=>hairRequest({files:()=>({used:[]}),read:async()=>{throw error}},{encode})
+  assert.equal((await failing(Error('This is not a wardrobe item.'))).error,'This is not a wardrobe item.')
+  assert.equal((await failing(new RangeError('Array buffer allocation failed'))).error,
+    'Could not read this package. Close other projects and try again.')
+  // The real reader refuses an item which the package does not have.
+  assert.equal((await hairRequest(undefined,{encode})).error,
+    'This is a reference to Unreal content which is not in the package.')
+})
+
+test('the first request lists the hair item and reads none of it',async()=>{
+  const read=async()=>({result:{report:[],warnings:[],cannotAssemble:null,slots:{},hairItem},images:{}})
+  const {final}=await run(new Uint8Array(1),{options:{read,
+    hair:{files:()=>assert.fail('Read with the character.'),read:()=>assert.fail('Read with the character.')}}})
+  assert.equal(final.result.hairItem,hairItem)
+})

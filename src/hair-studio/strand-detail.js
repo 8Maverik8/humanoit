@@ -108,7 +108,7 @@ export function releaseDetail(u){
   }
 }
 
-export const detailGLSL=`
+const curveGLSL=`
 #ifdef FINE_STRANDS
 ${rootPigmentGLSL}
 uniform highp sampler3D extinction;
@@ -201,7 +201,11 @@ void sampleFiber(out vec3 p,out vec3 axis,out float station,out float arc,out fl
   }
 }
 
-float density(vec3 q){
+`
+
+// The light of one fiber and the hair volume around it. Imported strands use
+// it too, with their own declarations before it.
+export const fiberLightGLSL=`float density(vec3 q){
   return textureLod(extinction,q,0.).r*2.;
 }
 float transmittance(vec3 q,vec3 d){
@@ -311,6 +315,8 @@ vec3 shadeFiber(vec3 rest,vec3 T,vec3 n,vec3 l,vec3 v,float t,float arc){
   float minimum=min(rgb.r,min(rgb.g,rgb.b));
   gain=min(gain,y/max(.000001,y-minimum));
   return max(vec3(0.),vec3(y)+(rgb-vec3(y))*gain);
-}
+}`
+
+export const detailGLSL=`${curveGLSL}${fiberLightGLSL}
 #endif
 `

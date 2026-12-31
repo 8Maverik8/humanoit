@@ -1,6 +1,7 @@
 // Imports a .mhpkg file as a new project and says what was not carried over.
 // The package is read in a Worker, the project is put together on the page. The
-// clothing is added to the open character, and can be skipped.
+// hair and then the clothing are added to the open character, and each can be
+// skipped.
 import {attr,div,h,info,note,button} from './ui.js'
 import {packageSizeRefusal} from '../metahuman/package.js'
 import {mapSlots} from '../metahuman/read.js'
@@ -18,6 +19,7 @@ const runtime={
   prepareMigration:async(...args)=>(await import('../character/project-migration.js')).prepareMigration(...args),
   migrate:async(...args)=>(await import('../character/migrate-paint.js')).migrateTextureMaps(...args),
   addClothing:async(...args)=>(await import('./metahuman-clothing.js')).addMetaHumanClothing(...args),
+  addHair:async(...args)=>(await import('./metahuman-hair.js')).addMetaHumanHair(...args),
   decompressor:companionDecompressor
 }
 
@@ -71,7 +73,8 @@ function readInWorker(request,{decompress,signal,onProgress,createWorker}){
       event?.preventDefault?.()
       end(reject,Error(unreadable))
     }
-    worker.postMessage(request)
+    try{worker.postMessage(request)}
+    catch(e){end(reject,e)}
   })
 }
 
@@ -89,7 +92,8 @@ function dropMaps({state,report},reason){
   }
 }
 
-// Returns {state, report} of a new project and leaves the open one alone.
+// Prepare a new project without replacing the open one. Hair and clothing
+// are listed here and read in separate steps after the character opens.
 // decompress: see metahuman/compressed.js. onLayout is called before the layout
 // of the maps is asked for.
 export async function prepareMetaHumanProject(file,{signal=new AbortController().signal,onProgress,onLayout,decompress,deps}={}){
@@ -142,7 +146,7 @@ export async function prepareMetaHumanProject(file,{signal=new AbortController()
     }
     signal.throwIfAborted()
   }
-  return {...built,garments:read.result.garmentItems??[]}
+  return {...built,garments:read.result.garmentItems??[],hair:read.result.hairItem??null}
 }
 
 // The name of an item as people read it: 'WI_SportOutfit_Top' is
@@ -153,12 +157,13 @@ export function clothingName(source){
   return words.charAt(0).toUpperCase()+words.slice(1)
 }
 
-// The rows of the clothing take the place of those which the reading of the
-// character gave about it. used: entries of the package which were read since.
-function withClothing(report,items,{rows,used}){
+// The rows of the hair or the clothing take the place of those which the reading
+// of the character gave about it. used: entries of the package which were read
+// since. packed: the part of the row about such content in the package.
+function withRead(report,items,{rows,used},packed){
   const read=new Set(used)
   const gone=row=>items.some(({slot,item})=>row.part===slot&&row.source===item.slice(0,300))||
-    row.source==='package'&&read.has(row.part)||row.part==='packaged clothing'
+    row.source==='package'&&read.has(row.part)||row.part===packed
   return {...report,rows:[...report.rows.filter(row=>!gone(row)),...rows]}
 }
 
@@ -171,7 +176,7 @@ const headings={applied:'Carried over',replaced:'Replaced or recalculated','not-
 function showSummary(modal,report){
   const {main,close}=modal('MetaHuman imported')
   main.style.overflowWrap='anywhere'
-  main.append(note('Mouth and skin materials, hair, brows and lashes are not part of this import.'))
+  main.append(note('Mouth and skin materials, brows and lashes are not part of this import.'))
   for(const [use,heading] of Object.entries(headings)){
     // Parts with the same explanation share one line.
     const groups=new Map()
@@ -243,8 +248,8 @@ export async function importMetaHuman(ctx,modal,file,options={}){
     return false
   }
   const start=ctx.s,control=new AbortController()
-  // Closing the window cancels the reading, or skips the clothing. The opening
-  // and the adding of the clothing cannot be stopped.
+  // Closing the window cancels the reading, or skips the hair and the clothing.
+  // The opening and the applying of either cannot be stopped.
   let stop=control
   const abort=()=>stop?.abort()
   const {main,dialog,close}=modal('Import MetaHuman',{onDismiss:abort})
@@ -267,7 +272,7 @@ export async function importMetaHuman(ctx,modal,file,options={}){
   }
   ctx.importingMetaHuman=control
   try{
-    let {state,report,garments}=await prepareMetaHumanProject(file,{...options,signal:control.signal,
+    let {state,report,garments,hair}=await prepareMetaHumanProject(file,{...options,signal:control.signal,
       onProgress:n=>{if(n)status.textContent='Preparing map '+n+'…'},
       onLayout:()=>{status.textContent='The map layout is needed. Companion may ask for it under the title “Open older project”.'}})
     control.signal.throwIfAborted()
@@ -284,25 +289,50 @@ export async function importMetaHuman(ctx,modal,file,options={}){
       }catch(e){failure=e}
     })
     if(failure)throw failure
-    if(opened&&garments.length){
-      const skip=new AbortController(),tools={...runtime,...options.deps}
-      stopWith(skip)
-      cancel.textContent='Skip clothing'
-      // A second Worker reads the same file again. The character stays open
-      // whatever happens to its clothing.
-      // Skip clothing also ends what this job asks of the decompressor.
-      const read=onProgress=>readInWorker({file,garments},{signal:skip.signal,onProgress,createWorker:tools.createWorker,
-        decompress:options.decompress??tools.decompressor({signal:skip.signal})})
-      let made
-      try{
-        made=await tools.addClothing(ctx,garments,{read,signal:skip.signal,deps:options.deps?.clothing,start:ctx.s,
-          onProgress:text=>{status.textContent=text},onApply:()=>stopWith(null)})
-      }catch(e){
-        console.error(e)
-        made={used:[],rows:garments.map(({item})=>({part:clothingName(item),read:'unread',use:'not-applied',
-          reason:('The garment could not be worn: '+e.message).slice(0,300)}))}
+    if(opened&&(hair||garments.length)){
+      const skipHair=new AbortController(),skipClothing=new AbortController(),tools={...runtime,...options.deps}
+      // Each step has a Worker of its own, which reads the same file again. The
+      // character stays open whatever happens to its hair or clothing.
+      const again=(request,signal,onProgress)=>readInWorker({file,...request},{signal,onProgress,
+        createWorker:tools.createWorker,decompress:options.decompress??tools.decompressor({signal})})
+      if(hair){
+        // Applying hair replaces the state but keeps the project origin.
+        const origin=ctx.origin
+        // Closing the window leaves out the clothing too, which would go on unseen.
+        stopWith({abort(){skipHair.abort();skipClothing.abort()}})
+        cancel.textContent='Skip hair'
+        cancel.onclick=()=>skipHair.abort()
+        status.textContent='Adding hair…'
+        let made
+        try{
+          made=await tools.addHair(ctx,hair,{signal:skipHair.signal,deps:options.deps?.hair,start:ctx.s,
+            read:request=>again({hair:request},skipHair.signal),onApply:()=>stopWith(null)})
+        }catch(e){
+          if(e.code==='hair-restore')throw e
+          console.error(e)
+          made={used:[],rows:[{part:'Hair',read:'unread',use:'not-applied',source:hair.slice(0,300),
+            reason:('The hairstyle could not be added: '+e.message).slice(0,300)}]}
+        }
+        if(ctx.origin!==origin)throw Error(changed)
+        report=withRead(report,[{slot:'Hair',item:hair}],made,'packaged hair')
       }
-      report=withClothing(report,garments,made)
+      if(garments.length){
+        stopWith(skipClothing)
+        cancel.textContent='Skip clothing'
+        // The second click of a double click on Skip hair lands on this button.
+        cancel.onclick=event=>{if(!(event?.detail>1))close()}
+        let made
+        try{
+          made=await tools.addClothing(ctx,garments,{signal:skipClothing.signal,deps:options.deps?.clothing,start:ctx.s,
+            read:onProgress=>again({garments},skipClothing.signal,onProgress),
+            onProgress:text=>{status.textContent=text},onApply:()=>stopWith(null)})
+        }catch(e){
+          console.error(e)
+          made={used:[],rows:garments.map(({item})=>({part:clothingName(item),read:'unread',use:'not-applied',
+            reason:('The garment could not be worn: '+e.message).slice(0,300)}))}
+        }
+        report=withRead(report,garments,made,'packaged clothing')
+      }
       stop=null
     }
     close()

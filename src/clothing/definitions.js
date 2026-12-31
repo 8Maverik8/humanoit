@@ -1,4 +1,4 @@
-import {nightPresets} from '../content/night.js'
+import {nightPresets,sewnLayers} from '../content/night.js'
 import silver from '../content/silver-jewelry.json' with {type:'json'}
 import {accessoryPackage} from '../content/accessories.js'
 import {isSheer} from './shader-settings.js'
@@ -131,15 +131,29 @@ export function supportsTool(item,tool,region='whole'){
 const legacySlots={sandTop:'top',sweater:'top',jacket:'top',skirt:'bottom',sandShorts:'bottom'}
 export const garmentSlot=type=>templates[type]?.slot??legacySlots[type]
 export const isTop=item=>['top','base'].includes(garmentSlot(item.type))
-export function conflicts(a,b){
-  if(!templates[a]?.slot&&!templates[b]?.slot)return false
-  const x=garmentSlot(a),y=garmentSlot(b)
+// A sewn preset layers and conflicts like the fitted garment it resembles.
+export const layerType=item=>item.type==='custom'&&Object.hasOwn(sewnLayers,item.preset)?sewnLayers[item.preset]:item.type
+function slotsConflict(x,y,types){
   if(!x||!y||x==='object'||y==='object')return false
   if(x===y)return true
   if(x==='dress'||y==='dress'){
     const other=x==='dress'?y:x
-    return other==='top'||other==='bottom'||other==='base'&&![a,b].includes('plaidDress')
+    return other==='top'||other==='bottom'||other==='base'&&!types.includes('plaidDress')
   }
-  if(x==='base'||y==='base')return (x==='top'||y==='top')&&![a,b].includes('tourTee')
+  if(x==='base'||y==='base')return (x==='top'||y==='top')&&!types.includes('tourTee')
   return false
+}
+export function conflicts(a,b){
+  if(!templates[a]?.slot&&!templates[b]?.slot)return false
+  return slotsConflict(garmentSlot(a),garmentSlot(b),[a,b])
+}
+// A project garment has no slot: the Studio base it replaces is its place.
+// Two of them never hide each other, an imported set is worn together.
+const basePlaces={top:'top',bottom:'bottom',both:'dress'}
+export const layerSlot=item=>item.type==='projectGarment'?basePlaces[item.baseCoverage]:garmentSlot(layerType(item))
+export function displaces(a,b){
+  const first=a.type==='projectGarment'
+  if(first===(b.type==='projectGarment'))return false
+  const [garment,other]=first?[a,b]:[b,a],type=layerType(other)
+  return slotsConflict(layerSlot(garment),garmentSlot(type),[garment.type,type])
 }

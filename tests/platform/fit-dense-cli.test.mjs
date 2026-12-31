@@ -94,12 +94,15 @@ test('CLI selects one input mode, keeps the original turn, and reserves a fresh 
   assert.throws(()=>statSync(spec.out),/ENOENT/)
   const write=spec.create()
   write('test','private')
-  assert.equal(statSync(spec.out).mode&0o077,0)
-  assert.equal(statSync(join(spec.out,'test')).mode&0o077,0)
+  // Windows does not expose separate owner, group and other permission bits.
+  if(process.platform!=='win32'){
+    assert.equal(statSync(spec.out).mode&0o077,0)
+    assert.equal(statSync(join(spec.out,'test')).mode&0o077,0)
+  }
   assert.throws(()=>write('test','replace'),/EEXIST/)
   assert.throws(()=>denseInputs(args('--preview')),/already exists/)
   mkdirSync(file('.git'))
-  symlinkSync(dir,file('link'),'dir')
+  symlinkSync(dir,file('link'),process.platform==='win32'?'junction':'dir')
   assert.throws(()=>denseInputs([source,'--preview','--out',file('link/private')]),/outside Git/)
 })
 

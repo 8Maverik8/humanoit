@@ -1,14 +1,18 @@
 // Reads a MetaHuman package off the main thread.
 // The initial job reads the character. A separate optional job receives
 // {file, garments} and returns only those items, so it can be cancelled.
+// Another one receives {file, hair: {item, target, scale}}, item being the
+// hairItem of the result and the others as readHairstyle takes them, and returns
+// {hair: {bytes, strands, points, loose, used}}.
 // In: {file}. Out: {progress} with the number of maps prepared, then
-// {result, images}, {garments} or {error}. In both jobs each compressed buffer
+// {result, images}, {garments}, {hair} or {error}. In each job each compressed buffer
 // goes to the page as {id, method, compressor, rawSize, rawHash, data, sizes}
 // and comes back as {id, data, hashChecked} or {id, error, code}. A buffer
 // which comes with rawHash is verified here.
 import {openPackage,packageSizeRefusal} from './package.js'
 import {blake3} from './blake3.js'
 import {readCharacterClothing} from './clothing-source.js'
+import {hairFiles,readHairstyle} from './grooms.js'
 import {readMetaHumanProject,capRows,capWarnings,shortText} from './project.js'
 
 const maxSide=4096,maxBytes=40e6
@@ -63,7 +67,8 @@ export async function canvasMap({data,width,height},{Canvas=OffscreenCanvas,Pixe
 
 // Returns the handler of the messages from the page.
 export function createReader(post,{read=readMetaHumanProject,
-  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3,clothes=readCharacterClothing}={}){
+  encode=typeof OffscreenCanvas==='undefined'?undefined:canvasMap,hash=blake3,clothes=readCharacterClothing,
+  hair={files:hairFiles,read:readHairstyle}}={}){
   const waiting=new Map()
   let next=0
 
@@ -92,12 +97,19 @@ export function createReader(post,{read=readMetaHumanProject,
       else reject(Error(mismatch))
       return
     }
-    const {file,garments:items}=message
+    const {file,garments:items,hair:wanted}=message
     let prepared=0
     try{
       const refused=packageSizeRefusal(file.size)
       if(refused)return post({error:refused})
       post({progress:0})
+      if(wanted){
+        const {item,target,scale}=wanted
+        // The package is let go before the strands are unpacked.
+        const files=hair.files(openPackage(new Uint8Array(await file.arrayBuffer())),item)
+        const {used}=files,made=await hair.read(files,{target,scale,decompress,hash})
+        return post({hair:{...made,used}},[made.bytes.buffer])
+      }
       const bytes=new Uint8Array(await file.arrayBuffer())
       const counted=encode&&(image=>{
         post({progress:++prepared})
