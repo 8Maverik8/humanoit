@@ -156,8 +156,17 @@ export function createPressure(body,ids,regions,model){
     if(fields.length)frame.garmentPressure=fields.map(f=>f.result)
     if(tools.cuff!=null&&softness('legs')>0)for(const side of ['l','r'])
       fields.push(cuffField(body,frame,ids,regions,side,tools.cuff,softness('legs')))
-    const ring=tools.ring&&band(frame,ids,regions,tools.ring,softness(zone(segments[tools.ring.key][0])))
-    const probe=tools.probe&&probeField(frame,body.topology,tools.probe,softness(ids.zone[tools.probe.vertex]),balance,tools.seated)
+    const ringOn=pose=>band(pose,ids,regions,tools.ring,softness(zone(segments[tools.ring.key][0])))
+    const probeOn=pose=>probeField(pose,body.topology,tools.probe,softness(ids.zone[tools.probe.vertex]),balance,tools.seated)
+    const ring=tools.ring&&ringOn(frame)
+    const probe=tools.probe&&probeOn(frame)
+    // Streamed sections share one subdivision and blend weights. Bind those
+    // to the fitted rest pose, even when workers begin on different frames.
+    // Contact itself still uses each posed surface and its current normals.
+    const fixed=tools.fixedContactLayout&&(ring||probe)
+    const reference=fixed&&{positions:model.restPositions??body.anchor,joints:model.restJoints??model.joints,normals:frame.normals}
+    if(fixed&&ring)ring.layout=ringOn(reference)
+    if(fixed&&probe)probe.layout=probeOn(reference)
     if(ring)fields.push(ring)
     if(probe)fields.push(probe)
     if(tools.supportPlane){
@@ -170,15 +179,16 @@ export function createPressure(body,ids,regions,model){
     for(const f of fields)if(f.limit>0){
       if(f.refine===false){broad=true;continue}
       if(f.support)for(const i of f.support)mask[i]=1
-      for(const i of f.points){
+      const field=f.layout??f,surface=f.layout?reference.positions:p
+      for(const i of field.points){
         mask[i]=1;refine=true
-        weights[i]=Math.max(weights[i],f.falloff(p,3*i)*clamp(f.limit/.001))
+        weights[i]=Math.max(weights[i],field.falloff(surface,3*i)*clamp(field.limit/.001))
       }
     }
     const region=refine?patch(mask):null
     // Broad loads can still touch the floor and need updated surface
     // normals. Keep their footprint out of the subdivision cache key.
-    if(broad)for(const f of fields)if(f.refine===false)for(const i of f.points)mask[i]=1
+    if(broad||fixed)for(const f of fields)if(f.refine===false||f.layout)for(const i of f.points)mask[i]=1
     if(region){
       reconstruct(region,p,frame.normals,weights)
       if(member.length<region.count){
