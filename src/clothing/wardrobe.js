@@ -10,7 +10,7 @@ import {garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 import {normalizeZfab} from './wardrobe-zfab.js'
 import {fingers,toes} from '../extremities/controls.js'
 import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
-import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts,displaces,garmentSlot} from './definitions.js'
+import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts,displaces,garmentSlot,layerSlot} from './definitions.js'
 import {normalizeDamageBake,wardrobeVersion} from './damage-record.js'
 import {storedMap,storedMapIds,wardrobeTextureBudget} from './stored-maps.js'
 
@@ -370,13 +370,26 @@ export function detachHidden({items},item){
   for(const [i,other] of items.entries())
     if(other.visible&&hides(item,other))items[i]={...other,visible:false}
 }
+// Place only the new layer beneath existing outer pieces. Never reorder
+// layers the user already arranged, including hidden alternatives.
+const outsideIn=['eyes','hat','neck','collar','belt','ribbon','coat','feet','dress','top','bottom','base','stocking']
+const depthOf=item=>outsideIn.indexOf(layerSlot(item)??item.type)
+export function placeNewLayer(wardrobe,item){
+  const depth=depthOf(item)
+  const index=wardrobe.items.findLastIndex(other=>{
+    const layer=depthOf(other)
+    return layer>=0&&layer<depth
+  })
+  if(index>0)moveGarment(wardrobe,item.id,index)
+}
 // Items are stored from outermost to innermost, as shown in the inspector.
 export function addGarment(wardrobe,type,options={}){
   const item=createGarment(type,options)
   if(type==='projectProp')checkRigidObject(item)
   const added=insert(wardrobe,item,0)
   if(added.geometry&&added.visible){
-    for(const other of wardrobe.items)if(other!==added&&hides(added,other))other.visible=false
+    for(const other of wardrobe.items)if(other!==added&&other.visible&&hides(added,other))other.visible=false
+    if(type==='projectGarment'&&added.baseCoverage)placeNewLayer(wardrobe,added)
   }
   return added
 }

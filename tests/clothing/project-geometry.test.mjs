@@ -66,8 +66,8 @@ test('an imported garment and a built-in piece hide each other as built-in piece
   }
 })
 
-test('an imported top layers under a jacket as a hoodie does',()=>{
-  for(const order of [['longTee','middle','motoJacket'],['motoJacket','longTee','middle']]){
+test('an imported top layers below a jacket and above jeans as a hoodie does',()=>{
+  for(const order of [['longTee','middle','motoJacket','cargo'],['motoJacket','longTee','cargo','middle']]){
     const [hoodie,own]=['hoodie','own'].map(middle=>{
       const s={look:{},wardrobe:createWardrobe()}
       for(const id of order){
@@ -75,9 +75,10 @@ test('an imported top layers under a jacket as a hoodie does',()=>{
         else if(middle==='own')addGarment(s.wardrobe,'projectGarment',imported('top'))
         else addGarmentPreset(s,middle)
       }
-      return s.wardrobe.items.map(i=>i.visible)
+      return s.wardrobe.items.map(i=>[i.type==='projectGarment'?'hoodie':i.type,i.visible])
     })
     assert.deepEqual(own,hoodie,order.join())
+    assert.deepEqual(own.filter(([,visible])=>visible).map(([type])=>type),['motoJacket','hoodie','cargo'])
   }
 })
 
