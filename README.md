@@ -115,7 +115,7 @@ Save the editable project first. Then choose **Export** in the top bar.
 | Viewport image | A PNG from the current camera |
 | Character sheet | A PNG with the front, three-quarter, left and back views at one scale |
 
-**Import file** also opens the body, face and clothing of an uncompressed [MetaHuman `.mhpkg` package](docs/metahuman-import.md) as a new project.
+**Import file** also opens the body, face, hair and clothing of an uncompressed [MetaHuman `.mhpkg` package](docs/metahuman-import.md) as a new project.
 
 See the [editor guide](docs/editor.md) for shortcuts, cloth previews, texture maps and rig setup. Check the [terms for the assets you use](LICENSES.md) before sharing a project or export.
 

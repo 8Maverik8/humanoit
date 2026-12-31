@@ -83,12 +83,41 @@ function pngSize(data){
 
 // Overrides name assets by engine path. A file of the package is at the same
 // path from the folder of the character, without regard to case.
-function locate(folder,names,path){
+function locate(archive,path){
   if(epic(path))return {read:'needs-epic',reason:'The texture is an Epic asset.'}
-  if(!folder)return {read:'unread',reason:'The location of the file is not determined.'}
-  const at=path.split('.')[0].toLowerCase()
-  const entry=at.startsWith(folder)&&names.get(at.slice(folder.length)+'.uasset')
+  if(!archive.folder)return {read:'unread',reason:'The location of the file is not determined.'}
+  const entry=archive.locate(path)
   return entry?{entry}:{read:'absent',reason:'The file is not in the package.'}
+}
+
+const unreadHair='The hair selection could not be read completely.'
+// The paths of a selection without which its slot or its item is not known.
+const selectionPath=/^SlotSelections(?:\[(\d+)\](?:\.Selection(?:\.(SlotName|SelectedItem(?:\.PrincipalAssetOrExternalWardrobeItem(?:\.Asset)?)?))?)?)?$/
+
+// True when unread data of selection i could make it a hairstyle which is not
+// seen. An item of a slot which is certainly another one does not count.
+const hidesHair=(unread,i,slot)=>unread.some(u=>{
+  const [found,index,part]=selectionPath.exec(u.path)??[]
+  return !!found&&(index===undefined||index===String(i))&&(!part||part==='SlotName'||slot==='Hair')
+})
+
+// Whether a selection is a part of another item, or null when its path has
+// another form. An ordinary path has an empty list and an empty Item.
+function hasParent(path){
+  if(path===undefined)return false
+  if(!plain(path))return null
+  const {ParentItems:items=[],Item:item={}}=path
+  if(!Array.isArray(items)||!plain(item))return null
+  return items.length>0||filled(item.PrincipalAssetOrExternalWardrobeItem)||filled(item.Variation)
+}
+
+// Why the selected hairstyle is not read, or nothing when it can be.
+function hairRefusal(archive,paths,changed){
+  if(paths.size>1)return 'More than one hairstyle is selected.'
+  if(changed)return 'The selected variation of this hairstyle is not read.'
+  if(!archive.folder)return 'The location of the files is not determined.'
+  const [path]=paths
+  if(!archive.locate(path))return 'This is a reference to Unreal content which is not in the package.'
 }
 
 const note=(...list)=>list.filter(Boolean).join('; ')||undefined
@@ -109,7 +138,7 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
   // textures is keyed by the path in the archive, as slots[slot].texture is.
   // slots has only the slots with a synthesized picture or an override to use.
   const result={name:archive.name,engineVersion:archive.engineVersion,settings,cannotAssemble:null,
-    states:{face:null,body:null},synthesized:{},textures:Object.create(null),slots:{},garmentItems:[],report,warnings}
+    states:{face:null,body:null},synthesized:{},textures:Object.create(null),slots:{},garmentItems:[],hairItem:null,report,warnings}
 
   let held=0
   const room=size=>check(held+size<=budget,'the result would pass '+Math.round(budget/2**20)+' MiB')
@@ -193,7 +222,6 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
     wrong(s.bEnableTextureOverrides,v=>typeof v==='boolean')||wrong(s.TextureOverrides,plain))
   if(next.bEnableMaterialOverrides===true||filled(next.MaterialOverrides))add('material overrides','unread','not-applied','character',
     next.bEnableMaterialOverrides===true?'Material overrides are not read.':'Material overrides are switched off.')
-  const names=new Map(Array.from(archive.files.keys(),name=>[name.toLowerCase(),name]))
   for(const [type,slots,key] of groups){
     // chosen: the overrides to use. named: the slots which have an override.
     const chosen={},named=new Set()
@@ -209,7 +237,7 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
       named.add(slot)
       // Not opened: there is no place for it.
       if(!Object.hasOwn(mapSlots,slot))continue
-      const found=locate(archive.folder,names,path),{entry}=found
+      const found=locate(archive,path),{entry}=found
       const out=entry?await texture(entry):found
       const source='override: '+(entry??path)
       let mismatch
@@ -266,21 +294,36 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
   const defaults=instances.filter(e=>e.name==='DefaultInstance')
   const wearer=instances.length===1?instances[0]:defaults.length===1?defaults[0]:null
   const outfit=new Map()
+  // Set when the wearer's hairstyle is, or may be, a variation or a part of
+  // another item.
+  let changedHair=false
+  // Set when a part of the wearer's hair selection may not have been read.
+  let unsureHair=false
   for(const item of instances){
     const source='instance: '+item.name
     try{
       const instance=readProperties(asset,item)
       addUnread(instance,source)
+      // Properties past the list of names are not known to be harmless.
+      if(item===wearer)unsureHair||=instance.more>0||instance.unread.some(u=>u.path==='SlotSelections')
       partial||=instance.more>0||instance.unread.some(u=>u.path.startsWith('SlotSelections'))
       const choices=instance.values.SlotSelections??[]
       check(Array.isArray(choices),'the slot selections are not a list')
-      for(const element of choices){
+      for(const [i,element] of choices.entries()){
         const choice=element?.Selection
         const slot=choice?.SlotName??'None'
         // A text before 5.8, the Asset of a struct since.
-        const picked=choice?.SelectedItem?.PrincipalAssetOrExternalWardrobeItem
+        const selection=choice?.SelectedItem
+        const picked=selection?.PrincipalAssetOrExternalWardrobeItem
         const path=(typeof picked?.Asset==='string'?picked.Asset:picked)??'None'
-        if(!plain(element)||typeof slot!=='string'||typeof path!=='string'){
+        // An item without a slot might be another hairstyle. It cannot be
+        // treated as clothing under a made-up "None" slot either.
+        const noSlot=(!slot||slot==='None')&&path!=='None'&&path!=='None.None'
+        const unexpected=!plain(element)||typeof slot!=='string'||typeof path!=='string'||
+          noSlot||selection!==undefined&&!plain(selection)
+        if(item===wearer)unsureHair||=hidesHair(instance.unread,i,slot)||choice!==undefined&&!plain(choice)||
+          unexpected&&(noSlot||typeof slot!=='string'||slot==='Hair'||!plain(element))
+        if(unexpected){
           partial=true
           add('slot selection','unread','not-applied',source,'Unexpected data.')
           continue
@@ -288,21 +331,41 @@ export async function readMetaHuman(bytes,{decompress,onTexture,budget=maxResult
         if(slot==='Character'||path==='None'||path==='None.None')continue
         if(!selected.has(slot))selected.set(slot,new Set())
         selected.get(slot).add(path)
-        if(item===wearer){
-          if(!outfit.has(slot))outfit.set(slot,new Set())
-          outfit.get(slot).add(path)
-        }
+        if(item!==wearer)continue
+        if(!outfit.has(slot))outfit.set(slot,new Set())
+        outfit.get(slot).add(path)
+        if(slot!=='Hair')continue
+        // One which could not be read is not the same as none.
+        const at='SlotSelections['+i+'].Selection.'
+        const parent=hasParent(choice.ParentItemPath)
+        unsureHair||=parent===null
+        changedHair||=(choice.SelectedItem.Variation??'None')!=='None'||parent===true||
+          instance.unread.some(u=>['SelectedItem.Variation','ParentItemPath'].some(key=>u.path.startsWith(at+key)))
       }
-    }catch(e){partial=true;add('slot selections','unread','not-applied',source,e.message)}
+    }catch(e){
+      partial=true
+      unsureHair||=item===wearer
+      add('slot selections','unread','not-applied',source,e.message)
+    }
   }
+  partial||=unsureHair
   // One entry for every item selected in a slot. garmentItems lists the items of
   // clothing which are not Epic's, for later reading, see readCharacterClothing.
   // The report does not count them as read.
   for(const slot of new Set([...groomSlots,...selected.keys()])){
-    if(!selected.has(slot))add(slot,partial?'unread':'absent','not-applied','character')
+    if(!selected.has(slot))add(slot,partial?'unread':'absent','not-applied','character',
+      slot==='Hair'&&unsureHair?unreadHair:undefined)
     else for(const path of selected.get(slot)){
       let reason=notCarried
-      if(!groomSlots.includes(slot)&&!epic(path)){
+      if(slot==='Hair'){
+        const refusal=!wearer?'Multiple instances have no unique default. Export one character instance with its hair.':
+          unsureHair?unreadHair:
+          !outfit.get(slot)?.has(path)?'Hair from another instance was skipped.':
+          hairRefusal(archive,outfit.get(slot),changedHair)
+        if(refusal)reason=refusal
+        // The row stays as it is until the page has added the hair.
+        else result.hairItem=path
+      }else if(!groomSlots.includes(slot)&&!epic(path)){
         if(!outfit.get(slot)?.has(path))reason=wearer?'Clothing from another instance was skipped.':
           'Multiple instances have no unique default. Export one character instance with its clothing.'
         else if(result.garmentItems.length<maxGarments)result.garmentItems.push({slot,item:path})

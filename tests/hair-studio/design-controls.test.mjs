@@ -83,3 +83,13 @@ test('live proposal validates path geometry, reports ignored edits and leaves th
   await assert.rejects(propose({family:'reference',locks:[short]}),/Invalid lock recipe/)
   assert.deepEqual(ctx.s,before)
 })
+
+test('a proposed cut cannot overwrite a subsequent edit to imported strands',async()=>{
+  const {run}=await import('../../src/automation/design.js')
+  const ctx={s:{engine:'epic',look:{grooms:{hair:{width:100}}},attachments:{groomHair:{id:'hair'},groomSkin:{id:'head'}}}}
+  const options={guard(){}}
+  const {proposal}=await run(ctx,'humanoit_design_hair',{design:reference},options)
+  ctx.s.look.grooms.hair.width=125
+  await assert.rejects(run(ctx,'humanoit_apply_hair_design',{proposal},options),/proposal changed/)
+  assert.equal(ctx.s.look.grooms.hair.width,125)
+})

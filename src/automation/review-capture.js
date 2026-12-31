@@ -12,6 +12,7 @@ import {makeLight} from '../studio/rig-light.js'
 import {CommandError} from './errors.js'
 import {checkOutfit,reviewOutfit} from './review-outfit.js'
 import {bodyInputs} from '../wizard/body.js'
+import {decodeSkin} from '../hair-studio/groom/skin.js'
 import {reviewFrames} from './review-render.js'
 
 export function reviewLook(source,nodeId){
@@ -94,6 +95,12 @@ async function isolated(ctx,nodeId,check,inspectHair){
     }
     await figure.surface.overrides.restore(files,getAsset,stage.renderer.capabilities.maxTextureSize)
     if(groom&&files.groom)figure.studio.attach(files.groom.id,await getAsset(files.groom.id))
+    // Imported hair appears where the hairstyle would.
+    const strands=files.groomHair,reference=files.groomSkin
+    if((nodeId==='hair'||dressed)&&strands&&reference){
+      figure.grooms.attach('hair',strands.id,await getAsset(strands.id))
+      figure.grooms.setSkin(reference.id,decodeSkin(await getAsset(reference.id)))
+    }
     check()
     const frame=reviewFrame(ctx,nodeId)
     scene.add(figure.group)

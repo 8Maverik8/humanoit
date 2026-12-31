@@ -1,8 +1,7 @@
 import {byteArray,GarmentFileError,readGarmentFile} from '../clothing/garment-file.js'
 import {RigidClothingError,SkinRecordError} from '../clothing/project-geometry.js'
-import {addGarment,createWardrobe} from '../clothing/wardrobe.js'
+import {addGarment,createWardrobe,detachHidden} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
-import {garmentSlot} from '../clothing/definitions.js'
 import {readZmod} from '../clothing/wardrobe-zmod.js'
 import {applyZfab} from '../clothing/wardrobe-zfab.js'
 import {CommandError} from './errors.js'
@@ -67,12 +66,7 @@ async function prepare(s,bytes,{format,id,region='whole'},signal){
   }):await readGarmentFile(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),
     {signal,maxMaps:64,maxPixels:32e6})
   checkPattern(item)
-  // addGarment can hide previous footwear. Detach those layer headers
-  // first so a rejected import cannot change their visibility.
-  if(garmentSlot(item.type)==='feet'){
-    for(const [i,other] of items.entries())
-      if(garmentSlot(other.type)==='feet')items[i]={...other,visible:false}
-  }
+  detachHidden(wardrobe,item)
   const added=addGarment(wardrobe,item.type,{...item,id:crypto.randomUUID(),visible:true})
   return {wardrobe,receipt:{...receipt,added:added.id},added}
 }
