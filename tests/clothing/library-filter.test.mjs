@@ -13,11 +13,13 @@ registerHooks({load(url,ctx,next){
     url.endsWith('/src/posing/solver-data.js')?
       'export const drivers=[],twists=[],count=0,rows=0,columns=0,basis=[],packed=[],predictor=[]':
     url.endsWith('/src/content/accessory-library.js')?
-      `export const browserAccessories=()=>({active:()=>globalThis.libraryPackages.active,list:()=>[]})
+      `export const browserAccessories=()=>({active:()=>globalThis.libraryPackages.active,list:()=>[],
+         install:pack=>(globalThis.libraryPackages.active=[...globalThis.libraryPackages.active,pack],pack)})
        export const installedAccessories=()=>globalThis.libraryPackages.late`:null
   return stub===null?next(url,ctx):{shortCircuit:true,format:'module',source:stub}
 }})
 const {garmentLibrary}=await import('../../src/clothing/panel.js')
+const {accessoryEditor}=await import('../../src/clothing/accessory-editor.js')
 const {garmentPresets}=await import('../../src/clothing/atelier.js')
 const {garmentSlot,includedAccessories}=await import('../../src/clothing/definitions.js')
 
@@ -28,7 +30,10 @@ class Element{
   constructor(tag){this.tag=tag}
   get isConnected(){return connected}
   get childElementCount(){return this.children.length}
-  addEventListener(){}
+  listeners=[]
+  addEventListener(type,listen,capture){this.listeners.push({type,listen,capture})}
+  get lastChild(){return this.children.at(-1)}
+  select(){}
   append(...nodes){this.children.push(...nodes)}
   appendChild(node){this.append(node)}
   replaceChildren(...nodes){this.children=nodes}
@@ -50,6 +55,7 @@ const element=tag=>{
 }
 globalThis.document={createElement:element,createElementNS:(space,tag)=>element(tag)}
 globalThis.Option=class{constructor(label,value){this.textContent=label;this.value=value}}
+globalThis.window={dispatchEvent(){}}
 
 test.beforeEach(()=>{
   packages.active=[]
@@ -240,6 +246,68 @@ test('a whole set can be added under every filter',()=>{
       assert.equal(buttons(page,'Add all four').length,1)
     }
   }
+  const ctx=context()
+  ctx.edit=apply=>apply(ctx.s)
+  ctx.clothing.showOutfit=()=>{}
+  buttons(garmentLibrary(ctx),'Add all four')[0].onclick()
+  assert.deepEqual(ctx.s.wardrobe.items.map(i=>i.name).sort(),includedAccessories.designs.map(d=>d.name).sort())
+})
+
+// Capture listeners of the grid run before the card's own handler.
+function dispatch(page,type,props){
+  const event={type,...props,defaultPrevented:false,stopped:false,
+    preventDefault(){this.defaultPrevented=true},stopPropagation(){this.stopped=true}}
+  for(const l of page.grid().listeners)if(l.type===type&&(type!=='click'||l.capture))l.listen(event)
+  return event
+}
+function click(page,card,detail){
+  if(!dispatch(page,'click',{detail}).stopped)card.onclick()
+}
+// A button clicks itself on Enter unless the keydown is prevented.
+function enter(page,card,repeat){
+  if(!dispatch(page,'keydown',{key:'Enter',repeat}).defaultPrevented)click(page,card,0)
+}
+
+test('the second click of a double click and a held Enter do not reach a card',()=>{
+  const ctx=dressed()
+  let worn=0
+  ctx.edit=()=>worn++
+  const page=garmentLibrary(ctx)
+  const card=cards(page).find(c=>!c.disabled)
+  click(page,card,2)
+  click(page,card,3)
+  enter(page,card,true)
+  assert.equal(worn,0)
+  click(page,card,1)
+  enter(page,card,false)
+  // Space and assistive technology click without a count.
+  click(page,card,0)
+  assert.equal(worn,3)
+  assert.equal(dispatch(page,'keydown',{key:'Tab',repeat:true}).defaultPrevented,false)
+})
+
+test('a saved accessory is on show when the page is rebuilt',()=>{
+  const many=Array.from({length:13},(_,i)=>ring('ring'+i,'Ring '+i))
+  packages.active=[pack('rings','My rings',...many)]
+  const ctx=context()
+  const first=garmentLibrary(ctx)
+  wearer(first,'Men')
+  category(first,'Tops')
+  const main=element('div')
+  ctx.modal=()=>({main,close(){},dialog:element('div')})
+  ctx.notify=()=>{}
+  accessoryEditor(ctx)
+  main.find('Design name').value='Saved ring'
+  main.find('Package name').value='New rings'
+  buttons(main,'Save to library')[0].onclick()
+
+  const page=garmentLibrary(ctx)
+  assert.equal(page.find('Garment category').value,'Jewelry')
+  assert.deepEqual(chosen(page),['All'])
+  assert.deepEqual(shown(page),labels([...many,{name:'Saved ring'}]))
+  assert.equal(more(page).hidden,true)
+  category(page,'All')
+  assert.equal(shown(page).length,12)
 })
 
 test('a jewelry tooltip names its package and a disabled card keeps its reason',()=>{

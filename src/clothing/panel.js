@@ -104,8 +104,8 @@ export function garmentLibrary(ctx){
     visible(s)
   })
   const packed=pack=>accessoryPresets(pack).map(preset=>({...preset,title:pack.title}))
-  const presets=[...garmentPresets.filter(p=>!p.accessory),
-    ...browserAccessories(communityAccessories).active().flatMap(packed)]
+  const local=browserAccessories(communityAccessories).active()
+  const presets=[...garmentPresets.filter(p=>!p.accessory),...local.flatMap(packed)]
   // Keyed by preset, as a design may share its ID with a built-in piece.
   const cards=new Map()
   function tile(preset){
@@ -117,6 +117,9 @@ export function garmentLibrary(ctx){
     return pick
   }
   const pieces=div('garment-library')
+  // Show more puts a tile under the pointer and the focus, so a double click or a held Enter must not wear it.
+  pieces.addEventListener('click',e=>{if(e.detail>1)e.stopPropagation()},true)
+  pieces.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault()})
   const empty=info('No matches')
   const categories={All:[],Tops:['coat','base','top'],Bottoms:['bottom','stocking'],Dresses:['dress'],
     Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon'],Jewelry:['jewelry']}
@@ -161,7 +164,7 @@ export function garmentLibrary(ctx){
     featuredLooks(ctx),titleRow('Add garment',filter),wearers,pieces,empty,more,
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
       button('Packages',()=>ctx.preferences('packages'),'Box','secondary small')),
-    browserAccessories(communityAccessories).active().map(collection),remote,
+    local.map(collection),remote,
     div('garment-sources',load,supported(button('New pattern',custom,'Plus','secondary small'),{type:'custom'})),file,
     supported(button('Draft classic trousers',trousers,'Plus','secondary small'),{type:'custom'}),
     outfitLibrary(ctx)))

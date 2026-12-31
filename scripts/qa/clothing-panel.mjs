@@ -32,6 +32,9 @@ try{
   await panel.waitFor()
   const tab=name=>page.locator('.subtabs').getByRole('button',{name,exact:true}).click()
   await click('Add garment')
+  // The grid starts with twelve cards and every one must be checked.
+  const showMore=panel.getByRole('button',{name:'Show more',exact:true})
+  while(await showMore.isVisible())await click('Show more')
   const names=await panel.locator('.garment-template').allTextContents()
   for(const name of ['Foldover sweater','Knife-pleated skirt','Sheer tights','Satin garter'])
     assert.equal(names.filter(n=>n===name).length,1)
