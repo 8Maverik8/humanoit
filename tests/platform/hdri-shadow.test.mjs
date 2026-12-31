@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {DataTexture,RGBAFormat,FloatType,Matrix3,Group,Mesh,BoxGeometry,MeshBasicMaterial,Box3,Vector3,Scene} from 'three'
+import {DataTexture,RGBAFormat,FloatType,Matrix3,Group,Mesh,BoxGeometry,MeshBasicMaterial,Box3,Vector3,Scene,InstancedBufferGeometry,Float32BufferAttribute} from 'three'
 import {extractLightProbe,validLightProbe,groundLightSamples,shadowQuality} from '../../src/studio/hdr-light-probe.js'
 import {groundShadowCasters,projectedGroundPoint,groundShadowProjectionSample,stableShadowBounds,createHDRIGroundShadow} from '../../src/studio/hdri-ground-shadow.js'
 import {panoramaSampleMatrix,groundedLightPosition,projectGroundRay} from '../../src/studio/ground-projection.js'
 import {createFloor} from '../../src/studio/floor.js'
 import {checkedBackground,checkedCalibration} from '../../src/studio/background-settings.js'
 import {embedHdrScene,readEmbeddedHdrScene,hdrPixelDigest,verifiedEmbeddedLightProbe,embeddedCalibration} from '../../src/studio/hdr-scene-metadata.js'
-import {cachedLightProbe,rememberLightProbe} from '../../src/studio/hdr-light-probe-cache.js'
+import {cachedLightProbe,rememberLightProbe,generateLightProbe} from '../../src/studio/hdr-light-probe-cache.js'
 import {createHash} from 'node:crypto'
 
 function image({w=64,h=32,flipY=false,at=[32,24],rgb=[1000,1000,1000],ambient=0}={}){
@@ -100,6 +100,23 @@ test('optional disk cache validates records and is bounded',t=>{
   stored='bad'
   assert.equal(cachedLightProbe('29'),null)
 })
+test('malformed worker replies and cancellation terminate extraction without detaching the source',async t=>{
+  const texture=image(),bytes=texture.image.data.byteLength
+  t.after(()=>texture.dispose())
+  let worker,stops=0
+  const makeWorker=()=>worker={terminate(){stops++},postMessage({pixels},transfer){
+    assert.notEqual(pixels.buffer,texture.image.data.buffer)
+    assert.deepEqual(transfer,[pixels.buffer])
+  }}
+  const failed=generateLightProbe(texture,{makeWorker})
+  worker.onmessage({data:null})
+  await assert.rejects(failed.promise,/Invalid HDR light probe/)
+  const superseded=generateLightProbe(texture,{makeWorker})
+  superseded.cancel()
+  await assert.rejects(superseded.promise,{name:'AbortError'})
+  assert.equal(stops,2)
+  assert.equal(texture.image.data.byteLength,bytes)
+})
 test('projection uses actual ground height and world-space posed mesh transforms',()=>{
   assert.deepEqual(projectedGroundPoint([0,2,0],[.5,.5,0],0),[-2,0])
   assert.deepEqual(projectedGroundPoint([0,2,0],[.5,.5,0],1),[-1,0])
@@ -109,6 +126,19 @@ test('projection uses actual ground height and world-space posed mesh transforms
   assert.equal(list.length,1);assert.equal(list[0].matrix.elements[12],3);assert.equal(list[0].matrix.elements[13],2)
   mesh.visible=false;assert.equal(groundShadowCasters({group,mesh}).length,0)
   mesh.geometry.dispose();mesh.material.dispose()
+})
+test('GPU-deformed lock cards and instance templates never cast their undeformed silhouettes',()=>{
+  const group=new Group(),material=new MeshBasicMaterial(),card=new BoxGeometry(),template=new InstancedBufferGeometry()
+  const count=card.attributes.position.count
+  card.setAttribute('lockId',new Float32BufferAttribute(new Float32Array(count),1))
+  card.setAttribute('path',new Float32BufferAttribute(new Float32Array(count*4),4))
+  template.setAttribute('position',card.attributes.position)
+  for(const geometry of [card,template]){
+    const mesh=new Mesh(geometry,material)
+    mesh.castShadow=true;group.add(mesh)
+  }
+  assert.deepEqual(groundShadowCasters({group}),[])
+  card.dispose();template.dispose();material.dispose()
 })
 test('finite dome emitters move with photographic X/Y/Z and preserve panorama direction',()=>{
   const direction=[.6,.8,0],settings={cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0}
@@ -293,4 +323,18 @@ test('portable HDR explicitly saves Medium and Off, even with no cached probe',(
     assert.equal(stored.hdriShadowResolution,resolution)
     assert.deepEqual(out.slice(-32),raw.slice(-32))
   }
+})
+test('an oversized optional probe cannot block calibrated HDR export',async()=>{
+  const raw=fixture(),a=asset(raw)
+  const settings=checkedBackground({id:a.id,mode:'panorama',projection:'grounded',lighting:true,hdriShadowQuality:'high'},a)
+  const record=checkedCalibration({version:3,id:a.id,settings},a)
+  const row=[1/256,Math.PI/10000,Math.E/10000,Math.SQRT2/10000]
+  const probe={version:2,regions:Array.from({length:64},()=>[row,row]),ambient:Array(128).fill(row),pixelDigest:await hdrPixelDigest(raw)}
+  assert.ok(validLightProbe(probe))
+  assert.ok(JSON.stringify(probe).length>16384)
+  const result=embedHdrScene(raw,a,record,probe)
+  assert.deepEqual(result,embedHdrScene(raw,a,record))
+  assert.equal(await verifiedEmbeddedLightProbe(result),null)
+  assert.equal(readEmbeddedHdrScene(result).settings.hdriShadowQuality,'high')
+  assert.deepEqual(result.slice(-32),raw.slice(-32))
 })

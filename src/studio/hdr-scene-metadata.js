@@ -123,12 +123,7 @@ export async function verifiedEmbeddedLightProbe(raw){
   }catch{}
   return null
 }
-function embedShadowBlock(raw,settings,probe){
-  const h=header(raw),existing=shadowBlock(raw,h)
-  // An invalid block is not trusted or silently overwritten.
-  if(existing.start>=0&&!existing.valid)throw Error('Invalid embedded HDR shadow metadata.')
-  const oldProbe=existing.result?.probe
-  probe=probe??oldProbe
+function encodeShadowBlock(h,settings,probe){
   // Always record the selected quality, even if it is the current default.
   // Portable HDRs must not change quality when opened by a version with a
   // different default (older versions of this extension default to Off).
@@ -137,16 +132,10 @@ function embedShadowBlock(raw,settings,probe){
   const {hdriShadowResolution,...legacySettings}=settings
   const payload={version:1,settings:legacySettings,resolution:hdriShadowResolution,...(validLightProbe(probe)&&/^[a-f0-9]{64}$/.test(probe.pixelDigest)?{probe}:{})}
   const bytes=encoder.encode(JSON.stringify(payload))
-  if(bytes.length>limit)throw Error('Embedded shadow metadata exceeds 16 KiB.')
+  if(bytes.length>limit)return null
   const b64=btoa(String.fromCharCode(...bytes))
   const lines=[shadowPrefix+'BEGIN',...b64.match(/.{1,96}/g).map(part=>shadowPrefix+'DATA '+part),shadowPrefix+'END']
-  const data=encoder.encode(lines.join(h.newline)+h.newline)
-  const start=existing.start<0?h.insert:existing.start,stop=existing.stop<0?start:existing.stop
-  if(h.insert+data.length-(stop-start)>=headerLimit||raw.length+data.length-(stop-start)>backgroundLimit)
-    throw Error('Embedded shadow metadata exceeds the supported HDR size.')
-  const out=new Uint8Array(raw.length+data.length-(stop-start))
-  out.set(raw.subarray(0,start));out.set(data,start);out.set(raw.subarray(stop),start+data.length)
-  return out
+  return encoder.encode(lines.join(h.newline)+h.newline)
 }
 // Convert an embedded record to a local, exact-content-ID calibration only
 // after the asset itself has been imported and its hash calculated.
@@ -172,9 +161,24 @@ export function embedHdrScene(raw,asset,record,probe){
   const lines=[begin,...b64.match(/.{1,96}/g).map(part=>data+part),end]
   const block=encoder.encode(lines.join(h.newline)+h.newline)
   const start=h.first===-1?h.insert:h.first,stop=h.last===-1?start:h.last
-  if(h.insert+block.length-(stop-start)>=headerLimit||raw.length+block.length-(stop-start)>backgroundLimit)
-    throw Error('Calibrated HDR exceeds the supported file or header size.')
-  const out=new Uint8Array(raw.length+block.length-(stop-start))
-  out.set(raw.subarray(0,start));out.set(block,start);out.set(raw.subarray(stop),start+block.length)
-  return embedShadowBlock(out,shadowSettings,probe)
+  const existing=shadowBlock(raw,h)
+  if(existing.start>=0&&!existing.valid)throw Error('Invalid embedded HDR shadow metadata.')
+  const from=existing.start<0?h.insert:existing.start,to=existing.stop<0?from:existing.stop
+  const delta=block.length-(stop-start)-(to-from)
+  const resolutionEnd=raw.indexOf(10,h.resolution)+1
+  const fits=shadow=>shadow&&resolutionEnd+delta+shadow.length<=headerLimit&&raw.length+delta+shadow.length<=backgroundLimit
+  let shadow=encodeShadowBlock(h,shadowSettings,probe??existing.result?.probe)
+  // The probe is an optional cache. Preserve the authored calibration if
+  // including it would exceed the block, header or overall file limit.
+  if(!fits(shadow))shadow=encodeShadowBlock(h,shadowSettings)
+  if(!fits(shadow))throw Error('Calibrated HDR exceeds the supported file or header size.')
+  // Replace both comment blocks in one pass. RGBE files can be 576 MiB.
+  const out=new Uint8Array(raw.length+delta+shadow.length)
+  let read=0,write=0
+  for(const [a,b,bytes] of [[start,stop,block],[from,to,shadow]].sort((x,y)=>x[0]-y[0])){
+    out.set(raw.subarray(read,a),write);write+=a-read
+    out.set(bytes,write);write+=bytes.length;read=b
+  }
+  out.set(raw.subarray(read),write)
+  return out
 }

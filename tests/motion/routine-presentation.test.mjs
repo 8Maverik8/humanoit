@@ -45,10 +45,13 @@ test('floor shadow update forwards calibrated photographic ground',()=>{
   updateFloorShadow(floor,geometry,{},0,1,group,-.3)
   assert.deepEqual(calls,[[geometry,group,undefined,-.3]])
 })
-test('grounded photo contact shadow refreshes on every playback pose',()=>{
+test('grounded photo contact follows each live cast and keeps the normal cadence otherwise',()=>{
   const calls=[],floor={floor:{visible:true},refresh:(...args)=>calls.push(args)}
   let last=0
-  for(const now of [10,26,42,58])last=updateFloorShadow(floor,{},live,last,now,undefined,0)
+  for(const now of [10,26,42,58])last=updateFloorShadow(floor,{},live,last,now,undefined,0,true)
+  assert.equal(calls.length,4)
+  assert.equal(last,58)
+  for(const now of [74,90,106])last=updateFloorShadow(floor,{},live,last,now,undefined,0)
   assert.equal(calls.length,4)
   assert.equal(last,58)
 })

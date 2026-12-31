@@ -91,7 +91,11 @@ export function groundShadowCasters(figure){
   figure.group.updateMatrixWorld(true)
   figure.group.traverseVisible(obj=>{
     if(!obj.isMesh||!obj.castShadow||obj.isSkinnedMesh||obj.isInstancedMesh||!obj.geometry?.attributes.position||obj.userData.fiberLayer)return
-    if(Array.isArray(obj.material)&&obj.material.every(m=>m.transparent))return
+    // Lock coverage is an ordinary Mesh whose shader reconstructs the
+    // moving cards from path and lockId. Its CPU positions are the bind pose.
+    const {geometry:surface,material}=obj
+    if(surface.isInstancedBufferGeometry||surface.attributes.lockId&&surface.attributes.path)return
+    if(material?.visible===false||Array.isArray(material)&&material.every(m=>!m.visible||m.transparent))return
     if(obj.material?.transparent&&!obj.material?.alphaTest)return
     const geometry=obj===figure.mesh&&figure.geometry?figure.geometry:obj.geometry
     casters.push({geometry,matrix:obj.matrixWorld})

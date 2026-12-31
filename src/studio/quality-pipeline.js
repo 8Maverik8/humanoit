@@ -86,7 +86,7 @@ export function qualityPipeline(renderer,restoreMaterials,onPreviewRefresh){
     if(live!==!!profile){valid=false;live=!!profile;trim()}
     if(!profile&&active)clear()
   }
-  function draw(scene,camera,orbit,look,still=false,preserveViewportResolution=false){
+  function draw(scene,camera,orbit,look,still=false){
     cancel()
     const output=renderer.getRenderTarget()
     const adaptive=!still&&!output
@@ -99,7 +99,7 @@ export function qualityPipeline(renderer,restoreMaterials,onPreviewRefresh){
       camera.userData.dragging=dragging
       camera.userData.previewError=1+.18*level
       stats.pressure=level
-      try{renderScene(scene,camera,orbit,look,still,level,output,preserveViewportResolution)}
+      try{renderScene(scene,camera,orbit,look,still,level,output)}
       finally{
         // WebGLRenderer skips scene.onAfterRender when a draw throws.
         restoreMaterials?.()
@@ -114,14 +114,10 @@ export function qualityPipeline(renderer,restoreMaterials,onPreviewRefresh){
       paint(0);if(adaptive)onPreviewRefresh?.()
     })},145)
   }
-  function renderScene(scene,camera,orbit,look,still,pressure,output,preserveViewportResolution){
+  function renderScene(scene,camera,orbit,look,still,pressure,output){
     const profile=currentQuality(look?.quality)
     const canvas=renderer.domElement
-    // Preserve the chosen viewport resolution while an HDRI cast mask is
-    // visible. Otherwise a full-size shadow can be downsampled in the
-    // adaptive scene pass and appear blocky during animation. Explicit
-    // rendering profile percentages and the device memory cap still apply.
-    const desired=preserveViewportResolution?1:pressure===4?.625:pressure===3?.72:pressure===2?.86:1
+    const desired=pressure===4?.625:pressure===3?.72:pressure===2?.86:1
     const scale=stats.scale=Math.max(desired,Math.min(1,1.25/renderer.getPixelRatio()))
     camera.userData.previewScale=scale
     if(scale<1&&evict){clearTimeout(evict);evict=0}

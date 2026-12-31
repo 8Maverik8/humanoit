@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PlaneGeometry,Scene,PerspectiveCamera} from 'three'
 import {qualityPipeline} from '../../src/studio/quality-pipeline.js'
-import {qualitySet} from '../../src/studio/quality.js'
 import {buildPatches} from '../../src/clothing/preview-patches.js'
 import {choosePatch} from '../../src/clothing/preview-geometry.js'
 import {frameBudget,pressureController} from '../../src/studio/frame-budget.js'
@@ -51,7 +50,7 @@ test('only sustained work changes the budget, and quiet frames recover it',()=>{
   assert.equal(c.sample(1,6,false),0)
 })
 
-test('visible HDRI casts preserve viewport dimensions even under sustained adaptive load',t=>{
+test('full-size HDRI shadow maps do not disable adaptive viewport scaling under sustained load',t=>{
   const scene=new Scene(),camera=new PerspectiveCamera(),orbit={state:-1,getDistance:()=>1}
   const gl={getExtension:()=>null,fenceSync:()=>({}),deleteSync(){},getSyncParameter:()=>1,UNSIGNALED:1}
   let target=null,drawSize
@@ -70,21 +69,18 @@ test('visible HDRI casts preserve viewport dimensions even under sustained adapt
   })
   // Simulate sustained expensive scene draws and GPU backlog. No wall-clock
   // GPU performance assumptions or real WebGL/character assets are required.
+  const look={sceneBackground:{mode:'panorama',projection:'grounded',lighting:true,hdriShadowQuality:'high',hdriShadowResolution:2048}}
+  pipeline.stats.hdriShadow={width:2048,height:2048}
   for(let i=0;i<16;i++){
     pipeline.stats.cpuMs=25
-    pipeline.draw(scene,camera,orbit,{},false)
+    pipeline.draw(scene,camera,orbit,look)
   }
   assert.equal(pipeline.stats.pressure,3)
   assert.equal(pipeline.stats.scale,.72)
   assert.deepEqual(drawSize,[1152,864])
-  pipeline.draw(scene,camera,orbit,{},false,true)
-  assert.equal(pipeline.stats.pressure,3,'adaptive pressure is still measured')
-  assert.equal(pipeline.stats.scale,1)
-  assert.deepEqual(drawSize,[1600,1200])
-  pipeline.draw(scene,camera,orbit,{quality:qualitySet('Medium')},false,true)
-  assert.deepEqual(drawSize,[800,600],'explicit 50% viewport profile remains authoritative')
-  pipeline.draw(scene,camera,orbit,{},false)
-  assert.equal(pipeline.stats.scale,.72,'adaptive scaling returns when casts are disabled')
+  assert.deepEqual(pipeline.stats.hdriShadow,{width:2048,height:2048})
+  pipeline.draw(scene,camera,orbit,look,true)
+  assert.deepEqual(drawSize,[1600,1200],'still captures retain full dimensions')
 })
 
 test('sparse timer and fence observations survive fast intervening submissions',()=>{

@@ -4,6 +4,7 @@ import {button,div,info,section,h,attr,select,row,slider,toggle,download} from '
 import {importBackground,listBackgrounds,setBackground,readSceneDefaults,storeCalibration,saveSceneToLibrary} from './background-library.js'
 import {backgroundKind,readBackground,environmentIntensityLimit,lightingResolutions,lightingResolution,shadowResolutions} from '../studio/background-settings.js'
 import {readBackgroundFov,setBackgroundFov} from './background-camera.js'
+import {currentQuality} from '../studio/quality.js'
 import {sceneLightingMode} from './scene-light.js'
 import {reflectionCacheControls} from './reflection-cache-controls.js'
 
@@ -154,6 +155,7 @@ export function backgroundPanel(ctx){
     ctx.pickerCleanups.push(off)
   }
   const showSources=grounded&&current.lighting&&current.hdriShadowQuality!=='off'&&ctx.stage.background.setShowLightSources
+  const disabledByProfile=currentQuality(ctx.s.look.quality)?.flags.bDynamicShadows===false
   const subsection=(name,contents,open=false)=>section(ctx,name,contents,open,null,'scene-background-controls')
   return div('scene-background-panel',
     div('pad stack',
@@ -189,6 +191,8 @@ export function backgroundPanel(ctx){
           current.hdriShadowQuality!=='off'&&[
             row('Shadow resolution',select('Shadow resolution',shadowResolutions.map(value=>[value,value+' × '+value]),current.hdriShadowResolution,
               value=>ctx.edit(s=>{s.look.sceneBackground.hdriShadowResolution=Number(value)},'commit',{panel:true}))),
+            disabledByProfile&&info('Enable Dynamic shadows in Rendering quality to preview HDRI casts.'),
+            ctx.s.look.floor===false&&info('Show the floor to preview HDRI casts.'),
             probeStatus,
             showSources&&toggle('Show light sources',ctx.stage.background.showLightSources,on=>{
               ctx.stage.background.setShowLightSources(on);ctx.stage.render()

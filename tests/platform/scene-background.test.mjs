@@ -64,6 +64,24 @@ test('new panoramas use 100% on the half-gain scale, migrate legacy settings onc
   assert.equal(checkedBackground({id:image.id,mode:'image'},image).lightingIntensity,100)
   assert.throws(()=>checkedBackground({id:image.id,mode:'image',lightingIntensity:65},image),/require a panorama/)
 })
+test('grounded projects and calibrations predating cast shadows keep their original lighting',()=>{
+  const asset=file()
+  const recent=checkedBackground({id:asset.id,mode:'panorama',lighting:true,projection:'grounded'},asset)
+  assert.equal(recent.hdriShadowQuality,'medium')
+  const {hdriShadowQuality,hdriShadowResolution,hdriShadowStrength,hdriShadowSoftness,...legacy}=recent
+  const project={look:{sceneBackground:legacy},attachments:{sceneBackground:asset}}
+  assert.equal(readBackground(project).hdriShadowQuality,'off')
+  for(const version of [1,2,3]){
+    const settings={...legacy}
+    if(version===1)delete settings.lightingVersion
+    const restored=checkedCalibration({version,id:asset.id,settings},asset)
+    assert.equal(restored.settings.hdriShadowQuality,'off')
+    assert.equal(restored.settings.lightingIntensity,version===1?200:100)
+    assert.deepEqual(checkedCalibration(restored,asset),restored)
+  }
+  project.look.sceneBackground=recent
+  assert.equal(readBackground(project).hdriShadowQuality,'medium')
+})
 test('HDR and EXR decode synthetic panoramas, reject malformed or excessive dimensions',async()=>{
   const raw=hdr()
   assert.deepEqual(panoramaSize(raw,'hdr'),{width:4,height:2})
@@ -88,6 +106,61 @@ test('cover crop does not stretch and preserves full-camera registration',()=>{
 })
 const waitReflection=()=>new Promise(resolve=>setImmediate(resolve))
 const fakeReflections={generate:async()=>({texture:new DataTexture(new Uint16Array(4),1,1)}),cancel(){},dispose(){}}
+test('cast analysis waits for reflections, shares work and discards late results after disabling',async t=>{
+  const asset=file(80),scene=new Scene(),canvas=new EventTarget(),jobs=[],states=[]
+  const probe={version:2,regions:[[[1,.6,.8,0]]],ambient:[]}
+  const settings=checkedBackground({id:asset.id,mode:'panorama',projection:'grounded',lighting:true},asset)
+  let finishReflection,refreshes=0
+  const manager=sceneBackground(scene,{domElement:canvas,capabilities:{maxTextureSize:4096}},{
+    reflections:{...fakeReflections,generate:()=>new Promise(resolve=>{finishReflection=resolve})},
+    generateProbe(){
+      const job={cancelled:false,cancel:()=>{job.cancelled=true}}
+      job.promise=new Promise((resolve,reject)=>Object.assign(job,{resolve,reject}))
+      jobs.push(job);return job
+    },
+    onShadowReady:()=>refreshes++
+  })
+  t.after(()=>manager.dispose())
+  manager.watchShadowStatus(state=>states.push(state))
+  manager.adoptDecoded(asset,{texture:new DataTexture(),width:64,height:32,bytes:1024})
+  manager.apply(settings)
+  await waitReflection()
+  assert.equal(await manager.getLightProbe(asset.id),null)
+  assert.equal(jobs.length,0)
+  finishReflection(await fakeReflections.generate())
+  await waitReflection()
+  assert.equal(jobs.length,1)
+  assert.equal(states.at(-1),'pending')
+  const pending=manager.getLightProbe(asset.id)
+  manager.apply({...settings,rotation:30})
+  assert.equal(manager.getLightProbe(asset.id),pending)
+  manager.apply({...settings,hdriShadowQuality:'off'})
+  assert.equal(jobs[0].cancelled,true)
+  jobs[0].resolve(probe)
+  assert.equal(await pending,null)
+  assert.equal(states.at(-1),'off')
+  assert.equal(refreshes,0)
+  for(const change of [{lightingIntensity:0},{brightness:0},{projection:'infinite'},{hdriShadowStrength:0}]){
+    manager.apply({...settings,...change})
+    assert.equal(await manager.getLightProbe(asset.id),null)
+    assert.equal(manager.shadowSetup(),null)
+  }
+  manager.apply(settings,1024,false)
+  assert.equal(jobs.length,1,'hidden floor and disabled dynamic shadows skip extraction')
+  manager.apply(settings)
+  jobs[1].reject(Error('synthetic probe failure'))
+  await waitReflection()
+  assert.equal(states.at(-1),'failed')
+  manager.apply({...settings,pitch:5})
+  assert.equal(jobs.length,2,'ordinary edits must not retry a failed worker')
+  assert.ok(scene.environment,'a failed probe preserves reflections')
+  manager.apply({...settings,lighting:false});manager.apply(settings)
+  assert.equal(jobs.length,3)
+  canvas.dispatchEvent(new Event('webglcontextlost'))
+  assert.equal(jobs[2].cancelled,true)
+  assert.equal(states.at(-1),'off')
+  assert.equal(manager.shadowSetup(),null)
+})
 test('shadow setup repositions cached light sources for placement and dome calibration',async t=>{
   const asset=file(78),scene=new Scene(),texture=new DataTexture()
   let stored,reflectionCalls=0

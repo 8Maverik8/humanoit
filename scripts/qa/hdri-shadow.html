@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8">
+<!doctype html><meta charset="utf-8"><link rel="icon" href="/humanoit-favicon.png">
 <script type="module">
 import * as T from 'three'
 import {createHDRIGroundShadow,groundShadowCasters} from '/src/studio/hdri-ground-shadow.js'
@@ -100,11 +100,11 @@ try{
     cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0,rotation:0,pitch:0,roll:0,
     hdriShadowQuality:'ultra',hdriShadowResolution:2048,hdriShadowStrength:70,hdriShadowSoftness:100}
   background.apply(settings,1024)
-  const probe=await background.getLightProbe(id)
-  check(probe?.version===2&&probe.regions.length===1,'probe worker failed')
   const end=performance.now()+45000
   while(background.status().state==='pending'&&performance.now()<end)await new Promise(r=>setTimeout(r,20))
   check(background.status().state==='ready','reflection worker failed')
+  const probe=await background.getLightProbe(id)
+  check(probe?.version===2&&probe.regions.length===1,'probe worker failed')
   const staticSetup=background.shadowSetup(),motionSetup=background.shadowSetup(true)
   check(staticSetup?.resolution===2048&&staticSetup.samples.length<=64,'static quality incorrect')
   check(motionSetup?.resolution===staticSetup.resolution&&JSON.stringify(motionSetup.samples)===JSON.stringify(staticSetup.samples)&&motionSetup.stabilizeBounds,'motion quality changed')

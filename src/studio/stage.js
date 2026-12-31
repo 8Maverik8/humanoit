@@ -19,6 +19,7 @@ import {createWire} from './wire.js'
 import {fitGate,readOptics,precisionNear} from './optics.js'
 import {graphicsRecovery} from './graphics-recovery.js'
 import {qualityPipeline} from './quality-pipeline.js'
+import {currentQuality} from './quality.js'
 import {createHDRIGroundShadow,groundShadowCasters} from './hdri-ground-shadow.js'
 import {sceneBackground} from './scene-background.js'
 import {panoramaDefaults} from './background-settings.js'
@@ -39,12 +40,11 @@ class PreviewOrbit extends OrbitControls {
 
 // The contact shadow takes five passes. Both feet remain planted in the
 // standing routines, including the live phase before the bake arrives.
-export function updateFloorShadow(floor,geometry,frame,last,now,group,photoGroundLevel){
+export function updateFloorShadow(floor,geometry,frame,last,now,group,photoGroundLevel,liveCast=false){
   if(!floor.floor.visible)return 0
   const playback=frame.blendPreview||isDynamicFrame(frame)
-  // Grounded photos must keep contact and directional shadows in sync.
-  // Retain the original cadence only for the independent studio floor.
-  if(playback&&last&&now-last<100&&!Number.isFinite(photoGroundLevel))return last
+  // Pay for all five contact passes per pose only alongside a live cast.
+  if(playback&&last&&now-last<100&&!liveCast)return last
   floor.refresh(geometry,group,frame.preview,photoGroundLevel)
   return playback?now:0
 }
@@ -328,14 +328,22 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   function refreshHDRIShadow(studioOnly){
     const settings=appearance?.sceneBackground,mode=settings?.hdriShadowQuality
     const playback=!studioOnly&&!!(state?.blendPreview||state?.hairPlayback||isDynamicFrame(state))
-    const active=!!(mode&&mode!=='off'&&settings.projection==='grounded'&&settings.lighting&&settings.hdriShadowStrength>0&&appearance?.floor!==false&&!reference&&!graphics?.safe&&!graphics?.blocked)
+    // The reference board hides the floor and can draw a different pose
+    // in each cell. Do not composite the main figure's mask into those views.
+    const active=background.shadowEnabled()&&!reference&&(!preview||studioOnly)
     // A change of quality/calibration or playback mode starts a fresh
     // shadow-map grid. Static camera movement can reuse the existing mask.
     const modeKey=active?JSON.stringify([mode,playback,settings.id,settings.projection,settings.lighting,
       settings.placementXMeters,settings.placementYMeters,settings.groundOffsetMeters,settings.cameraHeightMeters,
       settings.radiusMeters,settings.rotation,settings.pitch,settings.roll,settings.hdriShadowResolution,settings.hdriShadowStrength,settings.hdriShadowSoftness]):null
     if(shadowMode!==modeKey){shadowMode=modeKey;shadowDirty=true;castShadowRenderer?.resetBounds()}
-    if(!active){quality.stats.hdriShadow=null;background.setGroundShadow(null);return}
+    if(!active){
+      quality.stats.hdriShadow=null;background.setGroundShadow(null)
+      // At 2048² these two targets alone can retain 48 MiB. Release the
+      // caster proxies together with the targets when leaving this mode.
+      castShadowRenderer?.dispose();castShadowRenderer=null
+      return
+    }
     // Never throttle or silently reduce the selected quality in animation.
     // Rebuild before every live playback draw, even if a deferred pose update
     // reused the same state object. Static camera-only draws reuse the mask.
@@ -386,7 +394,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       if(graphics?.safe)simplePreview(lens,studioOnly)
       else if(preview&&!studioOnly){quality.cancel();preview()}
       else{
-        sceneSpan('Quality pipeline first draw',()=>quality.draw(scene,lens,orbit,pipeline.look,studioOnly,!!quality.stats.hdriShadow))
+        sceneSpan('Quality pipeline first draw',()=>quality.draw(scene,lens,orbit,pipeline.look,studioOnly))
       }
     }finally{restoreFibers?.();restore?.();lens.userData.studioViewport=true}
     for(const fn of onRender)fn()
@@ -521,7 +529,8 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     sceneSpan('Wearable update layers',()=>{for(const updateLayer of onUpdate)look=updateLayer(m,look)??look})
     state=m;appearance=look;shadowDirty=true
     if(!contactOnly||!ready||fit||reference)
-      sceneSpan('Apply background/environment',()=>background.apply(look.sceneBackground,look.environmentResolution))
+      sceneSpan('Apply background/environment',()=>background.apply(look.sceneBackground,look.environmentResolution,
+        look.floor!==false&&currentQuality(look.quality)?.flags.bDynamicShadows!==false))
     pipeline=sceneSpan('Resolve shading pipeline',stagePipeline)
     look=pipeline.look
     seat.update(m)
@@ -551,11 +560,12 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     if(reference)reference.floor.floor.visible=floor.floor.visible
     // A local edit above the ground leaves the contact patch alone.
     // Keep the main shadow live and refresh ground contact on release.
-    const photoGroundLevel=photoGround?(look.sceneBackground.groundOffsetMeters??0):undefined
+    const photoGroundLevel=photoGround&&look.sceneBackground.hdriShadowQuality!=='off'?(look.sceneBackground.groundOffsetMeters??0):undefined
     const groundChanged=lastPhotoGroundLevel!==photoGroundLevel
     if(groundChanged)lastFloor=0
     if((!look.fixedGround||groundChanged)&&!graphics?.safe&&!graphics?.blocked){
-      lastFloor=sceneSpan('Ground contact shadow refresh',()=>updateFloorShadow(floor,figure.geometry,m,lastFloor,performance.now(),figure.group,photoGroundLevel))
+      const liveCast=background.shadowEnabled()&&!!quality.stats.hdriShadow&&!reference&&!preview
+      lastFloor=sceneSpan('Ground contact shadow refresh',()=>updateFloorShadow(floor,figure.geometry,m,lastFloor,performance.now(),figure.group,photoGroundLevel,liveCast))
       if(reference&&groundChanged)reference.floor.refresh(reference.figure.geometry,undefined,undefined,photoGroundLevel)
       lastPhotoGroundLevel=photoGroundLevel
     }

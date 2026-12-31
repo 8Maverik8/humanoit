@@ -28,10 +28,10 @@ export function generateLightProbe(source,{makeWorker=()=>new Worker(new URL('./
     }
     try{
       worker=makeWorker()
-      worker.onerror=event=>settle(Error(event.message||'HDR light extraction failed.'))
+      worker.onerror=event=>{event.preventDefault?.();settle(Error(event.message||'HDR light extraction failed.'))}
       worker.onmessageerror=()=>settle(Error('Invalid HDR light extraction response.'))
       worker.onmessage=({data})=>{
-        if(data.error||!validLightProbe(data.probe))settle(Error(data.error||'Invalid HDR light probe.'))
+        if(data?.error||!validLightProbe(data?.probe))settle(Error(data?.error||'Invalid HDR light probe.'))
         else settle(null,data.probe)
       }
       timer=setTimeout(()=>settle(Error('HDR light extraction timed out.')),120000)

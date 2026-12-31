@@ -71,8 +71,11 @@ settings are retained. Normal rendering restores the selected background.
 ## HDRI cast shadows
 
 In **Background → Grounded HDRI → Lighting**, enable **Use environmental
-lighting** and select **HDRI cast shadows**. Medium is the default when no
-quality was saved; an explicitly saved Off or other quality is retained.
+lighting** and select **HDRI cast shadows**. New panoramas start at Medium.
+Older grounded projects and calibrations without a saved quality reopen
+with casts Off to preserve their appearance. Saved choices are retained.
+Show the floor and enable **Dynamic shadows** in the active rendering
+profile to see the effect.
 The existing Contact shadow slider still controls the independent studio
 contact mask. Cast shadow intensity controls how much of the photographed
 ground illumination is attenuated; Cast shadow softness scales the
@@ -103,8 +106,10 @@ so diffuse and omitted sources are not renormalized into cast shadows.
 The contrast threshold is a heuristic, not a physical emitter classifier.
 Broad uniformly bright fields use the existing contact mask and ambient IBL.
 The cache is versioned (old probes are regenerated), with 24 browser entries.
-The existing reflection atlas and studio rig are unchanged. Extraction runs
-lazily when cast shadows are enabled (or a portable HDR is saved).
+The existing reflection atlas and studio rig are unchanged. Extraction
+starts after the matching reflections are ready, so the two workers
+avoid copying a large panorama at the same time. Disabling casts or
+environment lighting cancels pending extraction.
 
 **Show light sources** overlays gold dots at the actual shadow-sample
 directions, with rings for approximate angular spread.
@@ -135,21 +140,22 @@ and zoom reuse it; changing placement, dome radius, capture height, light
 alignment or ground level regenerates it.
 Playback uses the selected source budget and shadow resolution on every
 rendered animation frame, without a 30 Hz update cap. The ground contact
-mask also follows every grounded-HDRI pose; the studio-only floor retains
-its original cadence. During playback, padded, world-snapped bounds hold
+mask follows each live cast. Other scenes retain their original contact
+update cadence. During playback, padded, world-snapped bounds hold
 the texel grid steady across small pose changes, re-centering by whole texels
 or growing when required. Oversized grids shrink when they exceed 125% of
 the current required extent, so a wide pose cannot permanently waste texels
 during playback. Caster bounds follow the current uploaded vertex positions,
-including wardrobe poses. Static draws use tight bounds. When the HDRI cast
-mask is visible, the adaptive viewport does not reduce its screen resolution;
-explicit rendering profile percentages and device memory limits still apply.
+including wardrobe poses. Static draws use tight bounds. The adaptive
+viewport can reduce screen resolution under load without resizing the
+shadow map. Profile percentages and device memory limits still apply.
 In DevTools (including the local web-mode editor), run
 `humanoitSceneTiming.shadow()` to inspect a read-only snapshot of the
 requested and allocated shadow texture dimensions, source count, world
 meters per texel, playback flag and viewport width, height and scale.
-This does not require enabling timing capture. Comparison view, the infinite skybox, studio rig
-mode, disabled floor, and graphics recovery retain their existing behavior.
+This does not require enabling timing capture. Comparison view, reference
+boards, the infinite skybox, studio rig mode, disabled floor, and graphics
+recovery skip HDRI casts.
 Actual frame rate depends on the caster geometry and GPU.
 
 ## Portable calibration and projects
@@ -199,7 +205,9 @@ when they are the current defaults. Older scene readers can ignore these comment
 retain their original calibration. The probe records algorithm version
 and a SHA-256 digest of the resolution line plus RGBE payload, so editing
 calibration does not change its identity; mismatched or invalid probe data
-is regenerated. Original panorama pixels are never rewritten. EXR uses
+is regenerated. If the probe would exceed a file or header limit, the
+export retains the settings and omits the probe. Original panorama pixels
+are never rewritten. EXR uses
 the local cache and project settings, without embedded HDR metadata.
 
 ## Developer checks

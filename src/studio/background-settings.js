@@ -64,7 +64,10 @@ export function checkedBackground(settings,asset,{stored=false}={}){
     result.lightingVersion=lightingVersion
     result.projection=settings.projection??panoramaDefaults.projection
     if(!['infinite','grounded'].includes(result.projection))throw Error('Invalid panorama projection.')
-    result.hdriShadowQuality=settings.hdriShadowQuality??hdriShadowDefaults.hdriShadowQuality
+    // Do not change a saved grounded composition or its playback cost on
+    // first reopen. Newly selected panoramas still start at Medium.
+    const previousGround=stored&&result.projection==='grounded'
+    result.hdriShadowQuality=settings.hdriShadowQuality??(previousGround?'off':hdriShadowDefaults.hdriShadowQuality)
     if(!['off','low','medium','high','ultra'].includes(result.hdriShadowQuality))throw Error('Invalid HDRI shadow quality.')
     result.hdriShadowResolution=settings.hdriShadowResolution??hdriShadowDefaults.hdriShadowResolution
     if(!shadowResolutions.includes(result.hdriShadowResolution))throw Error('Invalid HDRI shadow resolution.')
@@ -111,7 +114,7 @@ export function checkedCalibration(record,asset){
     .some(key=>!Object.hasOwn(record.settings,key)||record.settings[key]==null))
     throw Error('Calibration is missing settings.')
   if(record.fov!==undefined&&(!Number.isFinite(record.fov)||record.fov<1||record.fov>170))throw Error('Invalid calibration field of view.')
-  return {version:3,id:asset.id,settings:checkedBackground(record.settings,asset,{stored:record.version===1}),
+  return {version:3,id:asset.id,settings:checkedBackground(record.settings,asset,{stored:true}),
     ...(record.fov===undefined?{}:{fov:record.fov}),
     ...(record.metadata===undefined?{}:{metadata:checkedSceneMetadata(record.metadata)})}
 }
