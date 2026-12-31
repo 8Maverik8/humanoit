@@ -106,8 +106,8 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
       }
       busy(true)
       try{
-        if(deleting)await remove(item.id,folder)
-        else if(item)await rename(item.id,input.value.trim(),folder)
+        if(deleting)await remove(item.id,folder,item.updated)
+        else if(item)await rename(item.id,input.value.trim(),folder,item.updated)
         else await save(input.value.trim(),capture(ctx.s,side),folder)
         close()
         ctx.notify(label+' preset '+(deleting?'deleted':item?'renamed':'saved to My presets'))
@@ -123,7 +123,8 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
     dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()}
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit.click()}}
     const gesture=feet?'skin details, resting curl and toe pose':'skin details and finger pose'
-    if(deleting)main.append(h('p','','Delete “'+item.name+'”? Characters using this preset will keep their current '+plural+'.'))
+    if(deleting)main.append(h('p','','Delete “'+item.name+'” from '+(folder?'the Projects folder':'this browser')+
+      '? Characters using this preset will keep their current '+plural+'.'))
     else{
       const where=folder?'in the Projects folder and to other browsers that use it':'in this browser'
       main.append(input,info(item?'This name is shown across projects '+where+'.':

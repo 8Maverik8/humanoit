@@ -10,12 +10,17 @@ export const companionFolder='Companion Projects'
 // serves one flat folder, only when HUMANOIT_PROJECTS is set on that computer.
 export function companionProjects(id,request=(path,options)=>companion.request('projects',path,options),
   // Asked at each call: an update of Companion keeps the folder ID.
-  presets=()=>companion.services.projects?.library===1){
+  presets=()=>companion.services.projects?.library){
   // An older Companion answers this route without CORS headers, so never probe.
-  const library=httpLibrary(async(query,bytes)=>{
-    // Nothing else asks for this update, so the message says how to get it.
-    if(!presets())throw problem(409,'Update Humanoit Companion to use the presets in its Projects folder. Finish running jobs, '+
+  function unavailable(){
+    const access=presets()
+    if(access==='approval')return problem(403,'To allow access to hand and foot presets, choose Disconnect, then Connect in Settings → Integrations → Companion and approve this Projects folder.')
+    if(access!==1)return problem(409,'Update Humanoit Companion to use the presets in its Projects folder. Finish running jobs, '+
       'press Ctrl+C in its terminal, choose Connect in Settings → Integrations → Companion, copy the command and run it in the same terminal.')
+  }
+  const library=httpLibrary(async(query,bytes)=>{
+    const error=unavailable()
+    if(error)throw error
     return send(query,{bytes,path:projectsRoute+'/library'})
   })
   async function send(query='',{bytes,version,signal,path=projectsRoute}={}){
@@ -29,7 +34,7 @@ export function companionProjects(id,request=(path,options)=>companion.request('
   }
   const named=file=>'?file='+encodeURIComponent(file)
   return {
-    id,folder:companionFolder+'/',library,
+    id,folder:companionFolder+'/',library:{...library,get unavailable(){return unavailable()}},
     async authorize(){},
     async list(){return (await (await send()).json()).projects},
     async read(file){

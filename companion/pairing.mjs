@@ -7,17 +7,20 @@ const secret=()=>randomBytes(32).toString('base64url')
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const minute=60_000
 
-// Only a hash and the exact approved site survive process restarts. Keep
-// this file outside all release directories so an update can reuse it.
+// Older entries store the origin alone. Only a new approval that described
+// the preset library also saves the opaque ID of the approved Projects folder.
 const fingerprint=token=>createHash('sha256').update(token).digest('hex')
+const validFolder=id=>typeof id==='string'&&/^companion-[a-f0-9]{16}$/.test(id)
 function readConnections(file){
   const saved=new Map()
   if(!file)return saved
   try{
     const stat=lstatSync(file)
     if(!stat.isFile()||stat.size>1024*1024)return saved
-    for(const [hash,origin] of Object.entries(JSON.parse(readFileSync(file,'utf8')))){
-      if(/^[a-f0-9]{64}$/.test(hash)&&typeof origin==='string')saved.set(hash,origin)
+    for(const [hash,entry] of Object.entries(JSON.parse(readFileSync(file,'utf8')))){
+      if(!/^[a-f0-9]{64}$/.test(hash))continue
+      if(typeof entry==='string')saved.set(hash,{origin:entry})
+      else if(typeof entry?.origin==='string'&&validFolder(entry.library))saved.set(hash,entry)
     }
   }catch(error){
     if(error.code!=='ENOENT')console.warn('Could not read saved Companion connections. Connect again to approve this editor.')
@@ -27,25 +30,26 @@ function readConnections(file){
 
 export function pairing(file){
   const pending=new Map(),sessions=new Map(),saved=readConnections(file)
-  function update(hash,origin){
+  function update(hash,grant){
     const next=new Map(saved)
-    if(origin)next.set(hash,origin)
+    if(grant)next.set(hash,grant)
     else if(!next.delete(hash))return
     mkdirSync(dirname(file),{recursive:true,mode:0o700})
     const tmp=file+'.'+secret()
     try{
-      writeFileSync(tmp,JSON.stringify(Object.fromEntries(next)),{flag:'wx',mode:0o600})
+      const entries=Array.from(next,([id,item])=>[id,item.library?item:item.origin])
+      writeFileSync(tmp,JSON.stringify(Object.fromEntries(entries)),{flag:'wx',mode:0o600})
       renameSync(tmp,file)
     }finally{rmSync(tmp,{force:true})}
-    if(origin)saved.set(hash,origin)
+    if(grant)saved.set(hash,grant)
     else saved.delete(hash)
   }
-  function issue(map,origin,duration,limit,remember=false){
+  function issue(map,origin,duration,limit,remember=false,library){
     const now=Date.now()
     for(const [id,grant] of map)if(grant.expires<=now)map.delete(id)
     if(map.size>=limit)return
     const id=secret()
-    map.set(id,{origin,expires:now+duration,remember})
+    map.set(id,{origin,expires:now+duration,remember,library})
     return id
   }
   function lookup(map,id){
@@ -53,27 +57,29 @@ export function pairing(file){
     if(grant?.expires>Date.now())return grant
     map.delete(id)
   }
+  const connection=token=>lookup(sessions,token)??saved.get(fingerprint(token))
   return {
     supportsRemember:!!file,
-    begin:(origin,remember=false)=>issue(pending,origin,2*minute,32,remember&&!!file),
+    begin:(origin,remember=false,folder)=>issue(pending,origin,2*minute,32,remember&&!!file,validFolder(folder)?folder:undefined),
     approve(id){
       const grant=lookup(pending,id)
       pending.delete(id)
       if(!grant)return
-      if(!grant.remember)return issue(sessions,grant.origin,12*60*minute,64)
+      if(!grant.remember)return issue(sessions,grant.origin,12*60*minute,64,false,grant.library)
       const token=secret()
-      update(fingerprint(token),grant.origin)
+      update(fingerprint(token),{origin:grant.origin,library:grant.library})
       return token
     },
     authenticate(origin,authorization){
       const token=/^Bearer ([\w-]{43})$/.exec(authorization)?.[1]
-      if(token&&origin&&(lookup(sessions,token)?.origin===origin||saved.get(fingerprint(token))===origin))return token
+      if(token&&origin&&connection(token)?.origin===origin)return token
     },
+    permitsLibrary:(token,folder)=>validFolder(folder)&&connection(token)?.library===folder,
     sessionOnly(token){
-      const hash=fingerprint(token),origin=saved.get(hash)
-      if(!origin)return
+      const hash=fingerprint(token),grant=saved.get(hash)
+      if(!grant)return
       update(hash)
-      sessions.set(token,{origin,expires:Date.now()+12*60*minute})
+      sessions.set(token,{...grant,expires:Date.now()+12*60*minute})
     },
     disconnect(token){
       update(fingerprint(token))
@@ -122,7 +128,7 @@ export function connectPage(res,query,origins,grants,projects=false){
   const origin=query.get('origin'),nonce=query.get('nonce')
   const remember=grants.supportsRemember&&query.get('remember')==='1'
   if(query.size!==(remember?3:2)||!origins.has(origin)||!uuid.test(nonce))return res.writeHead(400).end()
-  const challenge=grants.begin(origin,remember)
+  const challenge=grants.begin(origin,remember,projects)
   if(!challenge)return res.writeHead(429).end()
   // origin is a canonical, validated web origin. All other substitutions are
   // restricted to UUID/base64url characters. The URL never carries a grant.
@@ -140,7 +146,7 @@ const copy=new URLSearchParams(location.hash.slice(1)).get('lang')==='zh-CN'
 if(copy){
   document.documentElement.lang='zh-CN'
   document.querySelector('h1').textContent=copy.title
-  document.querySelector('#capabilities').textContent=copy.capabilities+(${projects}?copy.projects:'')
+  document.querySelector('#capabilities').textContent=copy.capabilities+(${!!projects}?copy.projects:'')
   statusText.textContent=copy.trust+(${remember}?copy.remember:copy.temporary)
   cancel.textContent=copy.cancel
   allow.textContent=copy.allow

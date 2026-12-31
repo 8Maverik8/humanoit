@@ -36,8 +36,8 @@ function localLibrary(){
   return {
     state:folder?'ready':'none',folder,list:http.list,
     async create(kind,record,id){check(id);await repeatLost(()=>http.create(kind,record))},
-    async rename(kind,entry,name,id){check(id);await http.rename(kind,entry,name)},
-    async remove(kind,entry,id){check(id);await http.remove(kind,entry)}
+    async rename(kind,entry,name,id,expected){check(id);await http.rename(kind,entry,name,expected)},
+    async remove(kind,entry,id,expected){check(id);await http.remove(kind,entry,expected)}
   }
 }
 

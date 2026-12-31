@@ -16,7 +16,7 @@ export const recordName=id=>id+'.json'
 export const recordId=name=>name.endsWith('.json')&&validId(name.slice(0,-5))?name.slice(0,-5):null
 
 export const invalidEntry=()=>problem(400,'Choose a valid preset.')
-export const unavailable=()=>problem(503,'The Projects folder is not available. Connect its disk and try again.')
+export const unavailable=()=>problem(503,'The Projects folder is not available. Check the folder and its disk, then try again.')
 export const unsafeFolder=()=>problem(403,'Use a local Library folder.')
 export const diskFull=()=>problem(507,'Not enough disk space to save this preset.')
 export const tooLarge=()=>problem(413,'This preset is too large.')
@@ -25,6 +25,8 @@ export const tooLarge=()=>problem(413,'This preset is too large.')
 export const folderChanged=()=>problem(409,'The Projects folder changed. Check My presets, close this and try again.')
 export const listOutdated=()=>problem(409,'The Projects folder changed. Choose Retry.')
 export const takenEntry=()=>problem(409,'A different preset already uses this ID.')
+export const changedEntry=()=>problem(409,'This preset changed. Check My presets and try again.')
+export const conflictingCopy=()=>problem(409,'A different file already exists in removed. Check both copies before deleting this preset.')
 export const removedEntry=()=>problem(410,'This preset was removed from your library.')
 export const missingEntry=kind=>problem(404,'This '+kind+' preset is no longer in your library.')
 const newerEntry=()=>problem(409,'This preset was saved by a newer version of Humanoit.')
@@ -60,25 +62,37 @@ export function parseRecord(bytes,kind,id){
 }
 
 // The record on disk, only if this editor may change it.
-export function changeable(bytes,kind,id){
+export function changeable(bytes,kind,id,expected){
   const {record,newer}=parseRecord(bytes,kind,id)
   if(newer)throw newerEntry()
   if(!record)throw damagedEntry()
+  if(expected!==undefined&&record.updated!==expected)throw changedEntry()
   return record
 }
 
 // Unknown fields stay.
-export function renamed(bytes,kind,id,name){
+export function renamed(bytes,kind,id,name,expected){
   if(!validName(name))throw invalidEntry()
-  return encodeRecord({...changeable(bytes,kind,id),name:name.trim(),updated:Date.now()})
+  const record=changeable(bytes,kind,id,expected)
+  return encodeRecord({...record,name:name.trim(),updated:nextUpdate(record.updated)})
 }
+
+export const nextUpdate=previous=>Math.max(Date.now(),Math.min(Number.MAX_SAFE_INTEGER,previous+1))
 
 const canonical=value=>JSON.stringify(value,(key,v)=>isObject(v)?
   Object.fromEntries(Object.keys(v).sort().map(name=>[name,v[name]])):v)
+export const sameIdentity=(left,right)=>canonical(left)===canonical(right)
 
 // A save which is sent twice holds the same identity. The preset may have been
 // renamed meanwhile.
 export function samePreset(bytes,record){
   const found=parseRecord(bytes,record.kind,record.id).record
-  return !!found&&canonical(found.identity)===canonical(record.identity)
+  return !!found&&sameIdentity(found.identity,record.identity)
+}
+
+// A competing writer can change fields this editor does not understand.
+// Only a byte-for-byte copy can stand in for the original when deleting it.
+export function unchanged(current,expected,conflict=changedEntry){
+  if(current===expected)return
+  if(!current||!expected||current.length!==expected.length||!current.every((value,i)=>value===expected[i]))throw conflict()
 }

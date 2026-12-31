@@ -75,7 +75,7 @@ export function companionServer({origins:allowed=origins(),port=5868,grants,upda
   const grantFile=humanoitPaths().connections
   const folder=projectsFolder()
   const projects=folder&&projectMiddleware(folder)
-  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,projects:!!projects})
+  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,projects:folder&&folderId(folder)})
   // Adapt only the mount-prefix convention used by our local middleware.
   // The companion validates the exact route and origin before dispatch.
   const middlewares={use(prefix,handler){

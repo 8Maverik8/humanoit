@@ -133,14 +133,20 @@ export async function createProjectStore({
     return action(entry.files.library,entry)
   },folderChanged))
   const library={
-    get state(){return source()?'ready':current||companionPresets.folder()?'locked':'none'},
-    get folder(){return active()?.id??companionPresets.folder()},
+    get unavailable(){return active()?.files.library?.unavailable},
+    get state(){
+      // A connection without preset access keeps using the browser as before,
+      // unless presets were already being saved to a Companion folder.
+      if(this.unavailable)return companionPresets.folder()?'locked':'browser'
+      return source()?'ready':current||companionPresets.folder()?'locked':'none'
+    },
+    get folder(){return this.state==='browser'?undefined:active()?.id??companionPresets.folder()},
     list(kind){
       return access(active()?.id,async entry=>{
         const records=await entry.files.library.list(kind)
-        if(entry!==current){
+        if(entry!==current&&entry===active()){
           if(records.length)companionPresets.set(kind,entry.id)
-          else companionPresets.set(kind)
+          else if(companionPresets.get(kind)===entry.id)companionPresets.set(kind)
         }
         return records
       },listOutdated)
@@ -163,8 +169,8 @@ export async function createProjectStore({
       // Only Companion can lose an answer. It reconnects first.
       return repeatLost(send,async()=>http&&await ensure()&&active()?.id===folderId)
     },
-    rename(kind,id,name,folderId){return change(folderId,files=>files.rename(kind,id,name))},
-    remove(kind,id,folderId){return change(folderId,files=>files.remove(kind,id))}
+    rename(kind,id,name,folderId,expected){return change(folderId,files=>files.rename(kind,id,name,expected))},
+    remove(kind,id,folderId,expected){return change(folderId,files=>files.remove(kind,id,expected))}
   }
   return {
     library,
@@ -221,11 +227,13 @@ function companionEntry(){
 export async function openProjectStore(){
   const remote=companionEntry()
   const store=await createProjectStore({remote})
-  let last=null
+  let last=null,lastAccess
   window.addEventListener('humanoit-companion-changed',()=>{
     const id=remote()?.id??null
-    if(id===last)return
+    const access=companion.services.projects?.library
+    if(id===last&&access===lastAccess)return
     last=id
+    lastAccess=access
     window.dispatchEvent(new CustomEvent('humanoit-projects-changed'))
   })
   // Only an approval saved in this browser can restore the folder here.

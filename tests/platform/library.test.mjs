@@ -69,6 +69,7 @@ function folder(path,flags={}){
           async write(bytes){
             if(flags.full)failed('QuotaExceededError')
             staged=bytes
+            await flags.duringWrite?.(at)
           },
           async close(){await writeFile(at,staged)},
           async abort(){}
@@ -135,6 +136,21 @@ test('a save never overwrites, and may be sent twice',async t=>{
   }
 })
 
+test('a stale dialog cannot rename or delete the newer version of a preset',async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),browser=browserLibrary(folder(root))
+  for(const [target,other] of [[library,browser],[browser,library]]){
+    const record=preset()
+    await target.create('hand',record)
+    await other.rename('hand',record.id,'Newer',record.updated)
+    await assert.rejects(target.rename('hand',record.id,'Stale',record.updated),{status:409})
+    await assert.rejects(target.remove('hand',record.id,record.updated),{status:409})
+    const [current]=await target.list('hand')
+    assert.equal(current.name,'Newer')
+    await target.remove('hand',record.id,current.updated)
+    assert.deepEqual(await other.list('hand'),[])
+  }
+})
+
 test('a save sent again after a rename elsewhere succeeds and keeps the newer name',async t=>{
   const root=await temporary(t),{library}=await serve(t,root),browser=browserLibrary(folder(root))
   for(const [target,other] of [[library,browser],[browser,library]]){
@@ -166,23 +182,37 @@ test('an extremely nested record is damaged, and the server lives',async t=>{
   assert.deepEqual(await library.list('hand'),[good])
 })
 
-test('a copy in removed which is not this record is replaced by the whole one',async t=>{
+test('delete preserves both files when an existing backup differs or is unreadable',async t=>{
   const root=await temporary(t),{library}=await serve(t,root)
   for(const target of [library,browserLibrary(folder(root))]){
-    for(const content of ['{',JSON.stringify(preset()),'x'.repeat(recordLimit+1)]){
-      const record=preset()
+    const record=preset()
+    for(const content of ['{',JSON.stringify(preset()),'x'.repeat(recordLimit+1),
+      JSON.stringify({...record,format:2}),JSON.stringify({...record,identity:{version:1,other:true}})]){
       await put(root,record)
       await put(root,record,content,true)
-      await target.remove('hand',record.id)
-      assert.deepEqual(JSON.parse(await readFile(file(root,record,true),'utf8')),record)
-      await assert.rejects(stat(file(root,record)),{code:'ENOENT'})
+      assert((await target.list('hand')).some(entry=>entry.id===record.id))
+      await assert.rejects(target.remove('hand',record.id),{status:content.length>recordLimit?413:409})
+      assert.equal(await readFile(file(root,record,true),'utf8'),content)
+      assert.deepEqual(JSON.parse(await readFile(file(root,record),'utf8')),record)
     }
-    // One of a newer editor stays as it is.
-    const record=preset(),newer=JSON.stringify({...record,format:2})
-    await put(root,record)
-    await put(root,record,newer,true)
-    await target.remove('hand',record.id)
-    assert.equal(await readFile(file(root,record,true),'utf8'),newer)
+    await put(root,record,record,true)
+    await put(root,record,'{')
+    await assert.rejects(target.remove('hand',record.id),{status:409})
+    assert.equal(await readFile(file(root,record),'utf8'),'{')
+    assert.deepEqual(JSON.parse(await readFile(file(root,record,true),'utf8')),record)
+  }
+})
+
+test('a concurrent replacement during a browser write is never overwritten or removed',async t=>{
+  const root=await temporary(t)
+  for(const action of ['create','rename','remove']){
+    const record=preset(),replacement={...record,identity:{version:1,changed:true}}
+    if(action!=='create')await put(root,record)
+    const browser=browserLibrary(folder(root,{duringWrite:()=>put(root,replacement)}))
+    await assert.rejects(action==='create'?browser.create('hand',record):action==='rename'?
+      browser.rename('hand',record.id,'Renamed'):browser.remove('hand',record.id),{status:409})
+    assert.deepEqual(JSON.parse(await readFile(file(root,record),'utf8')),replacement)
+    assert((await browser.list('hand')).some(row=>row.id===replacement.id))
   }
 })
 
@@ -279,19 +309,28 @@ test('a missing disk is an error, never an empty library or a new folder elsewhe
   }
   await assert.rejects(stat(join(dir,'unplugged')),{code:'ENOENT'})
   const root=join(dir,'Projects'),{library}=await serve(t,root)
+  await assert.rejects(library.list('hand'),{status:503})
+  await assert.rejects(library.create('hand',preset()),{status:503})
+  await assert.rejects(stat(root),{code:'ENOENT'})
+  await mkdir(root)
   assert.deepEqual(await library.list('hand'),[])
   assert.deepEqual(await readdir(root),[])
   assert.deepEqual(await browserLibrary(folder(root)).list('hand'),[])
+  await rename(root,join(dir,'Original'))
+  await mkdir(root)
+  await assert.rejects(library.list('hand'),{status:503})
+  await assert.rejects(library.create('hand',preset()),{status:503})
+  assert.deepEqual(await readdir(root),[])
 })
 
 test('a folder which disappears during a save is not created again',async t=>{
   const dir=await temporary(t),root=join(dir,'Disk','Projects'),{origin}=await serve(t,root)
+  await mkdir(root,{recursive:true})
   const record=preset(),bytes=text(record)
   const req=httpRequest(origin+route+'/library?kind=hand&id='+record.id,{method:'POST',
     headers:{origin,'x-humanoit':'projects','content-type':'application/octet-stream','content-length':bytes.length}})
   const answered=once(req,'response')
   req.write(bytes.slice(0,10))
-  while(!await stat(root).catch(()=>{}))await new Promise(resolve=>setTimeout(resolve,5))
   await rm(join(dir,'Disk'),{recursive:true})
   req.end(bytes.slice(10))
   const [res]=await answered
@@ -345,6 +384,16 @@ test('damaged and newer records are left alone and hide no neighbours',async t=>
     await assert.rejects(stat(join(root,'Library','hand','removed')),{code:'ENOENT'})
   }
   assert.deepEqual(parseRecord(text(newer),'hand',newer.id),{newer:true})
+})
+
+test('competing saves of different identities never replace the first published record',async t=>{
+  const root=await temporary(t),a=(await serve(t,root)).library,b=(await serve(t,root)).library
+  const one=preset(),two={...one,identity:{version:1,other:true}}
+  const results=await Promise.allSettled([a.create('hand',one),b.create('hand',two)])
+  const winner=results.findIndex(result=>result.status==='fulfilled')
+  assert.notEqual(winner,-1)
+  assert.equal(results[1-winner].reason.status,409)
+  assert.deepEqual(await a.list('hand'),[[one,two][winner]])
 })
 
 test('a delete wins over renames from another server',async t=>{

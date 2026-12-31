@@ -58,7 +58,9 @@ In PowerShell use `$env:HUMANOIT_PROJECTS="$HOME\Humanoit\Projects"`. The browse
 
 While no browser folder is connected, the editor lists, opens, saves and exports through Companion. A folder chosen in the browser always takes priority. `humanoit_inspect` reports the current one as `"projects":{"source":"companion","writable":true}`.
 
-This is off by default. When it is on, every editor you approve or already approved can list, read and save project files in that one folder, read its meshes and **Hairstyles**, and write new GLB exports. It can also list, save, rename and delete the [hand and foot presets](library.md) in its `Library` folder. A connection approved before includes them without asking again. It cannot browse other subfolders or replace an existing export. Companion never sends the folder’s path to the page.
+This is off by default. When it is on, every editor you approve or already approved can list, read and save project files in that one folder, read its meshes and **Hairstyles**, and write new GLB exports. It cannot browse other subfolders or replace an existing export. Companion never sends the folder’s path to the page.
+
+To also list, save, rename and delete [hand and foot presets](library.md), approve a connection that mentions presets while the intended Projects folder is configured. Earlier approvals keep their existing access. To grant preset access after an update or a folder change, choose **Disconnect**, then **Connect** in **Settings → Integrations → Companion** and review the new approval. The preset library expects a custom Projects folder to exist.
 
 Earlier versions used `~/Library/Application Support/Humanoit/safe-hair` (Mac) or `%LOCALAPPDATA%\Humanoit\safe-hair` (Windows) for the hair runtime, `~/.local/share/ultrahuman/cloth-bake` (Mac) or `%LOCALAPPDATA%\Humanoit\cloth-bake` (Windows) for the cloth solver, `~/.cache/forma/cloth`, `~/.forma/hair-jobs` and `~/Library/Logs/Humanoit`. Without `HUMANOIT_HOME`, Companion keeps using such a folder while the new one is missing, so nothing has to move.
 

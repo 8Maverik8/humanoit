@@ -165,7 +165,8 @@ async function save(dir,file,expected,bytes,revisions){
 }
 
 export function projectMiddleware(dir=humanoitPaths().projects){
-  const revisions=projectRevisions(dir),library=libraryRoute(dir)
+  const revisions=projectRevisions(dir)
+  const library=libraryRoute(dir,!process.env.HUMANOIT_PROJECTS&&dir===humanoitPaths().projects)
   return async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')

@@ -96,6 +96,8 @@ test('with a folder a save goes there, and both places stay apart',async t=>{
   // The same ID in both places is one row, and each copy changes alone.
   data.set('hand:'+saved.id,{id:saved.id,name:'Browser copy',identity:identity(),updated:5})
   assert.deepEqual((await hands.list()).map(row=>row.name),['Disk'])
+  data.get('hand:'+saved.id).identity=captureHands({digits:{fingerPlates:0}})
+  assert.deepEqual((await hands.list()).map(row=>row.name),['Disk','Browser copy'])
   await hands.rename(saved.id,'On disk',folderId)
   assert.equal(data.get('hand:'+saved.id).name,'Browser copy')
   await hands.rename(saved.id,'In browser')
@@ -227,18 +229,60 @@ test('presets held by Companion stay locked until Disconnect or Forget folder',a
   assert.equal(store.library.state,'none')
 })
 
-test('an older Companion is named, and nothing is sent to it',async t=>{
+test('older Companion and existing approvals keep browser saves explicit and never receive preset requests',async t=>{
   data.clear()
   localStorage(t)
-  const files=companionProjects(folderId,()=>assert.fail('sent a request'),()=>false)
-  const hands=handsIn(await projectStore({remote:()=>({id:folderId,projects:{name:'Companion Projects'},files})}))
-  // The editor offers no update by itself here, so the message says how.
-  const how={message:'Update Humanoit Companion to use the presets in its Projects folder. Finish running jobs, '+
-    'press Ctrl+C in its terminal, choose Connect in Settings → Integrations → Companion, copy the command and run it in the same terminal.'}
-  await assert.rejects(hands.save('Disk',identity(),folderId),how)
-  await assert.rejects(hands.list(),how)
+  for(const [access,reason] of [[undefined,/Update Humanoit Companion/],['approval',/Disconnect, then Connect/]]){
+    const files=companionProjects(folderId,()=>assert.fail('sent a request'),()=>access)
+    const entry={id:folderId,projects:{name:'Companion Projects'},files}
+    const store=await projectStore({remote:()=>entry}),hands=handsIn(store)
+    assert.deepEqual([store.library.state,store.library.folder],['browser',undefined])
+    await assert.rejects(hands.save('Old disk dialog',identity(),folderId),{status:409})
+    const saved=await hands.save('Local',identity(),store.library.folder)
+    await assert.rejects(hands.list(),error=>{
+      assert.match(error.message,/New presets stay in this browser/)
+      assert.match(error.message,reason)
+      assert.deepEqual(error.entries,[saved])
+      return true
+    })
+    assert.equal(companionPresets.folder(),undefined)
+    // Once this browser used Companion presets it must not silently switch.
+    companionPresets.set('hand',folderId)
+    assert.deepEqual([store.library.state,store.library.folder],['locked',folderId])
+    await assert.rejects(hands.save('Disk',identity(),folderId),reason)
+    assert.deepEqual(data.get('hand:'+saved.id),saved)
+    await hands.remove(saved.id)
+    assert.equal(data.size,0)
+    companionPresets.clear()
+  }
+})
+
+test('renaming an existing browser preset keeps unknown fields and the original identity',async t=>{
+  data.clear()
+  localStorage(t)
+  const hands=handsIn(null),saved=await hands.save('Mine',identity())
+  const key='hand:'+saved.id,original={...saved,extra:{note:'kept'}}
+  data.set(key,structuredClone(original))
+  await hands.rename(saved.id,'New name')
+  await assert.rejects(hands.rename(saved.id,'Stale',undefined,saved.updated),{status:409})
+  await assert.rejects(hands.remove(saved.id,undefined,saved.updated),{status:409})
+  assert.deepEqual({...data.get(key),updated:saved.updated},{...original,name:'New name'})
+})
+
+test('blocked local storage still remembers the Companion destination in this tab',async t=>{
+  data.clear()
+  localStorage(t)
+  const storage=globalThis.localStorage
+  storage.setItem=()=>{throw Error('Quota exceeded')}
+  t.after(()=>companionPresets.clear())
+  const remote=connected(memoryLibrary())
+  let online=true
+  const store=await projectStore({remote:()=>online?remote():null}),hands=handsIn(store)
+  await hands.save('Shared',identity(),folderId)
+  online=false
+  assert.equal(store.library.state,'locked')
+  await assert.rejects(hands.save('Offline',identity(),folderId),/Reconnect Companion/)
   assert.equal(data.size,0)
-  assert.equal(companionPresets.folder(),undefined)
 })
 
 test('a lost answer of Companion is repeated once after it reconnects',async t=>{

@@ -1,17 +1,18 @@
 import {libraryFolder,removedFolder,recordLimit,validKind,validId,recordName,recordId,encodeRecord,parseRecord,
   changeable,renamed,samePreset,invalidEntry,unavailable,unsafeFolder,diskFull,tooLarge,takenEntry,removedEntry,
-  missingEntry} from '../library-file.js'
+  missingEntry,conflictingCopy,unchanged} from '../library-file.js'
 
 // The same operations over HTTP, for the local server and for Companion.
 // send(query,bytes) answers a response or throws an error with its status.
 export function httpLibrary(send){
-  const query=(kind,id,action)=>'?kind='+encodeURIComponent(kind)+
-    (id?'&id='+encodeURIComponent(id):'')+(action?'&'+action+'=1':'')
+  const query=(kind,id,action,expected)=>'?kind='+encodeURIComponent(kind)+
+    (id?'&id='+encodeURIComponent(id):'')+(action?'&'+action+'=1':'')+
+    (expected===undefined?'':'&updated='+encodeURIComponent(expected))
   return {
     async list(kind){return (await (await send(query(kind))).json()).records},
     async create(kind,record){await send(query(kind,record.id),encodeRecord(record))},
-    async rename(kind,id,name){await send(query(kind,id,'rename'),new TextEncoder().encode(JSON.stringify({name})))},
-    async remove(kind,id){await send(query(kind,id,'remove'),new Uint8Array())}
+    async rename(kind,id,name,expected){await send(query(kind,id,'rename',expected),new TextEncoder().encode(JSON.stringify({name})))},
+    async remove(kind,id,expected){await send(query(kind,id,'remove',expected),new Uint8Array())}
   }
 }
 
@@ -31,14 +32,17 @@ export async function repeatLost(send,reconnect=async()=>true){
 // Which kinds Companion held for this browser. While it is away, a save must not
 // go to the browser instead.
 const marked='humanoit.companion-presets'
+let sessionMarks
 function marks(){
+  if(sessionMarks)return sessionMarks
   try{return JSON.parse(localStorage.getItem(marked))||{}}catch{return {}}
 }
 function remember(value){
   try{
     if(Object.keys(value).length)localStorage.setItem(marked,JSON.stringify(value))
     else localStorage.removeItem(marked)
-  }catch{}
+    sessionMarks=undefined
+  }catch{sessionMarks=value}
 }
 export const companionPresets={
   folder:()=>Object.values(marks())[0],
@@ -82,10 +86,13 @@ export function browserLibrary(root){
     const handle=dir&&await entry(dir,name)
     return handle?bytesOf(handle):undefined
   }
-  async function fill(handle,bytes){
+  async function fill(handle,bytes,expected){
     const stream=await handle.createWritable({mode:'exclusive'})
     try{
       await stream.write(bytes)
+      // The writable stages its changes until close. Refuse a file changed
+      // by another program since it was opened, including a colliding save.
+      unchanged(await bytesOf(handle),expected)
       await stream.close()
     }catch(e){
       await stream.abort().catch(()=>{})
@@ -94,7 +101,7 @@ export function browserLibrary(root){
   }
   async function add(dir,name,bytes){
     const handle=await dir.getFileHandle(name,{create:true})
-    try{await fill(handle,bytes)}
+    try{await fill(handle,bytes,new Uint8Array())}
     catch(e){
       // A new file leaves an empty one behind, which must not stay.
       const empty=await handle.getFile().then(file=>!file.size,()=>false)
@@ -102,16 +109,11 @@ export function browserLibrary(root){
       throw e
     }
   }
-  // A copy in removed/ which has content means deleted.
-  async function deleted(kind,name){
+  async function deleted(kind,name,record){
     const gone=await folder([libraryFolder,kind,removedFolder])
     const handle=gone&&await entry(gone,name)
-    return !!handle&&(await handle.getFile()).size>0
-  }
-  async function refuseRemoved(dir,kind,name){
-    if(!await deleted(kind,name))return
-    await dir.removeEntry(name).catch(absent)
-    throw removedEntry()
+    if(!handle)return false
+    return record?samePreset(await bytesOf(handle),record):(await handle.getFile()).size>0
   }
 
   async function list(kind){
@@ -132,7 +134,9 @@ export function browserLibrary(root){
     const found=[]
     for(const record of records){
       // A folder under this name is no copy, and hides no other record.
-      const gone=await deleted(kind,recordName(record.id)).catch(e=>{if(e.name!=='TypeMismatchError')throw e})
+      const gone=await deleted(kind,recordName(record.id),record).catch(e=>{
+        if(e.name!=='TypeMismatchError'&&e.status!==413)throw e
+      })
       if(!gone)found.push(record)
     }
     // A disk pulled during the list must not look like an empty library.
@@ -151,9 +155,9 @@ export function browserLibrary(root){
       return
     }
     await add(dir,name,bytes)
-    await refuseRemoved(dir,kind,name)
+    if(await deleted(kind,name))throw removedEntry()
   }
-  async function rename(kind,id,label){
+  async function rename(kind,id,label,expected){
     check(validKind(kind)&&validId(id))
     const name=recordName(id)
     if(await deleted(kind,name))throw removedEntry()
@@ -161,31 +165,30 @@ export function browserLibrary(root){
     // Opened without create, so that a deleted preset does not come back.
     const handle=dir&&await entry(dir,name)
     if(!handle)throw missingEntry(kind)
-    await fill(handle,renamed(await bytesOf(handle),kind,id,label))
+    const old=await bytesOf(handle)
+    await fill(handle,renamed(old,kind,id,label,expected),old)
     // A local server on the same folder does not share the store's lock.
-    await refuseRemoved(dir,kind,name)
+    if(await deleted(kind,name))throw removedEntry()
   }
   // The complete copy comes first, so that a delete is never lost half way.
-  async function remove(kind,id){
+  async function remove(kind,id,expected){
     check(validKind(kind)&&validId(id))
     const name=recordName(id),dir=await folder([libraryFolder,kind])
-    const copied=await deleted(kind,name)
+    const removed=await folder([libraryFolder,kind,removedFolder])
+    const copy=await read(removed,name)
     const old=await read(dir,name)
     if(!old){
-      if(copied)return
+      if(copy?.length){changeable(copy,kind,id);return}
       await standing()
       throw missingEntry(kind)
     }
-    // A copy which is not this preset is written again. A newer one stays.
-    const copy=copied&&await read(await folder([libraryFolder,kind,removedFolder]),name).catch(e=>{if(e.status!==413)throw e})
-    const {record,newer}=copy?parseRecord(copy,kind,id):{}
-    if(!record&&!newer||parseRecord(old,kind,id).newer){
-      // A refused delete creates no folder.
-      changeable(old,kind,id)
-      await add(await folder([libraryFolder,kind,removedFolder],true),name,old)
-    }
-    // The copy decides. A record which stays is not listed.
-    await dir.removeEntry(name).catch(()=>{})
+    changeable(old,kind,id,expected)
+    const backup=removed??await folder([libraryFolder,kind,removedFolder],true)
+    if(copy?.length)unchanged(copy,old,conflictingCopy)
+    else await add(backup,name,old)
+    unchanged(await read(backup,name),old,conflictingCopy)
+    unchanged(await read(dir,name),old)
+    await dir.removeEntry(name)
   }
 
   const guard=run=>async(...args)=>{
