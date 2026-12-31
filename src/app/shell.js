@@ -68,6 +68,7 @@ export function shell(ctx){
   // Browsing presets leaves the current preview and tool bindings intact.
   let browsing=false
   function showTool(presets=false){
+    if(presets)ctx.clothing.cancelPendingWear()
     browsing=presets
     gallery.classList.remove('collapsed')
     root.classList.remove('no-library','open-inspector')
@@ -255,14 +256,17 @@ export function shell(ctx){
     scroll.scrollTop=prevScroll
     $('button[aria-pressed=true].preset',grid)?.scrollIntoView({block:'nearest'})
   }
+  function updateHistory(){
+    undo.disabled=!ctx.undo.length&&!ctx.pending&&!ctx.clothing.wearPending
+    redo.disabled=!ctx.redo.length
+  }
   function update(){
     preview.sync()
     pressed(settings,inspector.selection?.key==='viewport')
     props.classList.toggle('has-selection',!!inspector.selection)
     props.title=inspector.selection?'Properties · '+inspector.selection.title:'Toggle inspector'
     projects.update()
-    undo.disabled=!ctx.undo.length&&!ctx.pending
-    redo.disabled=!ctx.redo.length
+    updateHistory()
     ctx.eyes.quick.hidden=ctx.s.engine!=='epic'
     const {look}=ctx.s
     hair.hidden=ctx.s.engine!=='epic'||!!ctx.hairPreview
@@ -295,5 +299,5 @@ export function shell(ctx){
     preview.update()
     pressed(fullscreen,root.classList.contains('maximized'))
   }
-  return {root,preview,diagnostics,finder,references,stage,host,layout,nav,editor,gallery,showTool,bar,header,toast,busy,reflections,tabsUI,panel,library,update,updateView}
+  return {root,preview,diagnostics,finder,references,stage,host,layout,nav,editor,gallery,showTool,bar,header,toast,busy,reflections,tabsUI,panel,library,update,updateHistory,updateView}
 }

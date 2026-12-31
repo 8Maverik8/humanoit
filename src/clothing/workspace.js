@@ -172,6 +172,7 @@ export function clothingWorkspace(ctx){
   }
   function clear(){
     library.clear()
+    ui.recentChanged=undefined
     garmentDrag?.();garmentDrag=null
     hairFit.clear();hairDirty=false
     resting.stop()
@@ -688,6 +689,11 @@ export function clothingWorkspace(ctx){
     })
   }
   function sync(){
+    // Cards still in line belong to the Library page.
+    if(ctx.tab!=='Clothing'||ctx.sub!=='Library'){
+      library.drop()
+      ui.recentChanged=undefined
+    }
     if(!toolbar)return
     const item=selected()
     // Removing the last layer also removes the only Stop button.
@@ -798,6 +804,7 @@ export function clothingWorkspace(ctx){
     }catch(e){ctx.error(e)}
   }
   const ui={attach,clear,sync,prepareCard:library.connect,instances,previewSurface,ribbonHeight,committed,animateGrip,
+    get wearPending(){return library.pending},cancelPendingWear:library.drop,
     bakeDrape:()=>bakeDrape(),bakeGarment:bakeDrape,
     hasDraft:tests.hasDraft,confirmReplace:tests.confirmReplace,clearTests:tests.clearTests,
     damageStatus:tests.damageStatus,bakeDamage:tests.bakeDamage,restoreIntact:tests.restoreIntact,
@@ -844,6 +851,23 @@ export function clothingWorkspace(ctx){
       ui.draftSelection=null
       const item=selected()
       if(item)ctx.inspector.select(garmentProperties(ctx,item.id,item.region),{reveal:false})
+    },
+    // Keep the usual single-click route to Outfit. A batch stays in the
+    // Library until its last queued piece, unless the user wants to stay.
+    showWorn(id){
+      const w=ctx.s.wardrobe,item=w?.items.find(i=>i.id===id)
+      if(!item)return
+      w.selected=id
+      if(!Object.hasOwn(item.regions,item.region))item.region='whole'
+      if(ctx.sub==='Library'&&!ctx.keepClothingLibraryOpen&&!library.pending){
+        ui.showOutfit()
+        ctx.panel(true)
+        return
+      }
+      ctx.inspector.select(garmentProperties(ctx,id,item.region),{reveal:false})
+      // Without this an open Pattern pane would write its pattern into the new selection.
+      sync()
+      ctx.refresh()
     },
     select(id,region){
       const w=ctx.s.wardrobe,item=w?.items.find(i=>i.id===id)

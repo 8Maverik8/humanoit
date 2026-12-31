@@ -439,7 +439,10 @@ const ctx={
   },
   travel(dir){
     const from=dir<0?ctx.undo:ctx.redo,to=dir<0?ctx.redo:ctx.undo
-    if(!from.length||ctx.loading)return
+    if(ctx.loading)return
+    // The first Library fit can still be in flight before any edit exists.
+    if(dir<0)ctx.clothing.cancelPendingWear()
+    if(!from.length)return
     return ctx.task(dir<0?'Undoing…':'Redoing…',async()=>{
       const next=from.at(-1)
       if(!ctx.clothing.confirmReplace(next.s.wardrobe))return

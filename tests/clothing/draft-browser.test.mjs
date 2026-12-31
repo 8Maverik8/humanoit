@@ -20,14 +20,23 @@ if(process.env.CLOTH_DRAFT==='1')test('Edit and undo garment pattern changes on 
       return [pt.x,pt.y]
     },[panel,i,t])
     const hit=async(...args)=>page.mouse.click(...await edge(...args))
-    const pattern=()=>page.evaluate(()=>window.ultrahuman.s.wardrobe.items[0].pattern)
-    const fabrics=()=>page.evaluate(()=>Object.fromEntries(Object.entries(window.ultrahuman.s.wardrobe.items[0].regions).map(([id,r])=>[id,r.fabric])))
     const fill=async(name,v)=>{
       const field=pane.getByRole('spinbutton',{name})
       await field.fill(String(v));await field.press('Enter')
     }
     await click('Add garment',page)
+    await page.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
     await click('Add Knife-pleated skirt',page)
+    await page.waitForFunction(()=>!document.querySelector('[aria-busy=true]')&&
+      window.ultrahuman.s.wardrobe?.items.some(i=>i.name==='Knife-pleated skirt'&&i.visible))
+    // The starter top sits above the selected skirt.
+    const skirt=await page.evaluate(()=>window.ultrahuman.s.wardrobe.selected)
+    const pattern=()=>page.evaluate(id=>window.ultrahuman.s.wardrobe.items.find(i=>i.id===id).pattern,skirt)
+    const fabrics=()=>page.evaluate(id=>{
+      const item=window.ultrahuman.s.wardrobe.items.find(i=>i.id===id)
+      return Object.fromEntries(Object.entries(item.regions).map(([key,r])=>[key,r.fabric]))
+    },skirt)
+    await click('Outfit',page.locator('.subtabs'))
     await click('Pattern',page.locator('.garment-controls'))
     await pane.waitFor()
     await hit('front',0)
@@ -36,7 +45,7 @@ if(process.env.CLOTH_DRAFT==='1')test('Edit and undo garment pattern changes on 
     await click('Split')
     assert.equal((await pattern()).panels[0].points.length,7)
     await page.keyboard.press('Control+z')
-    await page.waitForFunction(()=>window.ultrahuman.s.wardrobe.items[0].pattern.panels[0].points.length===6)
+    await page.waitForFunction(id=>window.ultrahuman.s.wardrobe.items.find(i=>i.id===id)?.pattern.panels[0].points.length===6,skirt)
     await page.waitForFunction(()=>!window.ultrahuman.loading)
     await click('Sew')
     await hit('front',3);await hit('back',3)

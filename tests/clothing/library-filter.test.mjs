@@ -41,7 +41,7 @@ test('the Library keeps its garment category when the page is rebuilt',async t=>
   globalThis.Option=class{constructor(label,value){this.textContent=label;this.value=value}}
   t.after(()=>{delete globalThis.document;delete globalThis.Option})
   const context=()=>({s:{wardrobe:createWardrobe(),look:{shade:'studio'}},open:new Map(),
-    clothing:{prepareCard:pick=>pick},error(){}})
+    clothing:{prepareCard:pick=>pick},watch(fn){fn()},error(){}})
   const shown=page=>page.grid().children.map(c=>c.getAttribute('aria-label'))
   const pieces=garmentPresets.filter(p=>!p.accessory)
   const labels=rows=>rows.map(p=>'Add '+p.name)
