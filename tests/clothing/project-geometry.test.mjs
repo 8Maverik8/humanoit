@@ -4,8 +4,9 @@ import {Quaternion,Vector3} from 'three'
 import {addGarmentPreset,garmentPresets} from '../../src/clothing/atelier.js'
 import {cutPanels,refitStretch} from '../../src/clothing/stretch-fit.js'
 import {poseProjectGeometry} from '../../src/clothing/project-geometry.js'
-import {addGarment,createGarment,duplicateGarment,editRegion,normalizeWardrobe,packWardrobe,resetGarment,resetRegion} from '../../src/clothing/wardrobe.js'
-import {underLayer} from '../../src/clothing/definitions.js'
+import {addGarment,createGarment,createWardrobe,duplicateGarment,editRegion,normalizeWardrobe,packWardrobe,removeGarment,resetGarment,resetRegion} from '../../src/clothing/wardrobe.js'
+import {conflicts,underLayer} from '../../src/clothing/definitions.js'
+import {templateOptions} from './project-geometry-fixture.mjs'
 
 function shoes(){
   return {version:1,closed:true,shoe:{sections:[
@@ -45,6 +46,54 @@ test('custom footwear travels with the project and hides competing shoes in eith
   addGarment(s.wardrobe,'projectProp',{geometry:prop()})
   assert.ok(first.visible)
   assert.deepEqual(roundtrip(s.wardrobe),s.wardrobe)
+})
+
+const imported=baseCoverage=>({...templateOptions('projectGarment'),baseCoverage})
+
+test('an imported garment and a built-in piece hide each other as built-in pieces of its place do',()=>{
+  const like={top:'hoodie',bottom:'cutoff',both:'slipDress'}
+  const pieces=['hoodie','longTee','meshTop','tourTee','laceTie','sandTop','sweater','cutoff','pleats','sandShorts',
+    'slipDress','plaidDress','motoJacket','checkShirt','boots','tights','crossChain','beanie']
+  for(const place of [undefined,...Object.keys(like)])for(const id of pieces){
+    const s={look:{}},built=addGarmentPreset(s,id)
+    const expected=!!place&&conflicts(like[place],built.type)
+    const own=addGarment(s.wardrobe,'projectGarment',imported(place))
+    assert.deepEqual([own.visible,built.visible],[true,!expected],place+' over '+id)
+    const other={look:{},wardrobe:createWardrobe()}
+    const first=addGarment(other.wardrobe,'projectGarment',imported(place))
+    addGarmentPreset(other,id)
+    assert.equal(first.visible,!expected,id+' over '+place)
+  }
+})
+
+test('an imported top layers under a jacket as a hoodie does',()=>{
+  for(const order of [['longTee','middle','motoJacket'],['motoJacket','longTee','middle']]){
+    const [hoodie,own]=['hoodie','own'].map(middle=>{
+      const s={look:{},wardrobe:createWardrobe()}
+      for(const id of order){
+        if(id!=='middle')addGarmentPreset(s,id)
+        else if(middle==='own')addGarment(s.wardrobe,'projectGarment',imported('top'))
+        else addGarmentPreset(s,middle)
+      }
+      return s.wardrobe.items.map(i=>i.visible)
+    })
+    assert.deepEqual(own,hoodie,order.join())
+  }
+})
+
+test('imported garments are worn together, and a hidden one returns only by the eye',()=>{
+  const s={look:{},wardrobe:createWardrobe()}
+  const shirt=addGarment(s.wardrobe,'projectGarment',imported('top'))
+  const coat=addGarment(s.wardrobe,'projectGarment',imported('top'))
+  assert.ok(shirt.visible&&coat.visible)
+  const hoodie=addGarmentPreset(s,'hoodie')
+  assert.ok(!shirt.visible&&!coat.visible)
+  removeGarment(s.wardrobe,hoodie.id)
+  assert.ok(!shirt.visible&&!coat.visible)
+  const both=addGarmentPreset(s,'hoodie')
+  shirt.visible=true
+  assert.deepEqual(roundtrip(s.wardrobe).items.map(i=>[i.id,i.visible]),
+    [[both.id,true],[coat.id,false],[shirt.id,true]])
 })
 
 function synthetic(){

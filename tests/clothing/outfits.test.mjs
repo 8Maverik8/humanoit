@@ -1,8 +1,87 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {changeTop,wearOutfit} from '../../src/clothing/outfits.js'
-import {addGarmentPreset,garmentPresets,presetRegions} from '../../src/clothing/atelier.js'
-import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe,resetRegion,selectedGarment} from '../../src/clothing/wardrobe.js'
+import {addGarmentPreset,garmentPresets,presetRegions,wearGarmentPreset} from '../../src/clothing/atelier.js'
+import {addGarment,createWardrobe,duplicateGarment,normalizeWardrobe,packWardrobe,resetRegion,selectedGarment} from '../../src/clothing/wardrobe.js'
+import {templateOptions} from './project-geometry-fixture.mjs'
+
+test('wearing a worn piece again selects its layer and keeps its edits',()=>{
+  for(const id of ['hoodie','boots','tights','garter']){
+    const s={look:{}},first=wearGarmentPreset(s,id)
+    first.regions.whole.material.color='#123456'
+    const before=structuredClone(s)
+    s.wardrobe.selected=null
+    assert.equal(wearGarmentPreset(s,id),first,id)
+    assert.deepEqual(s,before,id)
+    assert.notEqual(addGarmentPreset(s,id).id,first.id,id)
+  }
+})
+
+test('a visible copy is preferred and a hidden piece returns in its place',()=>{
+  const s={look:{}},first=wearGarmentPreset(s,'hoodie'),copy=duplicateGarment(s.wardrobe,first.id)
+  copy.visible=false
+  assert.equal(wearGarmentPreset(s,'hoodie'),first)
+  assert.equal(copy.visible,false)
+  first.visible=false
+  assert.equal(wearGarmentPreset(s,'hoodie'),copy)
+  assert.ok(copy.visible&&!first.visible)
+  const tee=addGarmentPreset(s,'tourTee'),jeans=addGarmentPreset(s,'cargo'),order=s.wardrobe.items.map(i=>i.id)
+  assert.ok(!copy.visible)
+  s.look.skirt=true
+  assert.equal(wearGarmentPreset(s,'hoodie'),copy)
+  assert.deepEqual([copy.visible,tee.visible,jeans.visible,selectedGarment(s.wardrobe)],[true,false,true,copy])
+  assert.deepEqual(s.wardrobe.items.map(i=>i.id),order)
+})
+
+test('a piece shown again by hand stays beside the one which hid it',()=>{
+  for(const [key,value] of [['clothing',false],['shade','clay']]){
+    const s={look:{}},hoodie=wearGarmentPreset(s,'hoodie'),tee=wearGarmentPreset(s,'tourTee')
+    assert.equal(hoodie.visible,false,key)
+    hoodie.visible=true
+    s.look[key]=value
+    assert.equal(wearGarmentPreset(s,'hoodie'),hoodie,key)
+    assert.deepEqual([hoodie.visible,tee.visible,s.look.clothing,s.look.shade],[true,true,true,'studio'],key)
+  }
+})
+
+test('a full outfit still shows a worn piece',()=>{
+  const s={look:{}},hoodie=wearGarmentPreset(s,'hoodie')
+  for(let i=1;i<32;i++)addGarment(s.wardrobe,'stocking')
+  hoodie.visible=false
+  assert.equal(wearGarmentPreset(s,'hoodie'),hoodie)
+  assert.ok(hoodie.visible)
+  assert.throws(()=>addGarmentPreset(s,'hoodie'),/32/)
+})
+
+test('a card finds the layers which belong to it and no bare template',()=>{
+  const s={look:{},wardrobe:createWardrobe()}
+  for(const [card,type,options] of [['knitCrew','knitCrew',{preset:'knitTuck'}],['sweater','sweater'],['sandTop','sandTop']]){
+    const item=addGarment(s.wardrobe,type,options)
+    assert.equal(wearGarmentPreset(s,card),item,card)
+  }
+  for(const [card,type] of [['pleats','skirt'],['tights','stocking'],['garter','ribbon']]){
+    const item=addGarment(s.wardrobe,type)
+    assert.notEqual(wearGarmentPreset(s,card),item,card)
+  }
+})
+
+test('an imported garment is never taken for the built-in piece it names',()=>{
+  const s={look:{},wardrobe:createWardrobe()}
+  const own=addGarment(s.wardrobe,'projectGarment',{...templateOptions('projectGarment'),preset:'hoodie'})
+  assert.equal(own.preset,'hoodie')
+  assert.notEqual(wearGarmentPreset(s,'hoodie'),own)
+  const ink=wearGarmentPreset(s,'plaidInk')
+  assert.equal(wearGarmentPreset(s,'plaidInk'),ink)
+})
+
+test('a top swap hides an imported top and never picks it',()=>{
+  const s={look:{}},hoodie=addGarmentPreset(s,'hoodie')
+  const own=addGarment(s.wardrobe,'projectGarment',{...templateOptions('projectGarment'),baseCoverage:'top'})
+  hoodie.visible=true
+  assert.throws(()=>changeTop(s.wardrobe,own.id),/tailored top/)
+  changeTop(s.wardrobe,hoodie.id)
+  assert.deepEqual([hoodie.visible,own.visible],[true,false])
+})
 
 // Older saved looks can still include a hidden alternative top.
 function studioOutfit(top){

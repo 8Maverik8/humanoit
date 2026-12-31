@@ -4,7 +4,7 @@ import {garmentSupport} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentDevice,pulloverOptimizer} from './cloth-host.js'
 import {featuredLooks,outfitLibrary,switchTop} from './library.js'
-import {accessoryPresets,addAccessory,addGarmentPreset,garmentPresets,presetRegions,wearAccessorySet} from './atelier.js'
+import {accessoryPresets,addAccessory,garmentPresets,presetRegions,wearAccessorySet,wearGarmentPreset,wornPreset} from './atelier.js'
 import {browserAccessories,installedAccessories} from '../content/accessory-library.js'
 import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
@@ -19,6 +19,26 @@ import './panel.css'
 
 function visible(s){s.look.clothing=true;s.look.shade='studio'}
 const testNote='Test changes · excluded from saves and exports'
+
+// A repeated click on a piece already on show only selects its layer.
+export function wearCard(ctx,preset,wearer){
+  // A community package chooses its own ids, which may match a built-in one.
+  const worn=preset.accessory?undefined:wornPreset(ctx.s.wardrobe,preset.id)
+  if(worn?.visible&&ctx.s.look.clothing!==false&&ctx.s.look.shade==='studio')
+    return ctx.clothing.select(worn.id,worn.region)
+  ctx.edit(s=>{
+    if(preset.accessory)addAccessory(s,preset)
+    else wearGarmentPreset(s,preset.id,wearer)
+    ctx.clothing.showOutfit()
+  },'commit',{panel:true})
+}
+// The hover view of a card, tried on copies of the layers.
+export function cardPreview(ctx,id){
+  const wardrobe=ctx.s.wardrobe
+  const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
+  wearGarmentPreset(state,id)
+  return state.wardrobe
+}
 
 function imports(ctx){
   const ui=ctx.clothing
@@ -52,17 +72,12 @@ export function garmentLibrary(ctx){
   function card(preset){
     const {id,name,type,accessory}=preset
     const image=type==='accessory'?accessoryThumbnail(accessory.design):attr(h('img'),{src:'./thumbs/garments/'+(preset.slot?id:type)+'.webp',alt:''})
-    const pick=button('',()=>add(s=>accessory?addAccessory(s,preset):addGarmentPreset(s,id,wearer())),'','garment-template','Add '+name)
+    const pick=button('',()=>wearCard(ctx,preset,wearer()),'','garment-template','Add '+name)
     pick.append(image,span('',name,icon('Plus',14)))
     supported(pick,preset)
     if(preset.slot&&!pick.disabled){
       pick.classList.add('garment-product')
-      if(!preset.sewn)ctx.clothing.prepareCard(pick,()=>{
-        const wardrobe=ctx.s.wardrobe
-        const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
-        addGarmentPreset(state,id)
-        return state.wardrobe
-      })
+      if(!preset.sewn)ctx.clothing.prepareCard(pick,()=>cardPreview(ctx,id))
     }
     return attr(pick,{'aria-label':'Add '+name})
   }

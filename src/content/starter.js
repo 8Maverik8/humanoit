@@ -2,7 +2,7 @@
 // The character meshes, solver tables and optional fabric maps are separate.
 import {builtInFeet} from './foot-presets.js'
 import {builtInHands} from './hand-presets.js'
-import {nightPresets} from './night.js'
+import {nightPresets,sewnLayers} from './night.js'
 import {builtInBodies} from './body-presets.js'
 export {petite} from './body-presets.js'
 
@@ -29,7 +29,7 @@ export const starter={
     {id:'tights',type:'stocking',name:'Sheer tights'},
     {id:'garter',type:'ribbon',name:'Satin garter'},
     // Drafted from the wearer. It takes the place of a fitted top.
-    {id:'dressShirt',type:'custom',name:'Dress shirt',slot:'top',sewn:'laceTie'},
+    {id:'dressShirt',type:'custom',name:'Dress shirt',slot:'top',sewn:sewnLayers.dressShirt},
     ...nightPresets
   ]
 }

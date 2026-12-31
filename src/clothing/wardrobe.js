@@ -10,7 +10,7 @@ import {garmentTextureRole,rigidShoeMaterial} from './texture-budget.js'
 import {normalizeZfab} from './wardrobe-zfab.js'
 import {fingers,toes} from '../extremities/controls.js'
 import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
-import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts} from './definitions.js'
+import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts,displaces,garmentSlot} from './definitions.js'
 import {normalizeDamageBake,wardrobeVersion} from './damage-record.js'
 import {storedMap,storedMapIds,wardrobeTextureBudget} from './stored-maps.js'
 
@@ -362,13 +362,21 @@ function insert(wardrobe,item,index){
   wardrobe.selected=item.id
   return item
 }
+const hides=(added,other)=>conflicts(added.type,other.type)||displaces(added,other)
+// A staged wardrobe shares its layers with the open project. Copy those which
+// the new garment hides, so that a refused import changes nothing.
+export function detachHidden({items},item){
+  if(!item.geometry&&garmentSlot(item.type)!=='feet')return
+  for(const [i,other] of items.entries())
+    if(other.visible&&hides(item,other))items[i]={...other,visible:false}
+}
 // Items are stored from outermost to innermost, as shown in the inspector.
 export function addGarment(wardrobe,type,options={}){
   const item=createGarment(type,options)
   if(type==='projectProp')checkRigidObject(item)
   const added=insert(wardrobe,item,0)
   if(added.geometry&&added.visible){
-    for(const other of wardrobe.items)if(other!==added&&conflicts(added.type,other.type))other.visible=false
+    for(const other of wardrobe.items)if(other!==added&&hides(added,other))other.visible=false
   }
   return added
 }
