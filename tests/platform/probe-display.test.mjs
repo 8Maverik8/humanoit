@@ -24,3 +24,17 @@ test('probe transparency endpoints and midpoint are exact and purely visual',()=
   assert.equal(applyProbeTransparency(probe,-1,true),0)
   assert.equal(applyProbeTransparency(probe,101,true),100)
 })
+
+test('probe changes only request a new shader when crossing the opaque boundary',()=>{
+  const probe=new Mesh(undefined,new MeshPhongMaterial())
+  applyProbeTransparency(probe,defaultProbeTransparency,true)
+  const version=probe.material.version
+  for(const percent of [75,1,100,40])applyProbeTransparency(probe,percent,true)
+  assert.equal(probe.material.version,version)
+  applyProbeTransparency(probe,0,true)
+  assert.equal(probe.material.version,version+1)
+  applyProbeTransparency(probe,0,false)
+  assert.equal(probe.material.version,version+1)
+  applyProbeTransparency(probe,50,true)
+  assert.equal(probe.material.version,version+2)
+})

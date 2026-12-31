@@ -20,7 +20,7 @@ export function dynamics(ctx){
   let probeTransparency=defaultProbeTransparency,pressureEnabled=false,pressurePsi=0,pressureFrame=0
   let pressureBinding,pressurePreview
   const pressurePage=()=>ctx.tab==='Dynamics'&&ctx.sub==='Pressure'
-  const ring={key:'thigh_l',t:.65,width:30,depth:2.5,tilt:0},probe={radius:32,depth:8}
+  const ring={key:'thigh_l',t:.65,width:30,depth:2.5,tilt:0},probeDefaults={radius:32,depth:8},probe={...probeDefaults}
   let fingerRoll=false
   let guide=true,useRing=false,useProbe=false,override=[null,null]
   const keyframes=new Map()
@@ -46,7 +46,9 @@ export function dynamics(ctx){
   // Cached animation does not run the live engine. Publish its pressure
   // readout too, but never reuse the decoder's arrays as output buffers.
   function presentPressure(frame){
-    scene.visible=false
+    scene.visible=ball.visible=false
+    if(last)study.read(undefined)
+    last=null
     view=pressureSurface(frame)
     refresh()
     return view
@@ -112,7 +114,7 @@ export function dynamics(ctx){
     }
     canvas.addEventListener('pointerdown',e=>{
       const place=ctx.sub==='Load'&&placing
-      if(!active()||ctx.tab!=='Dynamics'||!enabled||e.button||e.altKey||!last||view?.baked)return
+      if(!active()||ctx.tab!=='Dynamics'||!enabled||e.button||e.altKey||!last||view?.baked||view?.preview)return
       if(!place&&(!interact||!['Ring','Probe'].includes(ctx.sub)))return
       if(!pick(e))return
       e.stopImmediatePropagation();e.preventDefault()
@@ -122,7 +124,7 @@ export function dynamics(ctx){
       ctx.panel(true)
     },true)
     canvas.addEventListener('pointermove',e=>{
-      if(gesture!==e.pointerId)return
+      if(gesture!==e.pointerId||!last||!scene.visible)return
       e.stopImmediatePropagation();pick(e);ctx.refresh()
     },true)
     for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{
@@ -139,6 +141,10 @@ export function dynamics(ctx){
     return s
   }
   function controls(){
+    // A decoded take can be opened before the first live solve. Resolve
+    // the default pick as soon as the engine binds, even after that take.
+    const legs=engine?.regions.legs
+    if(useProbe&&probe.vertex==null&&legs?.length)probe.vertex=legs[Math.floor(legs.length/2)]
     return {override,keys:keys(),ring:useRing?ring:null,probe:useProbe&&probe.vertex!=null?probe:null,
       cuff:legacyCuff(ctx.s.look,ctx.s.wardrobe),
       supportPlane:active()&&support?{...support}:undefined,
@@ -194,8 +200,9 @@ export function dynamics(ctx){
     view=pressureSurface(view)
     const d=view.dynamics
     scene.visible=!!d?.pressure&&!!d?.feet&&!view.baked
+    ball.visible=scene.visible&&!!d.probe&&probeTransparency<100
     if(scene.visible){
-      loop.visible=!!d.bands?.length&&guide;ball.visible=!!d.probe&&probeTransparency<100
+      loop.visible=!!d.bands?.length&&guide
       if(loop.visible){const a=loop.geometry.attributes.position;a.array.set(d.bands.at(-1).loop);a.needsUpdate=true}
       if(d.probe){ball.position.copy(d.probe.center);ball.scale.setScalar(d.probe.radius)}
       plane.visible=showSupport&&!!live.supportPlane
@@ -204,24 +211,37 @@ export function dynamics(ctx){
         plane.position.copy(center);plane.scale.setScalar(radius)
         plane.quaternion.setFromUnitVectors(front,axis)
       }
-      heat.visible=display!=='skin'
-      if(heat.visible){
-        heat.material.depthTest=display!=='pressure'
-        const {position,color}=heat.geometry.attributes
-        let n=0
-        for(let i=0,k=0;i<d.pressure.length;i++,k+=3){
-          const p=view.positions,r=source.positions
-          const x=display==='pressure'?Math.max(d.pressure[i],(view.externalPressure?.psi??0)/maxExternalPressurePsi):Math.min(1,Math.hypot(p[k]-r[k],p[k+1]-r[k+1],p[k+2]-r[k+2])/.02)
-          if(x<.015)continue
-          position.setXYZ(n,p[k]+view.normals[k]*.0008,p[k+1]+view.normals[k+1]*.0008,p[k+2]+view.normals[k+2]*.0008)
-          color.setXYZ(n++,Math.min(1,x*2),.85-.66*x,1-x)
-        }
-        heat.geometry.setDrawRange(0,n);position.needsUpdate=color.needsUpdate=true
-      }
+      updateHeat()
     }
     study.read(view?.dynamics?.support)
     refresh()
     return view
+  }
+  function updateHeat(){
+    heat.visible=display!=='skin'
+    if(!heat.visible)return
+    heat.material.depthTest=display!=='pressure'
+    const {position,color}=heat.geometry.attributes
+    const {positions:p,normals:g,dynamics:d}=view,r=last.positions
+    const uniform=(view.externalPressure?.psi??0)/maxExternalPressurePsi
+    let n=0
+    for(let i=0,k=0;i<d.pressure.length;i++,k+=3){
+      const x=display==='pressure'?Math.max(d.pressure[i],uniform):Math.min(1,Math.hypot(p[k]-r[k],p[k+1]-r[k+1],p[k+2]-r[k+2])/.02)
+      if(x<.015)continue
+      position.setXYZ(n,p[k]+g[k]*.0008,p[k+1]+g[k+1]*.0008,p[k+2]+g[k+2]*.0008)
+      color.setXYZ(n++,Math.min(1,x*2),.85-.66*x,1-x)
+    }
+    heat.geometry.setDrawRange(0,n);position.needsUpdate=color.needsUpdate=true
+  }
+  function redrawPressure(){
+    // Reuse exactly the displayed pose. A PSI edit must not seek the
+    // player, reset the contact solver or advance the garment drape.
+    const frame=ctx.stage?.model??view
+    if(!frame||ctx.motion.suspended)return
+    view=pressureSurface(frame)
+    if(scene.visible&&last&&view.dynamics?.pressure)updateHeat()
+    ctx.stage.previewSkin(view)
+    refresh();ctx.refresh()
   }
   function render(weightOnly=false){
     cancelAnimationFrame(weightFrame);weightFrame=0
@@ -258,7 +278,7 @@ export function dynamics(ctx){
         meter.style.width=Math.min(100,x/3*100)+'%'
       })
       const load=view?.externalPressure
-      const summary=view?.baked?'Baked surface · live solve bypassed':!d?'Original surface':
+      const summary=view?.baked||view?.preview?'Baked surface · live solve bypassed':!d?'Original surface':
         ctx.sub==='Ring'&&d.bands?.length?
         'Peak indentation '+(1000*d.bands.at(-1).peak).toFixed(1)+' mm'+(view.refinement?' · 4× local detail':''):
         d.probe?.tissue?'Calf model · '+d.probe.tissue.force.toFixed(1)+' N · '+
@@ -330,16 +350,16 @@ export function dynamics(ctx){
       pressurePsi=value
       if(!pressureFrame)pressureFrame=requestAnimationFrame(()=>{
         pressureFrame=0
-        if(!ctx.loading)render()
+        if(!ctx.loading)redrawPressure()
       })
     }
     if(phase!=='drag'&&pressureFrame){
       cancelAnimationFrame(pressureFrame);pressureFrame=0
-      if(!ctx.loading)render()
+      if(!ctx.loading)redrawPressure()
     }
   }
   function setProbeTransparency(value){
-    probeTransparency=applyProbeTransparency(ball,value,!!view?.dynamics?.probe)
+    probeTransparency=applyProbeTransparency(ball,value,scene.visible&&!!view?.dynamics?.probe)
     ctx.stage?.render();ctx.refresh()
   }
   const param=(key,label,min=0,max=200)=>range(label,()=>profile(ctx.s.dynamics)[key],(x,p)=>change(key,x,p),min,max)
@@ -376,7 +396,7 @@ export function dynamics(ctx){
     anim=requestAnimationFrame(tick)
   }
   function focusRing(){
-    const loop=view?.dynamics?.bands[0]?.loop
+    const loop=view?.dynamics?.bands?.[0]?.loop
     if(!loop)return ctx.notify('Enable Dynamics and show the ring first.')
     ctx.view.detail(Array.from({length:loop.length/3},(_,i)=>loop.subarray(3*i,3*i+3)))
   }
@@ -384,7 +404,7 @@ export function dynamics(ctx){
     const update=()=>{render();ctx.panel(true)}
     const controls=[
       button(placing?'Cancel placement':support?'Move support':'Place support',()=>{
-        if(!placing&&(!enabled||view?.baked))return ctx.notify('Enable live Dynamics first.')
+        if(!placing&&(!enabled||view?.baked||view?.preview))return ctx.notify('Enable live Dynamics first.')
         placing=!placing;ctx.panel(true)
       },'Scan','secondary fill'),
       info(placing?'Click the contact side of the skin. Alt-drag to orbit.':
@@ -419,7 +439,7 @@ export function dynamics(ctx){
       area.append(h('h3','',band?'Compression ring':'Pressure probe'),
         toggle(band?'Show ring':'Show probe',band?useRing:useProbe,x=>{
           if(band)useRing=x
-          else {useProbe=x;const legs=engine?.regions.legs;if(x&&probe.vertex==null&&legs?.length)probe.vertex=legs[Math.floor(legs.length/2)]}
+          else useProbe=x
           render()
         }),toggle('Drag on the body',interact,x=>interact=x),
         info('Drag on the skin to place the '+(band?'ring. Shift locks the segment.':'probe.')+' Alt-drag to orbit.'))
@@ -446,7 +466,7 @@ export function dynamics(ctx){
       area.append(h('h3','','External pressure (experimental)'),
         toggle('Enable external pressure',pressureEnabled,value=>{
           pressureEnabled=value;pressure.hidden=!value
-          cancelAnimationFrame(pressureFrame);pressureFrame=0;render()
+          cancelAnimationFrame(pressureFrame);pressureFrame=0;redrawPressure()
         }),pressure,
         info('Uniform inward load on the skin. Regional softness and estimated tissue thickness limit the displacement. This is a preview, not a collision or calibrated tissue simulation. Pressure stays active across tabs and live or cached playback. Turn it off here or pause it with Dynamics. Projects and bakes are unchanged.'))
       whole.append(area)
@@ -474,13 +494,17 @@ export function dynamics(ctx){
     cancelAnimationFrame(weightFrame);weightFrame=0;testWeight=undefined
     cancelAnimationFrame(anim);pulse=0;engine=binding=last=view=null;override=[null,null];keyframes.clear()
     cancelAnimationFrame(pressureFrame);pressureFrame=0;pressureBinding=pressurePreview=null
-    if(!keepPressure)resetPressure()
+    if(!keepPressure){
+      resetPressure(false)
+      Object.assign(probe,probeDefaults);delete probe.balance
+    }
     probeTransparency=applyProbeTransparency(ball,defaultProbeTransparency,false)
-    fingerRoll=false;useRing=useProbe=false;scene.visible=false;delete probe.vertex
+    gesture=null;fingerRoll=false;useRing=useProbe=false;scene.visible=false;delete probe.vertex
   }
-  function resetPressure(){
+  function resetPressure(redraw=true){
     const changed=pressureEnabled||pressurePsi!==0
     cancelAnimationFrame(pressureFrame);pressureFrame=0;pressureEnabled=false;pressurePsi=0
+    if(changed&&redraw)redrawPressure()
     return changed
   }
   return {panel,compare,shot,update,enter,focusRing,pressureSurface,presentPressure,pressureActive,resetPressure,

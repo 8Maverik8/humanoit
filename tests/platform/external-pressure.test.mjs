@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createExternalPressurePreview,withoutExternalPressure,maxExternalPressurePsi,pascalsPerPsi,sanitizePsi} from '../../src/dynamics/external-pressure.js'
 import {createPressure} from '../../src/dynamics/pressure.js'
+import {createPatch,reconstruct,finishPatch} from '../../src/dynamics/refine.js'
+import {createLegLift} from '../../src/extremities/lift.js'
 import {createDynamics} from '../../src/dynamics/engine.js'
 import {zone} from '../../src/dynamics/contact.js'
 import {normals,topology} from '../../src/math/mesh.js'
@@ -175,4 +177,60 @@ test('post-pose preview preserves local contact and cached refinement without ch
   assert.deepEqual(refinement.positions,p);assert.deepEqual(refinement.normals,g)
   assert.deepEqual(contact,c);assert.equal(frame.dynamics.pressure,contact)
   assert.equal(preview(frame,0,()=>1),source)
+})
+
+test('removing pressure for hair and garment fitting retains live playback flags and the original pose',()=>{
+  const {body,model,fresh}=fixture(),source=fresh()
+  const preview=createExternalPressurePreview(body,model)
+  const displayed={...preview(source,8,()=>1),hairPlayback:true,routinePreview:true}
+  const attached=withoutExternalPressure(displayed)
+  assert.equal(attached.positions,source.positions)
+  assert.equal(attached.normals,source.normals)
+  assert.equal(attached.externalPressure,undefined)
+  assert.equal(attached.hairPlayback,true)
+  assert.equal(attached.routinePreview,true)
+  assert.equal(source.hairPlayback,undefined)
+  assert.equal(source.routinePreview,undefined)
+  assert.deepEqual(preview(displayed,8,()=>1).positions,displayed.positions)
+  assert.equal(preview(displayed,8,()=>1).routinePreview,true)
+})
+
+test('pressure keeps coarse shading at a feathered contact edge and never writes decoded weights',()=>{
+  const {body,model,fresh,n,parts}=fixture(),source=fresh()
+  const mask=new Uint8Array(n)
+  mask.fill(1,parts.calf_l.start,parts.calf_l.start+100)
+  const patch=createPatch(body)(mask)
+  reconstruct(patch,source.positions,source.normals,new Float32Array(n))
+  finishPatch(patch,source)
+  // The decoder supplies weights for the fitted prefix only.
+  patch.weights.fill(.5,0,n)
+  patch.weights.fill(0,n)
+  const weights=patch.weights.slice()
+  const preview=createExternalPressurePreview(body,model)
+  const frame=preview(source,10,()=>1)
+  assert.deepEqual(patch.weights,weights)
+  assert.equal(frame.refinement.weights[n],.5)
+  patch.weights.fill(0)
+  const border=preview(source,10,()=>1)
+  assert.deepEqual(border.normals,normals(border.positions,body.triangles))
+  assert.equal(frame.refinement.weights[n],.5)
+  assert.deepEqual(preview(source,10,()=>0).positions,source.positions)
+  assert.deepEqual(preview(source,10,()=>1).positions,border.positions)
+})
+
+test('pressure on a lifted leg follows the current pose even with an earlier contact patch',()=>{
+  const {body,model,fresh,n,parts}=fixture(),source=fresh()
+  const mask=new Uint8Array(n)
+  mask.fill(1,parts.foot_l.start,parts.foot_l.end)
+  const patch=createPatch(body)(mask)
+  reconstruct(patch,source.positions,source.normals,Float32Array.from(mask))
+  finishPatch(patch,source)
+  const planted=patch.positions.slice()
+  const lifted={...createLegLift(body,model)(source,'left',1),airToeAmount:1}
+  const preview=createExternalPressurePreview(body,model)
+  const frame=preview(lifted,5,()=>1)
+  assert.deepEqual(frame.positions,preview({...lifted,refinement:undefined},5,()=>1).positions)
+  assert.ok(frame.refinement.positions[3*n+1]>planted[3*n+1]+.02)
+  assert.deepEqual(patch.positions,planted)
+  assert.equal(preview(frame,0,()=>1),lifted)
 })

@@ -460,6 +460,18 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     wire.update(appearance.shade==='wire',pipeline.look.wireShading)
     render()
   }
+  // A pressure-only redraw keeps the current pose, outfit and lighting.
+  // Bypass onUpdate, which would otherwise step live cloth a second time.
+  function previewSkin(frame,ground=true){
+    state=frame
+    const {look}=pipeline
+    figure.update(frame,look,true)
+    wire.update(look.shade==='wire',look.wireShading)
+    if(ground&&!look.fixedGround&&!graphics?.safe&&!graphics?.blocked)
+      lastFloor=updateFloorShadow(floor,figure.geometry,frame,lastFloor,performance.now(),figure.group)
+    renderer.shadowMap.needsUpdate=true
+    render()
+  }
   function applySceneRig(look){
     traceNote(sceneTrace(),'Rig state',{preset:look.light,muted:look.light==='none',studioPreview:background.pending})
     const mood=sceneSpan('Light rig setMood',()=>light.setMood(look.light,look))
@@ -486,11 +498,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     if(contactOnly&&ready&&!fit&&!reference){
       // The pose, camera, styling and ground contact stay fixed while
       // sliding a thigh band. Keep the moving shadow on the wearer live.
-      figure.update(m,look,true)
-      wire.update(look.shade==='wire',look.wireShading)
-      renderer.shadowMap.needsUpdate=true
-      render()
-      return
+      return previewSkin(m,false)
     }
     const photoGround=look.sceneBackground?.projection==='grounded'
     for(const receiver of [floor,reference?.floor].filter(Boolean)){
@@ -545,7 +553,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     const {mountSyntheticComparison}=await import('./synthetic-comparison.js')
     comparison=mountSyntheticComparison(host,renderer.domElement)
   }
-  return {renderer,quality,background,get safeGraphics(){return !!graphics?.safe},setPreview,get camera(){return camera},setProjection,setLens,setOptics,padding,orbit,scene,frame,render,update,previewSurface,onRender,onUpdate,light,floor,figure,compare,clearComparison,
+  return {renderer,quality,background,get safeGraphics(){return !!graphics?.safe},setPreview,get camera(){return camera},setProjection,setLens,setOptics,padding,orbit,scene,frame,render,update,previewSurface,previewSkin,onRender,onUpdate,light,floor,figure,compare,clearComparison,
     get lensNear(){return lensNear},setCropDepth,get cropDepth(){return cropDepth},get cropGate(){return cropGate},
     get floors(){return reference?[floor.floor,reference.floor.floor]:[floor.floor]},
     get pipeline(){return pipeline},previewPipeline,previewBackdrop,

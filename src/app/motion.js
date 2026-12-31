@@ -181,7 +181,8 @@ export function motionPlayback(ctx){
         })
         return
       }
-      present(frame,fit)
+      // The provisional sampler already ran the live Dynamics pass.
+      present(frame,fit,player.provisional)
       rendered=time
       return
     }
@@ -763,7 +764,7 @@ export function motionPlayback(ctx){
       ctx.eyes.set('off')
     }
     const frame=review?result.reviewFrame(time):result.pose(time)
-    if(!suspended)present(frame)
+    if(!suspended)present(frame,false,result.provisional)
     previous?.dispose?.()
     player=ready=result
     enabled=true;loading=false;rendered=suspended?-1:time

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8"><title>Dynamics pressure synthetic QA</title>
+<meta charset="utf-8"><link rel="icon" href="/humanoit-favicon.png"><title>Dynamics pressure synthetic QA</title>
 <style>
 body{margin:0;background:#19212a;color:#ddd;font:14px system-ui;display:flex}
 #canvas{width:600px;height:720px}#tools{width:320px;padding:20px;overflow:auto}
@@ -30,12 +30,13 @@ renderer.setClearColor(0x19212a);renderer.setSize(600,720)
 document.querySelector('#canvas').append(renderer.domElement)
 const camera=new T.OrthographicCamera(-.94,.94,1.128,-1.128,.01,20)
 camera.position.set(0,.86,3);camera.lookAt(0,.86,0)
-let frame=model,cached,watchers=[],updates=0,draws=0
+let frame=model,cached,watchers=[],updates=0,draws=0,notice
 function draw(){draws++;renderer.render(scene,camera)}
 const ctx={tab:'Dynamics',sub:'Probe',model,runtime:{root:body},s:{engine:'epic',look:{clothing:false},wardrobe:[],dynamics:{}},
-  motion:{active:false,redraw(){ctx.stage.update(lab.presentPressure(cached))}},open:new Map(),watch(fn){watchers.push(fn);fn()},refresh(){watchers.forEach(fn=>fn())},focus(){},
-  stage:{figure,camera,renderer,render:draw,
-    update(next){updates++;frame=next;geometry.attributes.position.array.set(next.positions)
+  motion:{active:false,redraw(){ctx.stage.update(lab.presentPressure(cached))}},open:new Map(),watch(fn){watchers.push(fn);fn()},refresh(){watchers.forEach(fn=>fn())},focus(){},notify(text){notice=text},
+  stage:{figure,camera,renderer,render:draw,get model(){return frame},
+    update(next){updates++;this.previewSkin(next)},
+    previewSkin(next){frame=next;geometry.attributes.position.array.set(next.positions)
       geometry.attributes.position.needsUpdate=true;geometry.computeVertexNormals();draw()},
   },panel(){watchers=[];document.querySelector('#tools').replaceChildren(lab.panel())}
 }
@@ -43,7 +44,7 @@ const lab=dynamics(ctx)
 lab.enter();ctx.panel()
 const probe=()=>group.children.find(x=>x.isGroup)?.children.find(x=>x.isMesh&&x.geometry.type==='SphereGeometry')
 window.pressureQA={
-  page(sub,tab='Dynamics'){if(tab!=='Animation'){ctx.motion.active=false;cached=null}ctx.tab=tab;ctx.sub=sub;lab.enter();ctx.panel()},
+  page(sub,tab='Dynamics',keepCached=false){if(tab!=='Animation'&&!keepCached){ctx.motion.active=false;cached=null}ctx.tab=tab;ctx.sub=sub;lab.enter();ctx.panel()},
   decoded(){ctx.motion.active=true;cached={...model,positions:model.positions.slice(),normals:model.normals.slice(),baked:true,
     dynamics:{loads:[1,1]},preview:{group:{}}}
     ctx.stage.update(lab.presentPressure(cached))
@@ -54,7 +55,7 @@ window.pressureQA={
   state(){const d=frame.dynamics
     let maximum=0
     for(let i=0;i<model.positions.length;i++)maximum=Math.max(maximum,Math.abs(frame.positions[i]-model.positions[i]))
-    return {updates,draws,maximum,opacity:probe()?.material.opacity,visible:probe()?.visible,transparent:probe()?.material.transparent,depthWrite:probe()?.material.depthWrite,
+    return {updates,draws,maximum,notice,opacity:probe()?.material.opacity,visible:probe()?.visible,transparent:probe()?.material.transparent,depthWrite:probe()?.material.depthWrite,
       hasProbe:!!d?.probe,pressure:frame.externalPressure??null,authored:lab.tools(),bake:lab.committedTools()}
   }
 }

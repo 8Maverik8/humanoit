@@ -16,6 +16,7 @@ import {syncFingerNails,disposeFingerNails,recolorFingerNails} from '../extremit
 import {expand,normals} from '../math/mesh.js'
 import {flowShading} from '../character/surface-flow.js'
 import {contactSurface} from './contact-surface.js'
+import {withoutExternalPressure} from '../dynamics/external-pressure.js'
 import {knitNormals} from './base-layer.js'
 import {eyePreview} from '../portrait/eye-preview.js'
 import {hairStudio} from '../hair-studio/index.js'
@@ -281,23 +282,26 @@ export async function createFigure(body) {
     mesh.material=sculpt?clay:surface.material
     if(sculpt)plainClay(look)
     const mode=look.shade==='rig'?'clay':look.shade
-    const frame=bodyFrameScore(body,m)
+    // The pressure experiment is skin-only. Keep the skull follower,
+    // Hair Studio's reusable motion fit and legacy clothing on their pose.
+    const attachments=withoutExternalPressure(m)
+    const frame=bodyFrameScore(body,attachments)
     const covered=look.showHair===false||dressed&&look.head&&look.head!=='none'
     const options=portrait&&{...look,mode,frame,hair:covered?'none':look.hair,skin:new T.Color(look.skin),hairColor:new T.Color(look.hairColor)}
-    const dirty=portrait?.update(m,options)
+    const dirty=portrait?.update(attachments,options)
     if(portrait)portrait.face.visible=!custom
-    studio?.update(m,look,!covered&&mode!=='wire')
-    illustratedHair?.update(m,options)
+    studio?.update(attachments,look,!covered&&mode!=='wire')
+    illustratedHair?.update(attachments,options)
     // The material switch can disable the source maps. Slot selection still needs both UV tiles.
     slotUVs=look.creatorMaterials?.enabled===true
     surface.update(look,dirty||first?portrait?.tint:null,!!custom,m.head??m.rest?.head??null)
     syncDigits(m,look)
     if(skirt){
       skirt.group.visible=dressed&&!!look.skirt&&(!look.bottom||look.bottom==='none')&&
-        garmentSupport(body,m,{type:'skirt'}).status==='available'
-      if(skirt.group.visible)skirt.update(m,{mode,color:new T.Color(look.shorts),trim:new T.Color(look.trim),length:look.skirtLength*.01})
+        garmentSupport(body,attachments,{type:'skirt'}).status==='available'
+      if(skirt.group.visible)skirt.update(attachments,{mode,color:new T.Color(look.shorts),trim:new T.Color(look.trim),length:look.skirtLength*.01})
     }
-    wardrobe?.update(m,look)
+    wardrobe?.update(attachments,look)
     first=false
   }
   function plainClay(look){

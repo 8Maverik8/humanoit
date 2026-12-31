@@ -837,13 +837,13 @@ const ctx={
       const resetPressure=all||tab==='Dynamics'
       if(JSON.stringify(current)===JSON.stringify(state)){
         if(resetPressure&&ctx.dynamics.resetPressure()){
-          ctx.dynamics.enter();ctx.panel(true)
+          ctx.panel(true)
           return ctx.notify('External pressure reset')
         }
         return ctx.notify(label+' already matches the '+ctx.resetLabel)
       }
       if(!await ctx.replace(state,{id:ctx.saveId,fit:false,keep:true,restore:true,resetFace:all||tab==='Face'}))return
-      if(resetPressure&&ctx.dynamics.resetPressure()){ctx.dynamics.enter();ctx.panel(true)}
+      if(resetPressure&&ctx.dynamics.resetPressure())ctx.panel(true)
       ctx.notify(label+' restored to '+ctx.resetLabel+' · Undo to bring back edits')
     })
   }

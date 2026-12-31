@@ -311,8 +311,7 @@ export function clothingWorkspace(ctx){
   function update(frame,look,dt,depth=-1){
     // Environmental pressure is a skin-only experiment. Do not settle or
     // save cloth against the temporary surface (including idle drape ticks).
-    const original=withoutExternalPressure(frame)
-    if(original!==frame)frame={...original,weightOnly:frame.weightOnly,hairPlayback:frame.hairPlayback}
+    frame=withoutExternalPressure(frame)
     const items=supportedGarments(ctx)
     if(!items?.length&&!records.size)return
     for(const [id,r] of records){
