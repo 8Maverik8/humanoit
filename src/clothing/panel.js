@@ -98,14 +98,20 @@ export function garmentLibrary(ctx){
     visible(s)
   })
   const builtIn=garmentPresets.filter(p=>!p.accessory)
-  const pieces=div('garment-library',builtIn.map(card))
+  const pieces=div('garment-library')
   const categories={All:[],Tops:['coat','base','top'],Bottoms:['bottom','stocking'],Dresses:['dress'],
     Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon']}
-  const filter=select('Garment category',Object.keys(categories),'All',value=>{
-    const slots=categories[value]
+  function showPieces(){
+    const slots=categories[ctx.garmentCategory]
     const rows=builtIn.filter(p=>!slots.length||slots.includes(p.slot??garmentSlot(p.type)??p.type))
     pieces.replaceChildren(...rows.map(card))
+  }
+  // Kept on ctx so a rebuilt page remembers it and projects never save it.
+  const filter=select('Garment category',Object.keys(categories),ctx.garmentCategory??='All',value=>{
+    ctx.garmentCategory=value
+    showPieces()
   })
+  showPieces()
   return div('param-body garment-inspector',div('garment-header stack',
     featuredLooks(ctx),titleRow('Add garment',filter),pieces,
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
