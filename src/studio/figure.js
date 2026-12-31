@@ -20,6 +20,8 @@ import {knitNormals} from './base-layer.js'
 import {eyePreview} from '../portrait/eye-preview.js'
 import {hairStudio} from '../hair-studio/index.js'
 import {createStrandShadows} from '../hair-studio/strand-shadow.js'
+import {importedGrooms} from '../hair-studio/groom/index.js'
+import {animeFaceRig,hairCovered} from '../hair-studio/groom/project.js'
 import * as T from 'three'
 import {fiberShadows} from '../portrait/fiber-shadow.js'
 import {createPortrait} from '../portrait/index.js'
@@ -89,7 +91,12 @@ export async function createFigure(body) {
   // Before fiberShadows, which chains the earlier onBeforeRender.
   const underCloth=hiddenSkin(mesh,HEAD)
   if(portrait)fiberShadows(mesh,portrait)
-  const strandShadows=studio&&createStrandShadows(group,studio,surface)
+  const grooms=portrait?importedGrooms(portrait.group,body):null
+  // Skin and cloth receive the shadow of whichever hair is on screen.
+  const strandShadows=studio&&createStrandShadows(group,{get view(){
+    const imported=grooms.view('hair')
+    return imported?.mesh.visible?imported:studio.view
+  }},surface)
   const skirt=body.engine==='epic'?createSkirt(body):null
   const wardrobe=body.engine==='epic'?createWardrobe(body):null
   if(wardrobe)group.add(wardrobe.group)
@@ -149,6 +156,7 @@ export async function createFigure(body) {
       surface.motion.frame(preview.update(sample))
     }
     syncMapped()
+    grooms?.follow(geometry.attributes.position.array,portrait.group.matrix)
     return true
   }
   function fittedNormals(source,tailored){
@@ -252,7 +260,7 @@ export async function createFigure(body) {
       else normals(detailPositions,body.triangles,detailNormals)
       m={...m,positions:detailPositions,normals:detailNormals}
     }
-    const custom=portrait&&look.renderStyle==='anime'&&look.animeFace===true&&look.shade==='studio'&&m.head&&m.restPositions&&m.restJoints&&m.restRotations
+    const custom=portrait&&animeFaceRig(look)&&m.head&&m.restPositions&&m.restJoints&&m.restRotations
     if(custom){
       if(!anime){
         anime=animeAttachment(body)
@@ -283,10 +291,16 @@ export async function createFigure(body) {
     const mode=look.shade==='rig'?'clay':look.shade
     const frame=bodyFrameScore(body,m)
     const covered=look.showHair===false||dressed&&look.head&&look.head!=='none'
-    const options=portrait&&{...look,mode,frame,hair:covered?'none':look.hair,skin:new T.Color(look.skin),hairColor:new T.Color(look.hairColor)}
+    // Imported hair takes the place of the grown hairstyle, also under a hat.
+    // The illustrated face has its own head, so it sits that style out. A
+    // hairstyle under review asks for the grown hair instead.
+    const imported=!custom&&!look.nativeHair&&!!grooms?.has('hair')
+    const options=portrait&&{...look,mode,frame,hair:covered||imported?'none':look.hair,skin:new T.Color(look.skin),hairColor:new T.Color(look.hairColor)}
     const dirty=portrait?.update(m,options)
     if(portrait)portrait.face.visible=!custom
-    studio?.update(m,look,!covered&&mode!=='wire')
+    studio?.update(m,look,!covered&&!imported&&mode!=='wire')
+    grooms?.update(look,{hair:imported&&mode!=='wire'&&look.showHair!==false&&!hairCovered(look)})
+    grooms?.follow(m.positions,portrait.group.matrix,!(look.bodyEditing||m.hairPlayback||isDynamicFrame(m)))
     illustratedHair?.update(m,options)
     // The material switch can disable the source maps. Slot selection still needs both UV tiles.
     slotUVs=look.creatorMaterials?.enabled===true
@@ -331,12 +345,14 @@ export async function createFigure(body) {
   function dispose(){
     neck.dispose();illustratedHair?.dispose();anime?.dispose()
     strandShadows?.dispose()
+    // Before the portrait, which disposes everything left in its group.
+    grooms?.dispose()
     tips.dispose();patch=null
     detail?.dispose();hands?.dispose();disposeToePlates(mesh);disposeFingerNails(mesh)
     group.removeFromParent();contact.dispose();split?.dispose();geometry.dispose();surface.material.dispose();clay.dispose()
     studio?.dispose();portrait?.dispose();skirt?.dispose();wardrobe?.dispose()
   }
-  return {body,group,mesh,geometry,portrait,studio,strandShadows,skirt,wardrobe,surface,
+  return {body,group,mesh,geometry,portrait,studio,grooms,strandShadows,skirt,wardrobe,surface,
     preparePortraitFit(){
       if(anime?.group.visible)return eyewear(garmentMeshes(group,current.preview,'eyes'),current.restPositions)
     },

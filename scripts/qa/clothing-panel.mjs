@@ -34,6 +34,7 @@ try{
   await panel.waitFor()
   const tab=name=>page.locator('.subtabs').getByRole('button',{name,exact:true}).click()
   await click('Add garment')
+  await page.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   const names=await panel.locator('.garment-template').allTextContents()
   for(const name of ['Foldover sweater','Knife-pleated skirt','Sheer tights','Satin garter'])
     assert.equal(names.filter(n=>n===name).length,1)

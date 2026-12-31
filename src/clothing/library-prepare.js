@@ -41,10 +41,13 @@ export function prepareLibrary(ctx){
   const fits=libraryCache(undefined,capacity)
   let programs,stage,queue=[]
   const open=()=>ctx.tab==='Clothing'&&ctx.sub==='Library'
+  const historyChanged=()=>ctx.dom?.updateHistory?.()
   // A new array tells a running worker to stop.
   function drop(){
+    if(!queue.length)return
     for(const {card} of queue)card.removeAttribute('aria-busy')
     queue=[]
+    historyChanged()
   }
   function clear(){
     drop()
@@ -71,7 +74,7 @@ export function prepareLibrary(ctx){
     while(list.length){
       while(busy())await new Promise(resolve=>setTimeout(resolve,50))
       if(stopped())return
-      const {card,prepare,apply}=list[0]
+      const entry=list[0],{prepare,apply}=entry
       if(prepare){
         try{
           // Give the browser a chance to paint the selection before
@@ -88,12 +91,21 @@ export function prepareLibrary(ctx){
         if(stopped())return
       }
       list.shift()
-      card.removeAttribute('aria-busy')
+      entry.card.removeAttribute('aria-busy')
+      if(!list.length)historyChanged()
       try{apply()}catch(error){ctx.error(error)}
     }
   }
-  function connect(card,recipe){
+  function connect(card,recipe,key=card){
     const apply=card.onclick
+    // Filters and failed edits can rebuild a card while it waits. Keep
+    // the original action, but move its indicator to the replacement.
+    const waiting=queue.find(entry=>entry.key===key)
+    if(waiting){
+      waiting.card.removeAttribute('aria-busy')
+      waiting.card=card
+      card.setAttribute('aria-busy','true')
+    }
     let timer,prepare
     if(recipe){
       const profile=profileView(card)
@@ -134,12 +146,17 @@ export function prepareLibrary(ctx){
     card.onclick=event=>{
       clearTimeout(timer)
       // Skip the second click of a double click and a card which already waits.
-      if(event?.detail>1||queue.some(entry=>entry.card===card)||!open()||ctx.loading)return
-      if(!prepare&&!queue.length&&!ctx.pending)return apply()
+      if(event?.detail>1||queue.some(entry=>entry.key===key)||!open()||ctx.loading)return
+      if(!prepare&&!queue.length&&!ctx.pending){
+        try{return apply()}catch(error){ctx.error(error);return}
+      }
       card.setAttribute('aria-busy','true')
-      if(queue.push({card,prepare,apply})===1)return work()
+      if(queue.push({card,prepare,apply,key})===1){
+        historyChanged()
+        return work()
+      }
     }
     return card
   }
-  return {connect,drop,read:fits.read,clear,warmStockings:items=>shadersForStage().warmStockings(items)}
+  return {connect,drop,get pending(){return queue.length>0},read:fits.read,clear,warmStockings:items=>shadersForStage().warmStockings(items)}
 }

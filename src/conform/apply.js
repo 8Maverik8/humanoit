@@ -105,6 +105,9 @@ export async function buildConform(ctx,parts,options={},progress=()=>{}){
   const currentHead=now?.s.head??{...s.head,expression:{},rawExpression:{}}
   const {saveAsset}=await import('../app/storage.js')
   const report={name:s.name,source:Object.keys(parts)}
+  // Which parts came from a package, before this fit replaces any.
+  const packaged=slot=>s.attachments[slot]?.origin==='mhpkg'
+  const packagedBody=packaged('body'),packagedFace=packaged('face')
   let body,face
   if(bodyPart){
     progress(options.fitPose?'Recovering the neutral pose…':'Fitting the body…')
@@ -142,17 +145,24 @@ export async function buildConform(ctx,parts,options={},progress=()=>{}){
       const checked=b.head.neutral({...s.head,faceFidelity:true})
       if(!checked.teeth.every((x,i)=>checked.teethMask?.[Math.floor(i/3)]===0||Math.abs(x-fit.snapshot.teeth[i])<.001))throw Error('Could not verify the fitted teeth.')
     }
+    // Parts fitted around the current head keep its imported geometry.
+    const keptHead=!input.head&&!body?.face&&!parts.head?.customFace
+    const kept=keptHead&&packagedFace?{origin:'mhpkg'}:{}
     s.attachments.face=face.format
-      ?await saveAsset(face.bytes,face.name+'.hfit',{format:face.format})
-      :await saveAsset(face.bytes,face.name+'.dna')
+      ?await saveAsset(face.bytes,face.name+'.hfit',{format:face.format,...kept})
+      :await saveAsset(face.bytes,face.name+'.dna',kept)
   }
   if(body){
     progress('Checking fitted body…')
     const head=parts.combined&&!parts.head?{...s.head,expression:{},rawExpression:{}}:now.s.head
     const result=await bakeBody(b,body,s.name,now,{...options,head})
+    // A kept mesh still holds the old head. Kept joints alone take only the body's origin.
+    const keptImport=options.replaceMesh===false?packagedBody||packagedFace
+      :options.joints==='keep'&&packagedBody
+    const kept=keptImport?{origin:'mhpkg'}:{}
     const meta=result.format
-      ?await saveAsset(result.bytes,s.name+' · Body.body',{format:result.format})
-      :await saveAsset(result.bytes,s.name+' · Body.dna')
+      ?await saveAsset(result.bytes,s.name+' · Body.body',{format:result.format,...kept})
+      :await saveAsset(result.bytes,s.name+' · Body.dna',kept)
     applyBodyState(s,result.state,meta)
     if(bodyPart.customFit)s.bodyDelta=options.bodyDelta??1
     report.scale=body.scale

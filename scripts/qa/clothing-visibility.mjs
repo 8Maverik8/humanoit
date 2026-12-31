@@ -21,6 +21,7 @@ try{
     },process.argv[2])
   }else{
     await button('Add garment').click()
+    await page.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
     for(const name of ['Foldover sweater','Knife-pleated skirt','Sheer tights']){
       await button('Add '+name).click()
       await page.waitForFunction(n=>!document.querySelector('[aria-busy=true]')&&

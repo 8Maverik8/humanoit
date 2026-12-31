@@ -53,7 +53,10 @@ class Element{
   setAttribute(key,value){this.attrs[key]=value}
   getAttribute(key){return this.attrs[key]}
   removeAttribute(key){delete this.attrs[key]}
-  querySelector(){return this}
+  querySelector(selector){
+    if(selector==='img')return this.children.find(c=>c.getAttribute?.('src')!=null)
+    return this
+  }
   select(){}
   focus(){}
   get childElementCount(){return this.children.length}
@@ -158,6 +161,36 @@ test('Add all stays in the Library and New pattern still opens Outfit',async t=>
   page.button('New pattern').onclick()
   assert.equal(opened,1)
   assert.equal(ctx.edits.at(-1)[1].panel,true)
+})
+
+test('a rebuilt Library keeps queued jewelry and sets busy until each is added once',async t=>{
+  fakeDocument(t)
+  const {garmentLibrary}=await import('../../src/clothing/panel.js')
+  const {prepareLibrary}=await import('../../src/clothing/library-prepare.js')
+  const {garmentPresets}=await import('../../src/clothing/atelier.js')
+  const ctx=editor()
+  Object.assign(ctx,{tab:'Clothing',sub:'Library',pending:{},runtime:{root:{}},
+    model:{tapes:{waist:{samples:[0],cm:60}}},error:e=>{throw e}})
+  const library=prepareLibrary(ctx)
+  t.after(library.clear)
+  ctx.clothing.prepareCard=library.connect
+  const jewel=garmentPresets.find(p=>p.accessory)
+  const choices=page=>[page.find('Add '+jewel.name),page.button('Add all four')]
+  const [piece,all]=choices(garmentLibrary(ctx))
+  const work=piece.onclick()
+  all.onclick()
+  const rebuilt=choices(garmentLibrary(ctx))
+  for(const pick of rebuilt){
+    assert.equal(pick.getAttribute('aria-busy'),'true')
+    pick.onclick()
+  }
+  ctx.pending=null
+  await work
+  assert.equal(ctx.s.wardrobe.items.length,5)
+  assert.equal(ctx.edits.length,2)
+  for(const pick of rebuilt)assert.equal(pick.getAttribute('aria-busy'),undefined)
+  rebuilt[0].onclick()
+  assert.equal(ctx.s.wardrobe.items.length,6)
 })
 
 test('Add block to pattern follows the selection without a redraw',async t=>{
@@ -299,6 +332,29 @@ test('a late answer does not bring back a removed recent outfit',async t=>{
   assert.equal(history.hidden,true)
 })
 
+test('a refreshed recent outfit keeps its tile but wears the latest hidden bake',async t=>{
+  const data=createWardrobe()
+  const hidden=addGarment(data,'sweater',{visible:false})
+  addGarment(data,'hoodie')
+  let latest={...row('same'),data}
+  const {ctx,page}=await outfitPage(t,scope=>scope?[latest]:[])
+  Object.assign(ctx.clothing,{confirmReplace:()=>true,clearTests:()=>()=>{}})
+  const pick=page.find('Wear outfit · same')
+  const drape={version:1,key:'a'.repeat(24),rotations:[0,0,0,1],offsets:'AAAAAAAA'}
+  latest={...row('same',['older']),data:structuredClone(data),thumb:'updated'}
+  latest.data.items.find(item=>item.id===hidden.id).drape=drape
+  ctx.clothing.recentChanged('project')
+  await tick()
+  assert.equal(page.find('Wear outfit · same'),pick)
+  assert.equal(pick.querySelector('img').src,'updated')
+  pick.onclick()
+  assert.deepEqual(ctx.s.wardrobe.items.find(item=>item.id===hidden.id).drape,drape)
+  let removed
+  globalThis.outfits.remove=row=>{removed=row}
+  await page.find('Remove same from recent outfits').onclick()
+  assert.deepEqual(removed.previous,['older'])
+})
+
 test('Recent outfits follows the history id of the project',async t=>{
   const removed=[]
   const rows={one:[row('a')],two:[row('a'),row('b')]}
@@ -403,7 +459,7 @@ test('the workspace selects what was worn and drops waiting cards on leaving',as
   first.region='missing'
   const inspected=[]
   let refreshed=0,applied=0
-  const ctx={s:{wardrobe,look:{}},tab:'Clothing',sub:'Library',pending:{},
+  const ctx={s:{wardrobe,look:{}},tab:'Clothing',sub:'Library',pending:{},keepClothingLibraryOpen:true,
     inspector:{select:(...args)=>inspected.push(args)},refresh:()=>refreshed++}
   const ui=clothingWorkspace(ctx)
   wardrobe.selected=second.id
@@ -433,6 +489,33 @@ test('the workspace selects what was worn and drops waiting cards on leaving',as
   ui.showWorn(second.id)
   assert.equal(card.getAttribute('aria-busy'),undefined)
   await next
+})
+
+test('the default opens Outfit only when the last queued item is applied',async t=>{
+  fakeDocument(t)
+  const {clothingWorkspace}=await import('../../src/clothing/workspace.js')
+  const wardrobe=createWardrobe()
+  const first=addGarment(wardrobe,'custom'),second=addGarment(wardrobe,'custom')
+  const events=[]
+  const ctx={s:{wardrobe,look:{}},tab:'Clothing',sub:'Library',tabs:{},pending:{},
+    inspector:{select(){}},refresh(){},panel(){events.push('panel')},error:assert.fail}
+  const ui=clothingWorkspace(ctx)
+  const wear=item=>{
+    const button=new Element()
+    button.onclick=()=>{ui.showWorn(item.id);events.push(ctx.sub)}
+    return ui.prepareCard(button).onclick()
+  }
+  const waiting=wear(first)
+  wear(second)
+  ctx.pending=null
+  await waiting
+  assert.deepEqual(events,['Library','panel','Outfit'])
+  assert.equal(wardrobe.selected,second.id)
+  assert.equal(ctx.tabs.Clothing,'Outfit')
+  ctx.sub='Library'
+  await wear(first)
+  assert.equal(ctx.sub,'Outfit')
+  assert.equal(wardrobe.selected,first.id)
 })
 
 test('a card prepares hidden and new layers, not shown ones',async()=>{

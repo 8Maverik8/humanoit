@@ -3,6 +3,7 @@ import {projectStore} from '../app/project-catalog.js'
 import {isRigged} from '../rig/modes.js'
 import {validAsset} from '../platform/project-file.js'
 import {skinExportBlock} from '../clothing/own-skin.js'
+import {groomExportBlock} from '../hair-studio/groom/project.js'
 
 export async function run(ctx,name,args,{signal,progress,guard}){
   signal.throwIfAborted()
@@ -65,7 +66,8 @@ export async function run(ctx,name,args,{signal,progress,guard}){
 }
 
 async function exportGlb(ctx,{preset,name,textureSize=ctx.resolution,textures,boneNames,hair,cards},folderId,signal,progress){
-  const blocked=skinExportBlock(ctx.s.wardrobe?.items,preset==='rigged'?'glb':preset)
+  const kind=preset==='rigged'?'glb':preset
+  const blocked=groomExportBlock(ctx.s,kind)??skinExportBlock(ctx.s.wardrobe?.items,kind)
   if(blocked)throw new CommandError(blocked)
   if(preset!=='rigged'&&ctx.s.engine!=='epic')
     throw new CommandError('This character supports the rigged preset only.')

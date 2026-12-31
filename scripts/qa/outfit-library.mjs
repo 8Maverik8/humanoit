@@ -17,6 +17,7 @@ try{
   const worn=name=>p.waitForFunction(n=>!document.querySelector('[aria-busy=true]')&&
     forma.s.wardrobe?.items.some(i=>i.name===n&&i.visible),name)
   await click('Add garment')
+  await p.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   for(const name of ['Sheer tights','Knife-pleated skirt','Foldover sweater']){
     await click('Add '+name)
     await worn(name)
@@ -51,6 +52,7 @@ try{
   await p.goto("http://127.0.0.1:5848/?tab=Style&tool=Clothing&qa=1",{waitUntil:'domcontentloaded'})
   await ready()
   await click('Library')
+  await p.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   await button('Wear outfit · Both tops').waitFor()
   const recent=()=>p.locator('.outfit-library .outfit-grid').last().locator('.outfit-tile').count()
   assert.equal(await recent(),2)
@@ -63,6 +65,7 @@ try{
   await p.evaluate(()=>forma.save(true))
   await ready()
   await click('Library')
+  await p.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   await button('Wear outfit · Both tops').waitFor()
   assert.equal(await recent(),2)
   assert.deepEqual(errors,[])

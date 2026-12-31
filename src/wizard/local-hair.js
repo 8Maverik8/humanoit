@@ -4,6 +4,7 @@ import {settings} from '../hair-studio/curves.js'
 import {rootHold} from '../hair-studio/flow.js'
 import {encodeAsset,fitDefaults} from '../hair-studio/import.js'
 import {setHairStyle} from '../hair-studio/library.js'
+import {importedGroomInputs} from '../hair-studio/groom/project.js'
 import {fitSafeHair} from '../hair-studio/safe-hair.js'
 import {hairRequest} from '../hair-studio/service.js'
 import {cutBounds} from '../hair-studio/trim.js'
@@ -55,7 +56,7 @@ export async function fitHair({ctx,state,imageUrl,signal,onProgress}){
     throw Error('Finish the styled front portrait in Preview assets and resume the Hair node.')
   const {s,origin}=ctx,studio=ctx.stage?.figure?.studio
   if(s.engine!=='epic'||!studio)throw Error('Open a MetaHuman character before fitting hair.')
-  const key=()=>JSON.stringify([s.look.hair,s.look.groom,s.look.hairColor,s.look.showHair,s.attachments.groom?.id])
+  const key=()=>JSON.stringify([s.look.hair,s.look.groom,s.look.hairColor,s.look.showHair,s.attachments.groom?.id,importedGroomInputs(s)])
   const previous=key()
   const timeout=AbortSignal.timeout(21*60_000)
   signal=signal?AbortSignal.any([signal,timeout]):timeout

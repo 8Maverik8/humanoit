@@ -33,7 +33,7 @@ function setup(t){
   t.mock.method(console,'warn',()=>{})
   const library=prepareLibrary(ctx)
   t.after(library.clear)
-  function card(id,{recipe=()=>({items:[]}),apply=()=>applied.push(id)}={}){
+  function card(id,{recipe=()=>({items:[]}),apply=()=>applied.push(id),key=id}={}){
     const attrs=new Map()
     return library.connect({
       isConnected:true,querySelector:()=>({}),
@@ -41,7 +41,7 @@ function setup(t){
       setAttribute:(key,value)=>attrs.set(key,value),
       removeAttribute:key=>attrs.delete(key),
       get busy(){return attrs.has('aria-busy')}
-    },recipe)
+    },recipe,key)
   }
   const paint=()=>{for(const fn of frames.splice(0))fn()}
   // Paint until the line is empty.
@@ -63,6 +63,43 @@ test('quick clicks are all worn once, in click order',async t=>{
   await settle(work)
   assert.deepEqual(applied,['A','B'])
   assert.ok(!a.busy&&!b.busy)
+})
+
+test('rebuilding the current and waiting cards moves their indicators and keeps the original actions',async t=>{
+  const {card,settle,applied}=setup(t)
+  const fitting=card('shirt'),ring=card('ring',{key:'first:ring',recipe:null})
+  const work=fitting.onclick()
+  ring.onclick()
+  const shirt=card('new shirt',{key:'shirt'}),replacement=card('new ring',{key:'first:ring',recipe:null})
+  assert.ok(!fitting.busy&&!ring.busy&&shirt.busy&&replacement.busy)
+  shirt.onclick()
+  replacement.onclick()
+  card('other ring',{key:'second:ring',recipe:null}).onclick()
+  await settle(work)
+  assert.deepEqual(applied,['shirt','ring','other ring'])
+  assert.ok(!shirt.busy&&!replacement.busy)
+  replacement.onclick()
+  assert.deepEqual(applied,['shirt','ring','other ring','new ring'])
+})
+
+test('a first fit can be cancelled before the editor has an Undo entry',async t=>{
+  const {ctx,card,library,settle,applied}=setup(t)
+  const pending=[]
+  ctx.undo=[]
+  ctx.dom={updateHistory(){pending.push(library.pending)}}
+  const work=card('A').onclick()
+  const replacement=card('A')
+  const ring=card('ring',{recipe:null})
+  ring.onclick()
+  assert.ok(replacement.busy&&ring.busy)
+  library.drop()
+  assert.ok(!replacement.busy&&!ring.busy)
+  await settle(work)
+  assert.deepEqual(pending,[true,false])
+  assert.deepEqual(applied,[])
+  await settle(replacement.onclick())
+  assert.deepEqual(pending,[true,false,true,false])
+  assert.deepEqual(applied,['A'])
 })
 
 test('a failed preparation falls back to the live fit and keeps the line',async t=>{

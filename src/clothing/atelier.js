@@ -1,7 +1,7 @@
 import {nightDesigns} from './night.js'
-import {includedAccessories,conflicts,displaces,garmentSlot,layerType} from './definitions.js'
+import {includedAccessories,conflicts,displaces,layerType} from './definitions.js'
 import {starter} from '../content/starter.js'
-import {addGarment,createGarment,createWardrobe,editRegion,moveGarment,setFabric} from './wardrobe.js'
+import {addGarment,createGarment,createWardrobe,editRegion,placeNewLayer,setFabric} from './wardrobe.js'
 import {sewnPreset,sewnRegions} from './sewn-presets.js'
 import {applySheerKnit} from './stocking-material.js'
 import {dyeNightTights} from './night-hosiery.js'
@@ -35,9 +35,6 @@ export function addAccessory(state,preset){
   state.look.shade='studio'
   return item
 }
-const outsideIn=['eyes','hat','neck','collar','belt','ribbon','coat','feet','dress','top','bottom','base','stocking']
-const depthOf=type=>outsideIn.indexOf(garmentSlot(type)??type)
-
 const alternatives={
   sweater:['sandTop','dressShirt'],pleats:['sandShorts'],
   // Fitted coats are cut close to the skin and leave no room for loose cloth.
@@ -93,14 +90,7 @@ export function addGarmentPreset(state,kind,wearer){
   configure(item,kind)
   if(kind==='lockChain'&&w.items.some(i=>i.type==='tourTee'&&i.visible))item.regions.whole.fit.offset=40
   if(kind==='crossChain'&&w.items.some(i=>i.type==='laceTie'&&i.visible))Object.assign(item.regions.whole.fit,{offset:0,fine:true})
-  // Insert beneath outer pieces even if tights are added last. Never
-  // reorder layers the user already arranged.
-  const depth=depthOf(layerType(item))
-  const index=w.items.findLastIndex(i=>{
-    const layer=depthOf(layerType(i))
-    return layer>=0&&layer<depth
-  })
-  if(index>0)moveGarment(w,item.id,index)
+  placeNewLayer(w,item)
   return item
 }
 

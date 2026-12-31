@@ -66,6 +66,7 @@ try{
   await page.evaluate(()=>humanoit.edit(s=>{s.look.head='none'},'commit',{panel:true}))
   await check(true,false)
   await click('Add garment')
+  await page.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   await click('Add Satin garter')
   await page.waitForFunction(()=>!document.querySelector('[aria-busy=true]')&&
     humanoit.s.wardrobe?.items.some(i=>i.name==='Satin garter'&&i.visible))

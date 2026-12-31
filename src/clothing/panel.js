@@ -8,7 +8,7 @@ import {accessoryPresets,addAccessory,garmentPresets,presetRegions,wearAccessory
 import {browserAccessories,installedAccessories} from '../content/accessory-library.js'
 import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
-import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,tool} from '../app/ui.js'
+import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,toggle,tool} from '../app/ui.js'
 import {addGarment,checkTextureRoleEdit,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
   resetRegion,selectedGarment,setBandDigit,setFabric,templates} from './wardrobe.js'
 import {applyZfab} from './wardrobe-zfab.js'
@@ -20,8 +20,7 @@ import './panel.css'
 function visible(s){s.look.clothing=true;s.look.shade='studio'}
 const testNote='Test changes · excluded from saves and exports'
 
-// The Library stays open. A repeated click on a piece already on show only
-// selects its layer.
+// A repeated click on a visible piece only selects its layer.
 export function wearCard(ctx,preset,wearer){
   // A community package chooses its own ids, which may match a built-in one.
   const worn=preset.accessory?undefined:wornPreset(ctx.s.wardrobe,preset.id)
@@ -80,7 +79,8 @@ export function garmentLibrary(ctx){
     supported(pick,preset)
     if(!pick.disabled){
       if(preset.slot)pick.classList.add('garment-product')
-      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?()=>cardPreview(ctx,id):undefined)
+      const key=accessory?'accessory:'+accessory.packageId+':'+accessory.version+':'+id:'garment:'+id
+      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?()=>cardPreview(ctx,id):undefined,key)
     }
     return attr(pick,{'aria-label':'Add '+name})
   }
@@ -89,7 +89,7 @@ export function garmentLibrary(ctx){
     const all=n>1&&button(n===4?'Add all four':'Add all '+n,()=>{
       if(editInPlace(ctx,s=>wearAccessorySet(s,pack)))ctx.clothing.showWorn(ctx.s.wardrobe.selected)
     },'Plus','secondary small')
-    if(all)ctx.clothing.prepareCard(all)
+    if(all)ctx.clothing.prepareCard(all,undefined,'set:'+pack.id+':'+pack.version)
     return [titleRow(pack.title,all),div('garment-library',accessoryPresets(pack).map(card))]
   }
   const remote=div('stack')
@@ -119,15 +119,22 @@ export function garmentLibrary(ctx){
     visible(s)
   })
   const builtIn=garmentPresets.filter(p=>!p.accessory)
-  const pieces=div('garment-library',builtIn.map(card))
+  const pieces=div('garment-library')
   const categories={All:[],Tops:['coat','base','top'],Bottoms:['bottom','stocking'],Dresses:['dress'],
     Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon']}
-  const filter=select('Garment category',Object.keys(categories),'All',value=>{
-    const slots=categories[value]
+  function showPieces(){
+    const slots=categories[ctx.garmentCategory]
     const rows=builtIn.filter(p=>!slots.length||slots.includes(p.slot??garmentSlot(p.type)??p.type))
     pieces.replaceChildren(...rows.map(card))
+  }
+  // Kept on ctx so a rebuilt page remembers it and projects never save it.
+  const filter=select('Garment category',Object.keys(categories),ctx.garmentCategory??='All',value=>{
+    ctx.garmentCategory=value
+    showPieces()
   })
+  showPieces()
   return div('param-body garment-inspector',div('garment-header stack',
+    toggle('Stay in Library',ctx.keepClothingLibraryOpen,value=>{ctx.keepClothingLibraryOpen=value}),
     featuredLooks(ctx),titleRow('Add garment',filter),pieces,
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
       button('Packages',()=>ctx.preferences('packages'),'Box','secondary small')),

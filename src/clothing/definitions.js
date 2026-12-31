@@ -150,9 +150,10 @@ export function conflicts(a,b){
 // A project garment has no slot: the Studio base it replaces is its place.
 // Two of them never hide each other, an imported set is worn together.
 const basePlaces={top:'top',bottom:'bottom',both:'dress'}
+export const layerSlot=item=>item.type==='projectGarment'?basePlaces[item.baseCoverage]:garmentSlot(layerType(item))
 export function displaces(a,b){
   const first=a.type==='projectGarment'
   if(first===(b.type==='projectGarment'))return false
   const [garment,other]=first?[a,b]:[b,a],type=layerType(other)
-  return slotsConflict(basePlaces[garment.baseCoverage],garmentSlot(type),[garment.type,type])
+  return slotsConflict(layerSlot(garment),garmentSlot(type),[garment.type,type])
 }
