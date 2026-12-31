@@ -1,6 +1,7 @@
 import {createGarmentSurface,createLayerRegistry} from '../clothing/garment-layers.js'
 import {solveLayerContact,resetLayerContact} from '../clothing/garment-contact.js'
 import {Group} from 'three'
+import {garmentSupport} from '../clothing/support.js'
 import {createTailored} from './tailor.js'
 import {contactLimit} from './ease.js'
 import {createSatin} from './satin.js'
@@ -28,6 +29,7 @@ export function createWardrobe(body){
   let active=new Set()
   function add(slot,id,m,look,limit,coat){
     if(!id||id==='none')return
+    if(id!=='custom'&&garmentSupport(body,m,{type:id}).status!=='available')return
     if(id!=='custom'&&!stock.has(id)&&factories[id])stock.set(id,factories[id](body))
     const piece=id==='custom'?imports.get(slot):stock.get(id)
     if(!piece)return
@@ -43,7 +45,7 @@ export function createWardrobe(body){
       solveLayerContact(target,registry.query(target,options?.bindings ? .09 : .045),
         {...options,preview:m.preview,joints:m.joints})
     }
-    const mesh=piece.update(m,look,limit,coat,registry.size?contact:undefined)
+    const mesh=piece.update(m,look,limit,coat,registry.size?contact:undefined,registry)
     group.add(mesh)
     // Publish the entire garment only after all panels have finished fitting.
     const panels=mesh.isMesh?[mesh]:mesh.children

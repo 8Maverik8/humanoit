@@ -4,6 +4,8 @@ import {getAsset,saveAsset} from './storage.js'
 import {readVoice,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,waveform} from '../motion/voice.js'
 import {performanceFps,performanceSlot,readPerformance} from '../motion/performance-take.js'
 import {faceCapture} from './face-capture.js'
+import {characterNotice} from '../character/export-source.js'
+import {skinExportBlock} from '../clothing/own-skin.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -62,6 +64,8 @@ export function voiceLibrary(ctx){
     })
   }
   async function exportTake(){
+    const blocked=skinExportBlock(ctx.s.wardrobe?.items,'voice')
+    if(blocked)return ctx.error(Error(blocked))
     const studio=ctx.stage.figure.studio
     const {confirmHairExport,exportGroom,includeHairNotice}=await import('../hair-studio/export-terms.js')
     const groom=exportGroom(ctx.s.look,studio,'voice')
@@ -79,7 +83,8 @@ export function voiceLibrary(ctx){
       const files={[name+'.glb']:glb}
       if(!face)files[name+ext]=clip.audioBytes
       includeHairNotice(files,groom,studio?.asset,studio?.assetId)
-      download(zipSync(files,{level:1}),name+(face?'-face.zip':'-voice.zip'),'application/zip')
+      const notice=characterNotice(ctx.runtime.root,ctx.s,face?'animation':'voice')
+      await download(zipSync(files,{level:1}),name+(face?'-face.zip':'-voice.zip'),'application/zip',{covered:!!notice,kind:notice})
     })
   }
   function panel(area,api){

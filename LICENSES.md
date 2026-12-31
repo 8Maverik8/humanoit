@@ -4,6 +4,14 @@ The [MIT License](LICENSE) covers original Humanoit code and documentation, incl
 
 Except for the three Soft Porcelain maps, the grant excludes models, data, artwork and media. It also excludes third-party material, branding, private inputs and material pending rights review. Check the terms below for each component you use or distribute, including any assets embedded in an export. See the [editor credits](public/licenses/index.html) for the notices included in the web build.
 
+## Articulated accessory modules
+
+The attachment schema, runtime, synthetic meshes, GLB reader, image preservation and contact checks
+in `src/accessories` and the related tests adapt version 1 of the [Humanoit Plugin Suite](https://github.com/grtninja/Humanoit-Plugin-Suite)
+accessory modules. Copyright (c) 2026 Forgekeeper Studios. The [MIT notice](src/accessories/LICENSE)
+is included in the browser and Companion dependency notices. The integration uses Humanoit's
+installed Three.js stack. No original character, garment, animation, texture or trained model is included.
+
 ## Optional local beard analysis
 
 The source-only adapter accepts masks or a user-provided [prashants975 beard segmentation checkpoint](https://github.com/prashants975/Beard-Hair-Image-Segmentation/blob/main/models/best_hair_117_epoch_v4.pt). The repository license does not establish permission to redistribute every training input or weight. Review the publisher and [Ultralytics terms](https://www.ultralytics.com/license) for your use. No detector weights, Python environment or fitted data are supplied. See [local setup](skills/humanoit-hair/references/beard.md).
@@ -14,7 +22,7 @@ The source-only adapter accepts masks or a user-provided [prashants975 beard seg
 | --- | --- |
 | NixieFX controls in `src/app/nixie/` | [NixieFX MIT license](public/licenses/NixieFX.txt) |
 | Curl mathematics adapted from [GroomLab](https://github.com/thekesslereffect/groomlab/tree/596391487a37e20f6216fed06666a637609be96e) in `src/hair-studio/lock-curl.js` | [Apache 2.0](public/licenses/GroomLab-LICENSE.txt) and [notice and modifications](public/licenses/GroomLab-NOTICE.txt) |
-| AnyHair solver in `public/hair-solver/`, plus `alembicExport.ts` and `types.ts` in `src/hair-studio/` | [Apache 2.0](public/hair-solver/LICENSE) and [baitouwuya notice](public/hair-solver/NOTICE.txt) |
+| [AnyHair v1.3.0](https://github.com/baitouwuya/any-hair/releases/tag/v1.3.0) solver in `public/hair-solver/`, plus `alembicExport.ts` and `types.ts` in `src/hair-studio/` | [Apache 2.0](public/hair-solver/LICENSE) and [baitouwuya notice](public/hair-solver/NOTICE.txt) |
 | MediaPipe Tasks Vision and browser WebAssembly dependencies | [MediaPipe](public/licenses/MediaPipe.txt) and [native dependencies](public/licenses/Native-Web.txt) |
 | Scattering in `src/precision/` | [Separable SSS](public/licenses/SeparableSSS.txt) |
 | Bundled packages and fonts | [Dependency licenses](public/licenses/Dependencies.txt) |
@@ -25,18 +33,23 @@ The 22 makeup, lash and bite illustrations in `public/thumbs/features/` are Huma
 
 The Petite card in `public/thumbs/bodies/petite.webp` and the Neutral and Sora 05 cards in `public/thumbs/faces/` are flattened still images rendered from Humanoit presets. The artwork exclusion above applies. The images contain no editable rig, character model or source maps. See the [publisher terms for rendered images](https://www.unrealengine.com/eula/content).
 
+The Evan starter card in `public/thumbs/bodies/evan.webp` is an original illustration made from drawn shapes. The four short hairstyles are original procedural designs. Neither uses a packaged character mesh, hair archive or photograph.
+
 The two Anime cards in `public/thumbs/bodies/anime.webp` and `public/thumbs/faces/anime.webp` are original Humanoit artwork. They combine the standalone procedural Anime head with drawn shapes. No packaged character model, hairstyle archive, reference photograph or project thumbnail is embedded in either image. The artwork exclusion above applies.
 
 ## Local inputs
 
+The editor checks the loaded character profile and relevant attachments before export. Native exports from the fully upgraded Petite profile skip the character package dialog. Older profiles and imported package assets may still trigger it. This check does not grant redistribution rights or change the terms of any input.
+
 | Package or input | License or notice |
 | --- | --- |
-| Humanoit Starter v6 | Built-in Humanoit recipes for the Petite and Anime bodies, Neutral and Anime faces, hands, feet, clothing and After Hours looks. Character data, the optional Shadow Blonde package and fabric maps remain separate. |
+| Humanoit Starter v7 | Built-in Humanoit recipes for the Petite, Anime and Evan bodies, Neutral and Anime faces, hands, feet, clothing and After Hours looks. Character data, the optional Shadow Blonde package and fabric maps remain separate. |
 | Silver jewelry v1 | Included procedural accessory recipes and editor previews. The reference photograph and character data are excluded. User-created packages retain their own terms. |
 | Lexi v1 | Humanoit face controls, portrait and appearance maps. See [content terms](public/licenses/index.html#library). |
 | Sora 05 v1 | Humanoit face controls and appearance maps, including generated lip detail. No reference photographs, preview, project or character mesh. See [content terms](public/licenses/index.html#library). |
 | Shadow Blonde · Layered Waves v1 | Humanoit procedural curves, artist edits and mannequin preview. The original strand file was reproduced from authored lock paths without the portrait solver. See [content terms](public/licenses/index.html#library). |
 | Soft Porcelain v1 | [MIT License](LICENSE) for `color.png`, `gray.png` and `normal.png` in `Addons/skin/porcelain/`. You may use, modify and redistribute these maps, including commercially and outside Humanoit. The reference photo and character model are excluded. |
+| User-provided [MetaHuman character packages](docs/metahuman-import.md) | Review the [publisher terms](public/licenses/Unreal-Engine.txt) and the terms of each imported asset before sharing. No character package or decoder is included. |
 | Character models, rig data, textures and private DNA migration records | [Publisher terms](public/licenses/Unreal-Engine.txt) and [OpenRigLogic license](public/licenses/OpenRigLogic.txt) for the corresponding components. |
 | Momentum Human Rig, pose data and studio maps | [Apache 2.0](public/body/LICENSE.txt) and [Meta notice](public/body/NOTICE.txt) |
 | Photo hair generation with SAFE-Hair | The [model and reference data licenses](public/licenses/SAFE-Hair.txt) limit this combination to internal noncommercial research. Companion downloads these inputs separately. |

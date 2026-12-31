@@ -25,7 +25,7 @@ function text(value,label,max,optional=false){
 
 // These fields belong to one person's workspace, not to the character.
 const personal=['viewpoint','camera','hairHistoryId','customId','rig','references','startClip']
-const bodies=new Set(['asian','anime','neutral'])
+const bodies=new Set(['asian','anime','evan','neutral'])
 const donors=new Set([...bodies,'petite'])
 
 // A character is the recipe the editor saves, never a model. Reject anything
@@ -33,10 +33,10 @@ const donors=new Set([...bodies,'petite'])
 // presets, photo maps, sculpt binaries and embedded images.
 function checkState(state){
   if(!plain(state)||state.engine!=='epic'||state.version!==3)throw Error('Export the character from a current MetaHuman project.')
-  if(!bodies.has(state.preset))throw Error('Start from Petite, Anime or Neutral. Other presets belong to their publisher.')
+  if(!bodies.has(state.preset))throw Error('Start from Petite, Anime, Evan or Neutral. Other presets belong to their publisher.')
   if(Object.keys(state.attachments??{}).length)
     throw Error('This character uses imported or generated files ('+Object.keys(state.attachments).join(', ')+'). Remove them first.')
-  if(state.prior!=null)throw Error('This body comes from an imported file. Start from Petite, Anime or Neutral.')
+  if(state.prior!=null)throw Error('This body comes from an imported file. Start from Petite, Anime, Evan or Neutral.')
   if(state.blend?.raw||state.blend?.amount&&!donors.has(state.blend.key))
     throw Error('Remove the body blend from another preset.')
   for(const layer of state.layers??[])for(const source of layer?.sources??[]){
@@ -44,10 +44,14 @@ function checkState(state){
   }
   const face=state.head?.preset
   if(face!==undefined&&!/^[a-z]{2,20}$/.test(face))throw Error('Start the face from a Humanoit preset, not an imported one.')
-  for(const item of state.wardrobe?.items??[])if(/"(?:data|blob):/i.test(JSON.stringify(item)))
-    throw Error('Remove the garment “'+item.name+'”. It contains embedded images.')
+  for(const item of state.wardrobe?.items??[]){
+    if(item?.geometry?.wearer!==undefined)throw Error('Remove the garment “'+item.name+'”. It carries the shape of its wearer.')
+    if(item?.geometry?.skin!==undefined)throw Error('Remove the garment “'+item.name+'”. It carries its own skin weights.')
+    if(/"(?:data|blob):/i.test(JSON.stringify(item)))
+      throw Error('Remove the garment “'+item.name+'”. It contains embedded images.')
+  }
   for(const key of ['faceMap','lipMap'])if(state.look?.[key])throw Error('Remove the '+(key==='faceMap'?'photo detail':'lip map')+' from the face.')
-  if(state.head?.partOffsets)throw Error('Remove the fitted scan detail from the face.')
+  if(state.head?.partOffsets||state.head?.wrap)throw Error('Remove the fitted scan detail from the face.')
   for(const key of [...personal,'faceLibrary','lipLibrary'])if(Object.hasOwn(state,key))throw Error('Remove '+key+' from the character.')
   const visit=(value,path)=>{
     if(typeof value==='string'){

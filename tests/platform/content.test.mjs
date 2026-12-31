@@ -51,6 +51,7 @@ test('every starter body has its own thumbnail in the public web build',async()=
 test('starter IDs and the independently versioned Humanoit library stay consistent',()=>{
   assert.equal(names.asian,'Petite')
   assert.equal(names.anime,'Anime')
+  assert.equal(names.evan,'Evan')
   assert.equal(presets.neutral.label,'Neutral')
   assert.deepEqual(starter.feet.map(f=>f.id),['defined-instep','soft-porcelain','forefoot-contact','footsie2'])
   assert.deepEqual(starter.hands.map(h=>h.id),['tapered-almond'])
@@ -58,6 +59,7 @@ test('starter IDs and the independently versioned Humanoit library stay consiste
   assert.ok(starter.feet.slice(0,3).every(f=>f.name&&f.identity.version===1))
   const ids=new Set(starter.garments.map(g=>g.id))
   assert.ok(ids.has('motoJacket'))
+  assert.ok(ids.has('dressShirt'))
   assert.equal(ids.size,starter.garments.length)
   assert.deepEqual(starter.bodies[0].outfit,['sandShorts','sandTop'])
   for(const body of starter.bodies){

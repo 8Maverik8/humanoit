@@ -1,5 +1,6 @@
 import {z} from 'zod'
 import {shaderOptions} from '../clothing/shader-settings.js'
+import {shirtRanges} from '../clothing/shirt-settings.js'
 
 export const shader=z.enum(shaderOptions.map(([id])=>id))
 
@@ -30,7 +31,8 @@ const corner=point.extend({
 const offset=z.number().min(-5000).max(5000).optional()
 const spacing=z.number().min(5).max(100).optional()
 const panel=z.strictObject({
-  id:region,spacing,name:z.string().max(96).optional(),placement:z.enum(['front','back']).optional(),
+  id:region,spacing,name:z.string().max(96).optional(),placement:z.enum(['front','back','leftArm','rightArm']).optional()
+    .describe('Sleeves use wearer side. X wraps once with the center on the outer arm. Y runs from shoulder to wrist. Use rotation to turn around the arm.'),
   points:z.array(corner).min(3).max(256),grain:z.number().min(-360).max(360).optional(),
   offsetX:offset,offsetY:offset,offsetZ:offset,rotation:offset,layout:point.optional()
 })
@@ -56,6 +58,10 @@ const tack=z.strictObject({
 const pattern=z.strictObject({
   kind,panels:z.array(panel).min(1).max(64),spacing,
   seams:z.array(seam).max(1024).optional(),pins:z.array(endpoint).max(4096).optional(),
+  buttons:z.array(endpoint.extend({size:z.number().min(5).max(60).optional()})).max(64).optional()
+    .describe('Sewn-on buttons in draft mm. Size is the diameter, 11 by default. Dye them with the buttons region.'),
+  shirt:z.strictObject(Object.fromEntries(Object.entries(shirtRanges).map(([key,[min,max]])=>[key,z.number().min(min).max(max)]))).optional()
+    .describe('Cut settings of the dress shirt preset in mm. Keep them so the panels stay arranged on the wearer.'),
   tacks:z.array(tack).max(512).optional().describe('Join two cloth points on or inside their panels in draft mm. Place layers close in 3D. Edge and pleat marks snap to mesh samples.'),
   block:z.literal('knife').optional(),pleats:pleats.optional()
 })
@@ -91,7 +97,7 @@ export const commands={
     outputSchema:outfit.extend({presets:z.array(preset).max(256),details:details.optional()}),readOnly:true
   },
   humanoit_wear_garment:{
-    description:'Add one included preset to the outfit as a new layer. Conflicting alternatives may be hidden. Requires control. Undoable.',
+    description:'Add one included preset to the outfit as a new layer. dressShirt is a sewn pattern cut to the current body, editable through humanoit_read_pattern. Conflicting alternatives may be hidden. Requires control. Undoable.',
     inputSchema:z.strictObject({version,preset:id}),
     outputSchema:outfit.extend({added:id})
   },

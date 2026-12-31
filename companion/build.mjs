@@ -23,6 +23,7 @@ const read=async name=>readFile(await checkedSource(name),'utf8')
 // Do not copy the checkout recursively. A developer machine can contain
 // credentials, private character packs, exports and local Python environments.
 const sources=[
+  'src/app/i18n/companion-approval.zh-CN.json',
   'companion/main.mjs','companion/update.mjs','companion/ports.mjs','companion/native.mjs','companion/server.mjs','companion/pairing.mjs',
   'services/humanoit-home.mjs','services/character-catalog.mjs','services/character-pins.json','services/character-download.mjs','services/character-install.mjs',
   'services/character-maps/index.mjs','services/character-maps/bake.mjs','services/character-maps/recipe.json',
@@ -34,7 +35,7 @@ const sources=[
   'src/math/mesh.js','src/platform/portrait-pigment.js','services/package-download.mjs','services/safe-hair-package.mjs',
   'services/content-catalog.mjs','services/accessory-catalog.json','services/content-store.mjs','services/package-catalog.mjs','services/anatomy-source.mjs','services/package-service.mjs','services/package-store.mjs','services/pack-files.json',
   'services/epic-paths.mjs','services/epic-runtime.json','services/epic-tables.json',
-  'services/cloth-bake.mjs','services/speech.mjs','services/api-keys.mjs','services/gcloud.mjs','services/wizard.mjs','services/hair-studio.mjs','services/lips.mjs',
+  'services/cloth-bake.mjs','services/speech.mjs','services/api-keys.mjs','services/gcloud.mjs','services/wizard.mjs','services/hair-studio.mjs','services/lips.mjs','services/motion-prompt.mjs',
   'scripts/hair-studio/turnaround.mjs','services/safe-hair.mjs','scripts/hair-studio/safe-hair.py',
   'services/safe-hair-setup.mjs','services/safe-hair-assets.mjs','services/safe-hair-python.mjs',
   'scripts/hair-studio/build-safe-template.py','public/licenses/SAFE-Hair.txt',
@@ -57,13 +58,15 @@ const sources=[
 const entries=['companion/unpack.mjs','mcp/server.mjs','services/package-convert.mjs','services/character-body/index.mjs','services/character-head/archive.mjs',
   'services/character-tools/archive.mjs','services/projects.mjs']
 const bundledSources=new Set([...entries,'services/humanoit-home.mjs','src/platform/hairstyles.js','services/anatomy-source.mjs','companion/ports.mjs','mcp/bridge.mjs','mcp/paired-editor.mjs','mcp/discovery.mjs','src/automation/protocol.js',
-  'src/clothing/shader-settings.js','src/automation/garment-maps-protocol.js','src/automation/sewing-protocol.js',
+  'src/clothing/shader-settings.js','src/clothing/shirt-settings.js','src/clothing/stored-maps.js',
+  'src/clothing/texture-budget.js','src/platform/image-header.js','src/automation/garment-maps-protocol.js','src/automation/sewing-protocol.js',
   'src/automation/garment-fit-protocol.js','src/automation/garment-capture-protocol.js',
   'src/automation/garment-import-protocol.js','src/automation/garment-bake-protocol.js',
   'src/automation/wizard-protocol.js','src/automation/groom-protocol.js','src/automation/outfit-protocol.js',
   'src/automation/face-groom-protocol.js',
   'src/automation/tool-catalog.js','src/automation/hair-guidance.js','src/automation/design-protocol.js','src/hair-studio/design/schema.js',
-  'src/studio/preview-fields.js','src/automation/controls-protocol.js','src/automation/files-protocol.js','src/rig/bone-names.js','src/automation/fit-protocol.js','src/automation/headfit-protocol.js','src/platform/project-file.js',
+  'src/studio/preview-fields.js','src/automation/controls-protocol.js','src/automation/files-protocol.js','src/rig/bone-names.js','src/automation/fit-protocol.js','src/automation/headfit-protocol.js','src/platform/project-file.js','src/studio/background-settings.js',
+  'src/accessories/contract.mjs',
   ...['dna','geometry','rig','archive'].map(name=>'services/character-body/'+name+'.mjs')])
 
 async function bundleMcp(stage){
@@ -103,6 +106,7 @@ async function bundleMcp(stage){
       notices.push(notice.replace(/^\/\/ ?/gm,''))
     }
   }
+  notices.push('Humanoit Plugin Suite · accessory project validation',(await read('src/accessories/LICENSE')).trim())
   await writeFile(join(stage,'mcp/Dependencies.txt'),notices.join('\n\n')+'\n')
 }
 

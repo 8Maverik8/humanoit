@@ -37,7 +37,13 @@ function interpolate(out,a,b,t){
 const histories=new WeakMap()
 export function resetContactHistory(target){histories.delete(target)}
 
-export function advanceContact(target,layers,preview,lift,probe,active){
+function unchanged(a,b){
+  if(a.length!==b.length)return false
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false
+  return true
+}
+
+export function advanceContact(target,layers,preview,lift,sample,active){
   const index=preview?.contactFrame,fps=preview?.contactFps
   if(!Number.isFinite(index)||!(fps>0))return resetContactHistory(target)
   const {positions:p,directions:n}=target
@@ -51,7 +57,11 @@ export function advanceContact(target,layers,preview,lift,probe,active){
     histories.set(target,h)
   }
   const delta=index-h.index
-  if(delta>=0&&delta<=1){
+  // A paused frame can be republished or edited. Only a true repeat
+  // retains its transient contact. Refit edits from the new input alone.
+  const repeat=delta===0&&unchanged(h.p,p)&&unchanged(h.n,n)&&
+    h.layers.every(layer=>unchanged(layer.previous,layer.surface.positions))
+  if(repeat||delta>0&&delta<=1){
     const decay=Math.exp(-delta/(fps*.06))
     for(let i=0;i<lift.length;i++)lift[i]=Math.max(lift[i],h.lift[i]*decay)
     let travel=0
@@ -73,13 +83,11 @@ export function advanceContact(target,layers,preview,lift,probe,active){
         return tree
       })
       const weight=Math.exp(-(1-t)*delta/(fps*.06))
-      for(let i=0;i<lift.length;i++){
-        if(active&&!active[i])continue
-        const j=3*i
-        const amount=probe(h.p[j]*(1-t)+p[j]*t,h.p[j+1]*(1-t)+p[j+1]*t,h.p[j+2]*(1-t)+p[j+2]*t,
-          h.n[j]*(1-t)+n[j]*t,h.n[j+1]*(1-t)+n[j+1]*t,h.n[j+2]*(1-t)+n[j+2]*t,undefined,trees)
-        lift[i]=Math.max(lift[i],amount*weight)
-      }
+      h.stepP??=new Float32Array(p.length)
+      h.stepN??=new Float32Array(n.length)
+      interpolate(h.stepP,h.p,p,t)
+      interpolate(h.stepN,h.n,n,t)
+      sample(h.stepP,h.stepN,trees,weight,active)
     }
   }
   h.index=index;h.p.set(p);h.n.set(n);h.lift.set(lift)

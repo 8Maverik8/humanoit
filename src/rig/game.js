@@ -46,6 +46,11 @@ export const gameRigProfiles={
     ['l','r'].flatMap(s=>twistBase.map(t=>[t+'_'+s,t+'_'+s])))}
 }
 
+export function matchesGameSkeleton(names,required=mixamo){
+  const kept=names.filter(name=>Object.hasOwn(required,name))
+  return kept.length===Object.keys(required).length&&new Set(kept).size===kept.length
+}
+
 // Several helper joints can map to the same parent. Merge those weights
 // and pad unused slots with zeroes as required by glTF.
 function remapSkin(geometry,palette){
@@ -75,13 +80,12 @@ function remapSkin(geometry,palette){
 
 // Only the temporary export scene is modified. Its expression deltas are
 // already fitted to the face, eyes, teeth and lashes in neutral space.
-export function reduceGameRig(out,{root,bones,skeleton},{profile='mixamo',preserveTwists=false}={}){
+export function reduceGameRig(out,{root,bones,skeleton,segmentDrivers},{profile='mixamo',preserveTwists=false}={}){
   const spec=gameRigProfiles[profile]
   if(!spec)throw Error('Unsupported game rig profile: '+profile)
   const required=spec.names
   const optional=preserveTwists?spec.twists:{}
-  const requiredKept=bones.filter(b=>Object.hasOwn(required,b.name))
-  if(new Set(requiredKept.map(b=>b.name)).size!==Object.keys(required).length||requiredKept.length!==Object.keys(required).length)
+  if(!matchesGameSkeleton(bones.map(b=>b.name),required))
     throw Error('Missing or duplicate joint in game skeleton.')
   const rename={...required,...optional}
   const kept=bones.filter(b=>Object.hasOwn(rename,b.name))
@@ -93,7 +97,9 @@ export function reduceGameRig(out,{root,bones,skeleton},{profile='mixamo',preser
     while(bone?.isBone&&!index.has(bone))bone=bone.parent
     return bone
   }
-  const palette=bones.map(bone=>index.get(ancestor(bone))??index.get(hips))
+  // When a twist is retained, collapse its response weights onto that
+  // control even if the full rig binds them directly to the segment.
+  const palette=bones.map((bone,i)=>index.get(ancestor(bones[segmentDrivers?.[i]]??bone))??index.get(hips))
   const converted=new Set()
   out.traverse(mesh=>{
     if(!mesh.isSkinnedMesh||converted.has(mesh.geometry))return

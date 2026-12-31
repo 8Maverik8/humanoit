@@ -2,10 +2,11 @@ import {createHash,randomUUID} from 'node:crypto'
 import {constants} from 'node:fs'
 import {link,lstat,mkdir,open,readdir,rename,unlink,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
 import {humanoitPaths} from './humanoit-home.mjs'
 import {unzipSync} from 'fflate'
 
-import {validateGlb,validAsset,valid,validate,thumbnail,limit,extensions,problem,conflict} from '../src/platform/project-file.js'
+import {validateGlb,validAsset,valid,validate,thumbnail,limit,projectArchiveLimit,extensions,problem,conflict} from '../src/platform/project-file.js'
 import {hairstylesFolder,validHairstyle,hairstylePreview,hairstyleRows,hairstyleLimit,checkHairstyle,
   hairstyleBytes,hairstyleChanged} from '../src/platform/hairstyles.js'
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -21,7 +22,7 @@ async function inspect(dir,file,read=false){
   try{
     const s=await handle.stat({bigint:true})
     if(!s.isFile())throw problem(404,'Project not found.')
-    if(read&&s.size>limit)throw problem(413,'Choose a project under 256 MB.')
+    if(read&&s.size>(valid(file)?projectArchiveLimit:limit))throw problem(413,'The file exceeds its supported size.')
     // The ZIP directory contains all member names. Inspect only the tail
     // for the file picker, without inflating every character in the folder.
     const size=Number(s.size)
@@ -37,7 +38,8 @@ async function list(dir){
   for(const entry of await readdir(dir,{withFileTypes:true})){
     if(!entry.isFile()||!valid(entry.name))continue
     try{projects.push((await inspect(dir,entry.name)).row)}
-    catch(e){if(!['ENOENT','ELOOP'].includes(e.code))throw e}
+    // One file that is gone, locked or not readable must not hide the rest.
+    catch(e){if(!['ENOENT','ELOOP','EACCES','EPERM','EBUSY'].includes(e.code))throw e}
   }
   return projects.sort((a,b)=>b.updated-a.updated||a.file.localeCompare(b.file))
 }
@@ -111,7 +113,7 @@ function projectRevisions(dir){
 }
 
 async function save(dir,file,expected,bytes,revisions){
-  const exporting=file.endsWith('.glb')
+  const exporting=file.toLowerCase().endsWith('.glb')
   if(exporting){
     if(expected)throw problem(409,'GLB exports require a new filename.')
     validateGlb(file,bytes)
@@ -135,9 +137,18 @@ async function save(dir,file,expected,bytes,revisions){
       const lock=join(dir,'.'+digest(file.normalize().toLowerCase())+'.lock')
       const lease=await open(lock,'wx',0o600)
       try{
-        const s=await lstat(dest,{bigint:true}).catch(e=>{if(e.code==='ENOENT')throw conflict();throw e})
-        await revisions.check(file,s,expected)
-        await rename(tmp,dest)
+        for(let tries=0;;tries++){
+          const s=await lstat(dest,{bigint:true}).catch(e=>{if(e.code==='ENOENT')throw conflict();throw e})
+          await revisions.check(file,s,expected)
+          try{await rename(tmp,dest);break}
+          catch(e){
+            // Windows cannot replace a file while a virus scanner, a backup
+            // or the project list has it open. Wait up to a second, and
+            // check the version again before each try.
+            if(process.platform!=='win32'||tries===20||!['EPERM','EACCES','EBUSY'].includes(e.code))throw e
+            await wait(50)
+          }
+        }
         return await result()
       }finally{await lease.close();await unlink(lock)}
     }else{
@@ -182,7 +193,7 @@ export function projectMiddleware(dir=humanoitPaths().projects){
       }
       if(url.pathname!=='/')throw problem(404,'Unknown project request.')
       const listing=req.method==='GET'&&file===null&&!preview
-      const exporting=req.method==='POST'&&file?.endsWith('.glb')&&validAsset(file)
+      const exporting=req.method==='POST'&&file?.toLowerCase().endsWith('.glb')&&validAsset(file)
       const mesh=req.method==='GET'&&!preview&&url.searchParams.get('mesh')==='1'
       if(mesh&&!validAsset(file))throw problem(400,'Choose an OBJ or GLB filename.')
       if(!mesh&&!listing&&!exporting&&!valid(file))throw problem(400,'Choose a valid project filename.')
@@ -209,7 +220,7 @@ export function projectMiddleware(dir=humanoitPaths().projects){
       let size=0
       for await(const chunk of req){
         size+=chunk.length
-        if(size>limit)throw problem(413,'Project exceeds the 256 MB limit.')
+        if(size>(exporting?limit:projectArchiveLimit))throw problem(413,'The file exceeds its supported size.')
         chunks.push(chunk)
       }
       json(await save(dir,file,req.headers['x-project-version'],Buffer.concat(chunks),revisions))

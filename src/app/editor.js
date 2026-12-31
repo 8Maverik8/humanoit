@@ -1,3 +1,6 @@
+import {projectInputLimit} from '../platform/project-file.js'
+import {reflectionStatusLabel} from './reflection-status.js'
+import {sceneSpan,sceneTimingFailure} from '../studio/scene-timing.js'
 import {groomMismatch,recordGroomEdit} from '../portrait/fiber-recipe.js'
 import {moduleFailure} from '../platform/module-errors.js'
 import {prepareAtlas} from '../head/tissue/atlas/index.js'
@@ -19,6 +22,7 @@ import {jointProperties} from './parts.js'
 import {clothingWorkspace} from '../clothing/workspace.js'
 import {getAsset,cacheClothPreview} from './storage.js'
 import {confirmHairExport} from '../hair-studio/export-terms.js'
+import {characterNotice} from '../character/export-source.js'
 import {stateType} from '../epic/identity-files.js'
 import {identityKey,isRigged,checkRig,lockMessage} from '../rig/schema.js'
 import {resetPoint,restoreTab} from './reset.js'
@@ -40,18 +44,39 @@ import {rangeDialog} from './range-report.js'
 import {shell,pages,libraryOverlay} from './shell.js'
 import {project} from './models.js'
 import {normalizeProject,lastSavedProject,rememberSavedProject,legacyDraft,listProjects,saveProject,saveOutfit,removeProject,saveAsset,readProject,needsPrivateCopy,labelOf,bundle,projectFilename} from './storage.js'
+import {knownEngine,savedEngine,UnsupportedEngine} from './studio-presets.js'
 import {bindRuntime,engineFor,openPreset,stateFor} from './runtime.js'
 import {editorSession} from '../automation/session.js'
 import {projectWorkspace,previousWorkspace,readWorkspaceProject} from './projects.js'
+import {rememberTabWorkspace,tabSavedProject,workspaceFileTarget} from './workspace-identity.js'
 import {bindDialogs} from './dialogs.js'
 import {h,span,button,$,readFile,download,slug} from './ui.js'
 import {preference} from './preferences.js'
 import {capture,thumbnail} from './photo.js'
+import {workshop} from '../accessories/workshop.js'
 import {freeze,sameValue} from './snapshots.js'
 
 const clone=structuredClone
 let frozen
 const query=new URLSearchParams(location.search)
+let safeGraphics=query.get('graphics')==='safe'
+function onGraphics(state){
+  safeGraphics=true
+  const viewport=ctx.dom.host.parentElement
+  let notice=viewport.querySelector('.graphics-notice')
+  if(!notice){
+    notice=span('graphics-notice')
+    notice.setAttribute('role','status')
+    viewport.append(notice)
+  }
+  notice.textContent={
+    safe:'Safe graphics · Untextured preview',
+    lost:'Graphics interrupted. Waiting for your browser to restore the viewport. Save your changes.',
+    restored:'Graphics restored · Safe graphics · Untextured preview',
+    shader:'A shader failed. Switched to safe graphics with an untextured preview.',
+    failed:'Preview paused. Save your changes before reopening the editor.'
+  }[state]
+}
 const requestedFile=query.get('project')
 // A file link opens the saved character, even if this tab last showed a
 // preset. Only view options may accompany it, never demo state overrides.
@@ -96,7 +121,7 @@ const ctx={
     return ctx.task('Opening prior draft…',async()=>{
       const draft=legacyDraft()
       delete draft.resetPoint
-      const state=normalizeProject(draft,(await engineFor(draft.engine)).library)
+      const state=normalizeProject(draft,(await engineFor(savedEngine(draft))).library)
       await ctx.replace(state,{newProject:true})
     })
   },
@@ -110,13 +135,16 @@ const ctx={
     ctx.timer=setTimeout(()=>toast.classList.remove('show'),error?6800:2800)
   },
   error(e){console.error(e);ctx.notify(e?.message||String(e),true)},
-  async task(label,fn){
+  async task(label,fn,assistantSignal){
     if(ctx.loading)return
     ctx.loading=true
     const {busy,root}=ctx.dom
     const wasInert=root.inert
     busy.textContent=label;busy.hidden=false;root.inert=true
-    try{return await fn()}catch(e){ctx.error(e)}
+    try{return await fn()}catch(e){
+      ctx.error(e)
+      if(assistantSignal&&e instanceof UnsupportedEngine)throw e
+    }
     finally{root.inert=wasInert;ctx.loading=false;busy.hidden=true}
   },
   draw(fit=false,follow=false,ranges=false,bodyEditing=false,blendPreview){
@@ -124,12 +152,12 @@ const ctx={
     const state=pose?{...ctx.s,head:{...ctx.s.head,expression:pose,rawExpression:{}}}:ctx.s
     const dragging=bodyEditing&&!ctx.motion.active&&!ctx.motion.dynamic
     const sample=dragging&&ctx.bodyPreview.fit?.sample
-    const m=ctx.fitIdentity(follow,sample?{...state,targets:sample.targets}:state,{
+    const m=sceneSpan('Character identity fit',()=>ctx.fitIdentity(follow,sample?{...state,targets:sample.targets}:state,{
       inspectTeeth:ctx.showDental()&&!pose,
       measurementPreview:dragging?ctx.bodyPreview.fit:undefined,
       posePreview:dragging?ctx.bodyPreview.pose:undefined,
       blendPreview:dragging?blendPreview:undefined
-    })
+    }))
     ctx.drawnDentalPose=pose
     ctx.model=m
     if(ranges)ctx.cachedBounds=ctx.tab==='Body'&&ctx.sub==='Blend'?null:ctx.rangeTable()
@@ -146,7 +174,7 @@ const ctx={
       ctx.clothing.previewSurface(ctx.bodyPreview)
     }
     const simulate=!dragging&&(ctx.dynamics.active()||preview.clothing!==false&&ctx.dynamics.hasGarments())
-    const shown=simulate&&!ctx.motion.active?ctx.dynamics.update(m,0,true):m
+    const shown=simulate&&!ctx.motion.active?sceneSpan('Cloth/dynamics update',()=>ctx.dynamics.update(m,0,true)):m
     if(!ctx.footLift.active||!dragging)ctx.stage.update(shown,preview,fit)
     if(ctx.footLift.active)ctx.footLift.update(shown,dragging)
     ctx.motion?.refresh()
@@ -182,7 +210,7 @@ const ctx={
   edit(write,phase='commit',options={}){
     if(ctx.loading)return
     const first=!ctx.pending
-    if(first)ctx.pending=ctx.checkpoint()
+    if(first)ctx.pending=sceneSpan('Undo checkpoint',()=>ctx.checkpoint())
     const end=phase!=='drag',{panel,measure,resetFit,scene=true,range,fit}=options
     try{
       const goal=ctx.gazeGoal
@@ -255,7 +283,7 @@ const ctx={
       const adjust=end&&(range||measure||ctx.rebounds)
       if(scene&&end&&pose&&ctx.supports?.size)applySupports(ctx)
       if(scene&&end&&ctx.gazeGoal&&(pose||ctx.tab==='Body'||ctx.s.pose!==ctx.pending.s.pose))aimAtTarget(ctx)
-      if(scene)ctx.draw(!!fit,measure&&!resetFit,adjust,bodyEditing,options.blendPreview)
+      if(scene)sceneSpan('Editor character draw',()=>ctx.draw(!!fit,measure&&!resetFit,adjust,bodyEditing,options.blendPreview))
       else if(adjust)ctx.cachedBounds=ctx.rangeTable()
       // A slider release is another solve. Preserve its result even after
       // the last pin disappears so undo, reload and rigging see the same body.
@@ -264,18 +292,19 @@ const ctx={
       }
       if(end){
         ctx.rebounds=false
-        const before=ctx.pending.s,after=ctx.frozen()
+        const before=ctx.pending.s,after=sceneSpan('Freeze editor state',()=>ctx.frozen())
         if(after!==before&&!sameValue(before,after))ctx.remember(ctx.pending)
         ctx.pending=null
-        if(panel)ctx.panel(true)
+        if(panel)sceneSpan('Rebuild editor panel',()=>ctx.panel(true))
       }
       // Stage render already repaints guides and camera controls. Between
       // the first input and release only the bound fields have changed.
       if(bodyEditing&&!first)ctx.refresh()
-      else ctx.repaint()
+      else sceneSpan('Repaint editor UI',()=>ctx.repaint())
     }catch(err){ctx.abortEdit(err)}
   },
   abortEdit(err){
+    sceneTimingFailure('Editor edit aborted')
     ctx.bodyPreview=null;ctx.measurements.cancel()
     const snapshot=ctx.pending;ctx.pending=null
     if(snapshot){ctx.s=clone(snapshot.s);ctx.draw(false,false,true);ctx.panel(true);ctx.repaint()}
@@ -289,6 +318,7 @@ const ctx={
     ctx.footCloseUp=null
     ctx.gazeGoal=null
     if(newProject){
+      ctx.armSide='both'
       ctx.resumeDynamic=null
       if(ctx.assistant.enabled&&!ctx.assistant.openingProject(assistantSignal))ctx.assistant.leaveProject()
     }
@@ -329,7 +359,14 @@ const ctx={
       ctx.joint=ctx.boneEnd=null
       ctx.eyes.set('off')
       ctx.view?.dispose();ctx.guides?.dispose();ctx.stage?.dispose()
-      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true})
+      ctx.stage=await createStage(ctx.dom.host,ctx.runtime.root,{panOnDrag:true,safeGraphics,onGraphics,
+        syntheticComparison:new URL(location.href).searchParams.get('syntheticComparison')==='1',
+        onReflectionStatus:status=>{
+          const badge=ctx.dom.reflections,text=reflectionStatusLabel(status)
+          if(badge.textContent!==text)badge.textContent=text
+          badge.hidden=!text
+          badge.dataset.state=status.state
+        }})
       ctx.dom.diagnostics.attach()
       ctx.dom.references.attach()
       ctx.view=cameraTools(ctx.stage,ctx.dom.host)
@@ -339,6 +376,8 @@ const ctx={
     ctx.comparing=false
     ctx.view.stop()
     ctx.clothing.attach()
+    ctx.workshop??=workshop(ctx)
+    ctx.workshop.attach()
     ctx.stage.setOptics(state.camera)
     ctx.stage.setProjection(!!state.camera?.ortho)
     if(!keep&&!restore||tab&&tab!=='Style'||sub&&sub!=='Textures')ctx.leaveTextureInspection(true)
@@ -364,6 +403,7 @@ const ctx={
     }
     ctx.guides.hover(null,false)
     ctx.draw(fit||changeEngine,false,true)
+    await ctx.workshop.ready()
     if(isLab(ctx.tab))ctx.dynamics.enter()
     ctx.dom.tabsUI();ctx.dom.library();ctx.panel(keep||restore);ctx.repaint()
     if(viewpoint){
@@ -495,7 +535,8 @@ const ctx={
   },
   async downloadProject(state=ctx.snapshot(true)){
     if(!await confirmHairExport(state.look?.groom,undefined,state.attachments?.groom?.id).catch(e=>{ctx.error(e);return false}))return false
-    return ctx.task('Packing project…',async()=>download(await bundle(state),projectFilename(state),'application/zip'))
+    const notice=characterNotice(ctx.runtime.root,state,'project')
+    return ctx.task('Packing project…',async()=>download(await bundle(state),projectFilename(state),'application/zip',{covered:!!notice,kind:notice}))
   },
   async importDocument(file){
     return ctx.task('Importing '+file.name+'…',async()=>{
@@ -548,6 +589,10 @@ const ctx={
     })
   },
   capture(){return ctx.task('Capturing…',async()=>download(await capture(ctx),slug(ctx.s.name)+'.png','image/png',{covered:false}))},
+  characterSheet(){return ctx.task('Drawing character sheet…',async()=>{
+    const {characterSheet}=await import('./character-sheet.js')
+    download(await characterSheet(ctx),slug(ctx.s.name)+'-sheet.png','image/png',{covered:false})
+  })},
   compare(id){
     if(id&&ctx.dom.references.active)ctx.dom.references.close()
     return ctx.task(id?'Opening comparison…':'Closing comparison…',async()=>{
@@ -818,7 +863,8 @@ window.addEventListener('humanoit-library-installed',()=>{
 bindDialogs(ctx)
 ctx.files=projectWorkspace(ctx)
 ctx.assistant=editorSession(ctx)
-export async function start(choice){
+export async function start(choice,previousEntry=history.state){
+  if(choice?.safeGraphics)safeGraphics=true
   // The wizard is a view in this history entry, independent of the selected
   // project. Launcher choices and explicit editor links own their startup.
   const restoreWizard=!choice&&!query.size&&history.state?.wizardOpen
@@ -833,19 +879,26 @@ export async function start(choice){
   try{
     ctx.saved=await listProjects().catch(()=>[])
     const workspace=choice||(requestedFile?{file:requestedFile}:previousWorkspace())
-    const record=workspace?.id?ctx.saved.find(row=>row.id===workspace.id):workspace?null:lastSavedProject(ctx.saved)
+    // A tab may restore only the project identity it carried itself. The
+    // browser-wide saved selection is a library highlight, not startup state.
+    const record=tabSavedProject(workspace,ctx.saved)
     const prev=record?.state
     let origin
     const key=params.get('source')==='creator'?'neutral':params.get('preset')||choice?.preset||preview?.key
-    const engine=(params.get('engine')||choice?.engine||preview?.engine||(!key&&(workspace?.engine||prev?.engine)))==='momentum'?'momentum':'epic'
+    const asked=params.get('engine')||choice?.engine||preview?.engine||(!key&&(workspace?.engine||prev?.engine))
+    const engine=knownEngine({engine:asked})??'epic'
     // Engine progress ends before the project, materials and viewport are ready.
     const data=await engineFor(engine,f=>advance(Math.round(5+70*f),f>.59?'Preparing face and rig…':'Reading body model…'))
     advance(80,'Opening project…')
     const restoreWorkspace=!key&&!params.has('engine')
-    const draft=restoreWorkspace&&workspace?.draft?workspace:null
+    let draft=restoreWorkspace&&workspace?.draft?workspace:null
+    let warning,presetWarning
+    if(draft){
+      try{savedEngine(draft)}
+      catch(e){warning=e.message;draft=null}
+    }
     // Older draft selections only stored the preset and engine.
     const fresh=choice?.fresh||(draft&&draft.fresh!==false)
-    let warning,presetWarning
     let state=await openPreset(key||draft?.preset,engine,data.library,{onWarning:message=>{presetWarning=message}})
     const skin=params.get('skin')??preview?.skin
     if(key&&Object.hasOwn(skinLibrary,skin))state.look.skinLibrary=skin
@@ -868,7 +921,7 @@ export async function start(choice){
       (params.has('preset')?params.get('study'):preview?.study??draft?.study)==='face-fidelity'
     if(portraitStudy)faceFidelityStudy(state,data.root)
     const tryOn=!portraitStudy&&!footStudy&&!study&&!choice&&!requestedFile&&engine==='epic'&&
-      starter.bodies.some(body=>body.id===key)&&starter.garments.some(g=>g.id===garment)
+      starter.bodies.some(body=>body.id===key)&&starter.garments.some(g=>g.id===garment&&!g.sewn)
     if(tryOn)addGarmentPreset(state,garment)
     params.delete('garment')
     if(study)crossedHands(state)
@@ -876,13 +929,15 @@ export async function start(choice){
     if(workspace?.id&&!record)warning='This browser save is no longer available.'
     if(choice?.external){
       try{
-        if(choice.external.size>256e6)throw Error('Choose a file under 256 MB.')
+        if(choice.external.size>projectInputLimit(choice.external.name))throw Error('The file exceeds its supported size.')
         state=await readProject(new Uint8Array(await choice.external.arrayBuffer()),data.library)
       }catch(e){warning=e.message}
     }
     if(restoreWorkspace&&workspace?.file){
-      try{
-        const opened=await readWorkspaceProject(workspace.file,data.library)
+      const target=workspaceFileTarget(workspace,ctx.files.folderId,{allowCurrentFolder:!!requestedFile||!!choice,source:ctx.files.projectsAccess?.source})
+      if(!target)warning='Could not reopen '+workspace.file+'. Its original Projects folder is no longer selected. Choose that folder and open the project from the project menu.'
+      else try{
+        const opened=await readWorkspaceProject(target.file,data.library,target.folderId)
         state=opened.state;origin=opened.origin;origin.updated??=workspace.updated
       }catch(e){warning='Could not reopen '+workspace.file+'. '+e.message}
     }
@@ -890,7 +945,7 @@ export async function start(choice){
       try{
         state=normalizeProject(prev,data.library)
         origin=resetPoint(state,record)
-      }catch{warning='Could not reopen the saved project. Its stored copy was retained.'}
+      }catch(e){warning='Could not reopen the saved project. '+e.message}
     }
     const fitMode=params.get('fit')||(params.get('source')==='creator'?'creator':!params.has('preset')&&preview?.fitMode)
     if(engine==='epic'&&key&&['creator','stable'].includes(fitMode)&&!isRigged(state)){
@@ -956,8 +1011,9 @@ export async function start(choice){
           recovered=row.key
           notice='Restored your unsaved changes. Save to keep them in the project file.'
         }
-      }catch{
-        notice='Could not restore the unsaved changes for this project version. Check the last save before continuing.'
+      }catch(e){
+        if(e instanceof UnsupportedEngine)warning=e.message
+        else notice='Could not restore the unsaved changes for this project version. Check the last save before continuing.'
       }
     }
     try{if(!recovered)await ctx.setup(state,{origin,fresh,...page})}
@@ -1002,7 +1058,7 @@ export async function start(choice){
       }else if(footStudy&&!warning&&!params.has('motion')){
         await ctx.motion.start('Footsie',0,0)
       }else if(params.get('dynamic')==='1')await ctx.motion.startRoutine(0,{automatic:true})
-      else if(!warning&&!params.has('dynamic')&&!params.has('motion')&&!params.has('compare'))ctx.motion.restoreRoutine()
+      else if(!safeGraphics&&!warning&&!params.has('dynamic')&&!params.has('motion')&&!params.has('compare'))ctx.motion.restoreRoutine()
       params.delete('dynamic')
     }
     const custom=params.get('import')==='custom',example=['camera','head'].includes(params.get('example'))?params.get('example'):params.get('example')==='1'
@@ -1015,7 +1071,12 @@ export async function start(choice){
     if(footStudy)linkedPreset.study='footsie'
     if(portraitStudy)linkedPreset.study='face-fidelity'
     const entry=linked?{presetPreview:linkedPreset}:restoreWorkspace&&workspace&&!choice?{workspace}:null
-    history.replaceState(recovered||copy?{...entry,assistantRecovery:recover}:entry,'',location.pathname+(params.size?'?'+params:'')+location.hash)
+    const failedTabRestore=!!(warning&&!choice&&!requestedFile&&restoreWorkspace&&workspace?.file)
+    const recoveryKey=recovered||copy?recover:failedTabRestore?history.state?.assistantRecovery:undefined
+    const nextEntry=recoveryKey?{...entry,assistantRecovery:recoveryKey}:entry
+    history.replaceState(warning&&!failedTabRestore?previousEntry:nextEntry,'',location.pathname+(params.size?'?'+params:'')+location.hash)
+    if(nextEntry?.workspace)rememberTabWorkspace(nextEntry.workspace)
+    else if(!failedTabRestore&&!warning)rememberTabWorkspace(null)
     const converting=ctx.origin.migration
     if(!recovered&&!warning&&converting)await ctx.files.finishMigration()
     if(!warning&&converting&&!converting.file)notice='Save As to keep the converted copy. The original is unchanged.'
@@ -1024,7 +1085,7 @@ export async function start(choice){
     if(copy)ctx.files.recovery.keepCopy(recover,{...copy,name:copy.name+' recovered'})
     if(!warning&&(choice||requestedFile||converting))ctx.files.remember()
     ctx.events()
-    if(warning&&(choice||requestedFile)&&!custom)ctx.files.show(true)
+    if(warning&&(choice||requestedFile||workspace?.draft||workspace?.file)&&!custom)ctx.files.show(true)
     if(warning)ctx.notify(warning,true)
     else if(notice)ctx.notify(notice,!recovered)
     else if(presetWarning)ctx.notify(presetWarning,true)

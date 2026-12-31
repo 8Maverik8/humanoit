@@ -91,12 +91,5 @@ export function closeLightPanel(ctx){
     control('polishAngle','Reflection angle',-180,180,0,'°',reflectionStep(look.polishAngle)),
     control('polishElevation','Reflection height',-80,80,28,'°',reflectionStep(look.polishElevation)),
     control('polishSize','Reflection size',45,180,100,'%')
-  ],look.polishPower>0),section(ctx,'Backdrop',[
-    toggle('Solid backdrop',!!look.backdrop,on=>ctx.edit(s=>{
-      if(on)s.look.backdrop='#181818'
-      else delete s.look.backdrop
-    },'commit',{panel:true})),
-    look.backdrop&&nixiePicker(ctx,'Backdrop color',()=>ctx.s.look.backdrop,
-      (value,phase)=>ctx.edit(s=>s.look.backdrop=value,phase))
-  ],!!look.backdrop))
+  ],look.polishPower>0))
 }

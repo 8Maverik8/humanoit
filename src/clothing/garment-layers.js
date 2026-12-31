@@ -45,13 +45,14 @@ export function createGarmentSurface(mesh,options={}){
   return s
 }
 
-export function createLayerRegistry(){
+export function createLayerRegistry(motion){
   const panels=[]
   // Snapshot values, not the mutable surface objects alone. A receiver owns
   // its snapshot because each receiver sees a different prefix of the stack.
   const state=()=>panels.flatMap(s=>[s,s.positions,s.indices,s.geometryVersion,s.layerVersion,
     s.visible,s.provides,s.ownerId,s.regions,s.halfThickness])
   return {
+    motion,
     get size(){return panels.length},
     snapshot:state,
     matches(previous){

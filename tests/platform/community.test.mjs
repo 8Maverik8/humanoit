@@ -77,7 +77,7 @@ test('a character cannot carry imported files or a publisher preset',()=>{
     change(state)
     assert.throws(()=>communityFile('characters',{name:'Mei',author:'Ana',data:state}),message)
   }
-  reject(s=>s.preset='ue:Cameron',/Petite, Anime or Neutral/)
+  reject(s=>s.preset='ue:Cameron',/Petite, Anime, Evan or Neutral/)
   reject(s=>s.engine='momentum',/MetaHuman project/)
   reject(s=>s.attachments.groom={id:'a'.repeat(64)},/groom/)
   reject(s=>s.prior=[1],/imported file/)
@@ -89,6 +89,15 @@ test('a character cannot carry imported files or a publisher preset',()=>{
   reject(s=>s.wardrobe.items[0].image='data:image/png;base64,AA==',/garment “Top”/)
   reject(s=>s.look.source='https://example.com/a.png',/state\.look\.source/)
   reject(s=>s.detail.big=Array(200000).fill(1),/320 KB/)
+})
+
+test('a character cannot carry a garment with its own skin or the shape of a wearer',()=>{
+  for(const [geometry,message] of [[{skin:{}},/own skin weights/],[{skin:{},wearer:{}},/shape of its wearer/]]){
+    const state=character()
+    state.wardrobe.items.push({name:'Shirt',type:'projectGarment',geometry})
+    assert.throws(()=>communityFile('characters',{name:'Mei',author:'Ana',data:state}),message)
+    assert.throws(()=>communityFile('characters',{name:'Mei',author:'Ana',data:state}),/garment “Shirt”/)
+  }
 })
 
 test('community accessories join the library until a local copy replaces them',()=>{

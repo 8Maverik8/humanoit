@@ -27,6 +27,12 @@ for(const file of ['services/character-pins.json','services/character/provenance
   }
 }
 const hashes=new Set(targets.filter(t=>t.sha256&&(t.bytes===undefined||t.bytes>=64)).map(t=>t.sha256))
+// Block known Oodle 2.9.10 binaries even when renamed. No decoder is bundled.
+for(const digest of [
+  'b09af35f6b84a61e2b6488495c7927e1cef789b969128fa1c845e51a475ec501',
+  '6f5d41a7892ea6b2db420f2458dad2f84a63901c9a93ce9497337b16c195f457',
+  'ed7e98f70be1254a80644efd3ae442ff61f854a2fe9debb0b978b95289884e9c'
+])hashes.add(digest)
 // Reject renamed historical binaries, private inputs and adapter sources too.
 const retired='services/character/retired-hashes.json'
 if(existsSync(retired)){
@@ -52,7 +58,9 @@ const privatePaths=[
   /(^|\/)(?:\.git|\.auth|PrivateAssets|Addons|Runtime\/(?:dna|head|epic|motion|posing|studio)|Tables)(\/|$)/i,
   /^(?:projects|backups?|private|references|research|studies|exports|renders)\//i,
   /(^|\/)(?:\.env(?:\..*)?|\.envrc|\.npmrc|\.netrc|api-keys\.json|credentials\.json|service-account[^/]*\.json|storageState\.json|Commit\.gitdeps\.xml)$/i,
-  /\.(?:pem|key|p12|pfx|task|safetensors|ckpt|pt|pth|onnx|uasset|uexp|ubulk|npz|npy|obj|fmr|fmo|r8|dna|body|humanoit|forma|ultrahuman|skin|ao|hair|data|pca|mesh|binary|glb|gltf|fbx|blend|rar|tar|gz|tgz|7z|zip)$/i,
+  /\.(?:pem|key|p12|pfx|task|safetensors|ckpt|pt|pth|onnx|uasset|uexp|ubulk|mhpkg|npz|npy|obj|fmr|fmo|r8|dna|body|humanoit|forma|ultrahuman|skin|ao|hair|data|pca|mesh|binary|glb|gltf|fbx|blend|rar|tar|gz|tgz|7z|zip)$/i,
+  // Third-party Oodle libraries must stay out of all builds.
+  /(^|\/)[^/]*oo2(?:core|ext|net)[^/]*\.(?:dll|dylib|so|a|lib)(?:\.\d+)*$/i,
   /stocking-(?:tears(?:-low)?|weave|folds)(?:-[\w-]+)?\.(?:bin|png|js)$|head\/tissue\/atlas\/mesh\.js$/i
 ]
 const forbidden=name=>privatePaths.some(pattern=>pattern.test(name))||stale.has(name)
@@ -61,8 +69,8 @@ const forbidden=name=>privatePaths.some(pattern=>pattern.test(name))||stale.has(
 // and a procedurally synthesized micro-normal. Review changes to these bytes.
 const resources=new Map([
   ['studio/micro-normal.bin','04368ec5ba46b942700e881e1890217f67e2bffd93efda89192f70ba9e0bb7f8'],
-  ['hair-solver/mesh_to_groom.wasm','74add5e476fb62733bdff0c3e9721c280858439fa4686fb19093a646721764df'],
-  ['hair-solver/mesh_to_groom_64.wasm','ea489f48bccc491948b389d21606f03d69b3e46e3dce0e6dfa5b3e1a57b52ad2']
+  ['hair-solver/mesh_to_groom.wasm','f2088cf031cb4b5fc591e5951538f0e0e28db8048af9900131eb8814924f307f'],
+  ['hair-solver/mesh_to_groom_64.wasm','439fe9ae6c5dbc0ed79cfdb0120156bb35d74031c79051aaca0fa14a6631345e']
 ])
 // Only these reviewed images belong in the source docs. They are never
 // public/ assets or Companion inputs. A replacement needs a fresh review.

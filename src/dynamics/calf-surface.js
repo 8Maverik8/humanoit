@@ -4,7 +4,7 @@
 export function calfSurface({points,basis},cage,{modes,free,n}){
   const field=new Float64Array(3*n*points.length)
   const flux=new Float64Array(n),map=new Map()
-  const sites=points.map(cage.embed),den=new Float64Array(3*cage.nodes.length),sum=den.slice()
+  const sites=points.map(cage.embed),den=new Float64Array(3*free.length),sum=den.slice()
   const area=new Float64Array(points.length)
   let slope=0
   for(const [i,p] of points.entries()){
@@ -36,7 +36,8 @@ export function calfSurface({points,basis},cage,{modes,free,n}){
     // bulge to the solved contraction would count shortening twice.
     sum.fill(0)
     for(let i=0;i<points.length;i++){
-      const {ids,w}=sites[i],v=area[i]*points[i].lift
+      // The sliding borders are superficial, not a second bulk drive.
+      const {ids,w}=sites[i],v=area[i]*(points[i].lift-(points[i].mark??0))
       for(let j=0;j<4;j++)sum[ids[j]]+=v*w[j]
     }
     for(let j=0;j<den.length;j++)if(den[j])sum[j]/=den[j]
@@ -47,9 +48,12 @@ export function calfSurface({points,basis},cage,{modes,free,n}){
       for(let a=0;a<4;a++)low+=w[a]*sum[ids[a]]
       p.lift-=gain*p.fade*low
       change+=p.lift*(p.a*p.nx+p.b*p.nz)
+      let x=p.dx,y=p.dy,z=p.dz
       for(let j=0;j<n;j++){
-        p.dx+=q[j]*field[k++];p.dy+=q[j]*field[k++];p.dz+=q[j]*field[k++]
+        const v=q[j]
+        x+=v*field[k++];y+=v*field[k++];z+=v*field[k++]
       }
+      p.dx=x;p.dy=y;p.dz=z
     }
     for(const p of points)p.lift-=change*p.balance/slope
   }

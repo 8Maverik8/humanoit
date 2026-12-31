@@ -1,4 +1,6 @@
+import {rigidClearanceMessage} from './project-geometry.js'
 import {digitNames,digitLabel} from '../extremities/measure.js'
+import {garmentSupport} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentDevice,pulloverOptimizer} from './cloth-host.js'
 import {featuredLooks,outfitLibrary,switchTop} from './library.js'
@@ -7,8 +9,8 @@ import {browserAccessories,installedAccessories} from '../content/accessory-libr
 import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
 import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,tool} from '../app/ui.js'
-import {addGarment,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
-  resetRegion,selectedGarment,setFabric,templates} from './wardrobe.js'
+import {addGarment,checkTextureRoleEdit,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
+  resetRegion,selectedGarment,setBandDigit,setFabric,templates} from './wardrobe.js'
 import {applyZfab} from './wardrobe-zfab.js'
 import {draftTrousers} from './trousers.js'
 import {garmentFields} from './panel-fields.js'
@@ -38,15 +40,25 @@ export function garmentLibrary(ctx){
     apply(s)
     ctx.clothing.showOutfit()
   },'commit',{panel:true})
+  const wearer=()=>({body:ctx.runtime.root,frame:ctx.model})
+  function supported(pick,item){
+    const support=garmentSupport(ctx.runtime?.root,ctx.model,item,ctx.s.engine)
+    if(support.status!=='available'){
+      pick.disabled=true
+      pick.title=support.reason
+    }
+    return pick
+  }
   function card(preset){
     const {id,name,type,accessory}=preset
     const image=type==='accessory'?accessoryThumbnail(accessory.design):attr(h('img'),{src:'./thumbs/garments/'+(preset.slot?id:type)+'.webp',alt:''})
-    const pick=button('',event=>add(s=>accessory?addAccessory(s,preset):addGarmentPreset(s,id,{stack:!!event?.shiftKey})),
+    const pick=button('',event=>add(s=>accessory?addAccessory(s,preset):addGarmentPreset(s,id,{...wearer(),stack:!!event?.shiftKey})),
       '','garment-template','Add '+name+(accessory?'':' · Shift-click to layer over existing garments'))
     pick.append(image,span('',name,icon('Plus',14)))
-    if(preset.slot){
+    supported(pick,preset)
+    if(preset.slot&&!pick.disabled){
       pick.classList.add('garment-product')
-      ctx.clothing.prepareCard(pick,()=>{
+      if(!preset.sewn)ctx.clothing.prepareCard(pick,()=>{
         const wardrobe=ctx.s.wardrobe
         const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
         addGarmentPreset(state,id)
@@ -79,7 +91,10 @@ export function garmentLibrary(ctx){
     const material=current?.regions.suiting?.material??current?.regions.whole?.material??
       {shader:'fineWoven',color:'#38383a',roughness:.81}
     const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
-    addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
+    const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
+    // A shirt tucks into the layers below it.
+    const shirt=wardrobe.items.findLastIndex(i=>i.visible&&i.pattern?.shirt)
+    if(shirt>0)moveGarment(wardrobe,added.id,shirt)
     if(current)current.visible=false
     visible(s)
   })
@@ -89,7 +104,7 @@ export function garmentLibrary(ctx){
     Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon']}
   const filter=select('Garment category',Object.keys(categories),'All',value=>{
     const slots=categories[value]
-    const rows=builtIn.filter(p=>!slots.length||slots.includes(garmentSlot(p.type)??p.type))
+    const rows=builtIn.filter(p=>!slots.length||slots.includes(p.slot??garmentSlot(p.type)??p.type))
     pieces.replaceChildren(...rows.map(card))
   })
   return div('param-body garment-inspector',div('garment-header stack',
@@ -97,8 +112,8 @@ export function garmentLibrary(ctx){
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
       button('Packages',()=>ctx.preferences('packages'),'Box','secondary small')),
     browserAccessories(communityAccessories).active().map(collection),remote,
-    div('garment-sources',load,button('New pattern',custom,'Plus','secondary small')),file,
-    button('Draft classic trousers',trousers,'Plus','secondary small'),
+    div('garment-sources',load,supported(button('New pattern',custom,'Plus','secondary small'),{type:'custom'})),file,
+    supported(button('Draft classic trousers',trousers,'Plus','secondary small'),{type:'custom'}),
     outfitLibrary(ctx)))
 }
 
@@ -241,7 +256,11 @@ function garmentHeader(ctx,item,key){
     choose('Garment region',list,key,pick,'garment-regions')
   const presets=region.zfab?{imported:region.zfab.name,...fabrics}:fabrics
   const preset=select('Fabric preset',presets,region.zfab?'imported':region.fabric,id=>{
-    if(id!=='imported')edit(wardrobe=>setFabric(selectedGarment(wardrobe),key,id))
+    if(id!=='imported')edit(wardrobe=>{
+      const target=selectedGarment(wardrobe),change=i=>setFabric(i,key,id)
+      checkTextureRoleEdit(wardrobe,target,change)
+      change(target)
+    })
   })
   preset.title='Replace fabric and shader settings, keeping the dye'
   const load=item.pattern?tool('Upload','Import fabric (.zfab)',async()=>{
@@ -260,7 +279,7 @@ function garmentHeader(ctx,item,key){
   if(metal){
     const digits=['Hands','Feet'].flatMap(area=>digitNames(area).map(d=>[d,digitLabel(area,d)]))
     const target=item.digit?select('Finger or toe',digits,item.digit,
-      value=>edit(w=>{selectedGarment(w).digit=value})):span('garment-title','Ankle')
+      value=>edit(w=>setBandDigit(selectedGarment(w),value))):span('garment-title','Ankle')
     const sides=select('Wear on',[['right','Right'],['left','Left'],['both','Both sides']],item.side,
       value=>edit(w=>{selectedGarment(w).side=value}))
     const focus=tool('Focus','Frame jewelry',()=>{
@@ -366,6 +385,8 @@ function inspection(ctx,item,key,test){
   })
   for(const button of map.children)button.setAttribute('aria-label',button.textContent+' overlay')
   const stretch=span(''),damage=span('')
+  const warning=info('')
+  warning.hidden=true
   const stats=div('split garment-stats',stretch,damage)
   const refresh=()=>{
     if(!stats.isConnected)return
@@ -373,6 +394,9 @@ function inspection(ctx,item,key,test){
     const display=v=>Number.isFinite(v)?Math.round(v*100)+'%':'—'
     stretch.textContent='Peak stretch　'+display(value?.strain)
     damage.textContent=test?'Damage　'+display(value?.damage):'Contact　'+display(value?.contact)
+    const issues=value?.rigidClearance??[]
+    warning.hidden=!issues.length
+    warning.textContent=rigidClearanceMessage(item.name,issues)
     test?.refresh()
     setTimeout(refresh,220)
   }
@@ -380,13 +404,20 @@ function inspection(ctx,item,key,test){
   const reset=button('Reset '+(key==='whole'?'garment':item.regions[key].name.toLowerCase()),()=>replaceSettings(ctx,item,wardrobe=>{
     resetRegion(selectedGarment(wardrobe),key,presetRegions(item))
   }),'RotateCcw','link','Restore original settings for this region')
-  return div('stack garment-inspection',div('split',h('h3','','Inspect'),reset),map,legend,stats)
+  return div('stack garment-inspection',div('split',h('h3','','Inspect'),reset),map,legend,stats,warning)
 }
 
 export function clothingPanel(ctx,legacyPanel){
   const wardrobe=ctx.s.wardrobe,items=wardrobe?.items||[]
   const area=div('param-body garment-inspector',header(ctx,items))
   const ui=ctx.clothing,item=wardrobe&&selectedGarment(wardrobe)
+  const {look,engine}=ctx.s
+  const legacy=[look.outer,look.bottom].filter(type=>type&&type!=='custom'&&type!=='none')
+  if(look.skirt&&(!look.bottom||look.bottom==='none'))legacy.push('skirt')
+  for(const piece of [...items,...legacy.map(type=>({type}))]){
+    const support=garmentSupport(ctx.runtime?.root,ctx.model,piece,engine)
+    if(support.status!=='available')area.append(info((piece.name||piece.type)+' · '+support.reason))
+  }
   if(item){
     const key=item.regions[item.region]?item.region:'whole'
     const sections=[]

@@ -235,7 +235,7 @@ function relaxShape(piece){
     if(pass===0)w.set(r)
     for(let k=0;k<active.length;k++){
       const {i,passes}=active[k]
-      const relax=active[k].relax*(1-piece.vertices[i].flex*piece.vertices[i].bend)
+      const relax=active[k].relax*(1-piece.bend*piece.vertices[i].bend)
       const j=3*i
       if(pass===passes){w[j]=r[j];w[j+1]=r[j+1];w[j+2]=r[j+2];continue}
       let x=0,y=0,z=0
@@ -251,7 +251,7 @@ function relaxShape(piece){
     }
   }
   if(piece.bend>.03)for(const {i,blend,weights} of piece.bridge){
-    const f=piece.vertices[i].flex*blend
+    const f=piece.bend*blend
     for(let j=0;j<3;j++){
       let target=0
       for(const [k,w] of weights)target+=p[3*k+j]*w
@@ -263,7 +263,7 @@ function relaxShape(piece){
     for(const {i} of piece.bridge){
       const j=3*i,lo=offsets[i],hi=offsets[i+1]
       const {y:h,z:d}=piece.vertices[i]
-      const f=.75*piece.vertices[i].flex*smooth(.01,-.036,d)*smooth(.139,.092,abs(h-.481))
+      const f=.75*piece.bend*smooth(.01,-.036,d)*smooth(.139,.092,abs(h-.481))
       let x=0,y=0,z=0
       for(let a=lo;a<hi;a+=2){
         const b=3*neighbors[a]
@@ -304,7 +304,7 @@ export function createTailored(body,outer){
   }
   mat.map=panelTexture(outer)
   let piece,mesh,length,fit,shape
-  function update(m,look,safety,coat,contact){
+  function update(m,look,safety,coat,contact,registry){
     const next=outer?0:clamp(.5+(look.bottomLength||0)/200)*2-1
     if(!piece||next!==length){
       if(mesh)release(mesh,false)
@@ -322,24 +322,24 @@ export function createTailored(body,outer){
     const {base,trim}=colors(look,outer?'outer':'bottom')
     const {position,color}=piece.geometry.attributes
     const p=m.positions,n=outward(m),S=m.stature/174
-    const left=outer?0:bent(m.joints,legs[0]),right=outer?0:bent(m.joints,legs[1])
-    const bend=max(left,right)
+    const bend=outer?0:max(bent(m.joints,legs[0]),bent(m.joints,legs[1]))
     // The head can move next to a cuff or a knee. Compare the actual
     // post-contact inputs, including normals and bend, before reusing a
     // fit. A color change still repaints without touching geometry.
-    const previous=m.facePlayback&&!contact?piece.previous:null
+    const track=!m.preview&&(m.facePlayback||contact&&registry)
+    const sameLayers=contact?registry?.matches(piece.lower):!piece.lower
+    const sameJoints=outer||!contact||piece.joints?.length===m.joints.length&&m.joints.every((v,i)=>v===piece.joints[i])
+    const previous=track&&sameLayers&&sameJoints?piece.previous:null
     let same=!!previous&&piece.bend===bend
     piece.bend=bend
-    const clearance=smooth(103,117,m.values[7])
+    const clearance=smooth(103,117,m.tapes.hips.cm)
     for(let k=0;k<piece.vertices.length;k++){
       const v=piece.vertices[k],a=3*v.a,b=3*v.b,t=v.t
       const {amount,ratio,value}=shape[k]
       const x=mix(p[a],p[b],t),y=mix(p[a+1],p[b+1],t),z=mix(p[a+2],p[b+2],t)
       const nx=mix(n[a],n[b],t),ny=mix(n[a+1],n[b+1],t),nz=mix(n[a+2],n[b+2],t)
       const toward=smooth(.11,.65,-Math.sign(v.x)*nx)
-      // Neutral cut coordinates keep the leg assignment stable when legs cross.
-      v.flex=mix(right,left,smooth(-.025,.025,v.x))
-      const pressure=max(v.pressure,v.flex*v.bend,max(.82*clearance,.91*toward)*v.sleeve)
+      const pressure=max(v.pressure,piece.bend*v.bend,max(.82*clearance,.91*toward)*v.sleeve)
       const minimum=outer?.00008+.00014*smooth(.054,.096,v.z):.000085
       const allowance=mix(amount,min(amount,minimum),pressure)*S
       const d=safety?safety(v,x,y,z,nx,ny,nz,allowance):allowance
@@ -356,7 +356,9 @@ export function createTailored(body,outer){
       color.needsUpdate=true
       return mesh
     }
-    if(m.facePlayback&&!contact){
+    if(track){
+      piece.lower=contact?registry?.snapshot():null
+      piece.joints=contact&&!outer?m.joints.slice():null
       if(previous)previous.set(piece.work)
       else piece.previous=piece.work.slice()
     }else piece.previous=null

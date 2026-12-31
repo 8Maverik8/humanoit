@@ -26,12 +26,13 @@ export async function bake({body,model,state,items,template,fit,cuff,db,start,en
   // will be replaced by NeDO after all sections are joined.
   const garments=items.slice().reverse()
   // Run in order including the preceding settle and overlap samples.
-  const first=start-warm-overlap
+  const first=start-warm-overlap,motion={contactFps:fps}
   for(let i=first;i<end;i++){
     const t=i/fps
     const tools={...prepareContacts({items},layerFor,model),cuff,contactTime:(i-first)*1000/fps}
-    const frame=sim.step(actor.pose(i<0?length+t:t),state.dynamics,tools,t)
-    const {layers,registry,register}=garmentStack(),meshes=[]
+    const frame=sim.step(actor.forDynamics(i<0?length+t:t),state.dynamics,tools,t)
+    motion.contactFrame=i
+    const {layers,registry,register}=garmentStack(motion),meshes=[]
     for(const item of garments){
       let g=instances.get(item.id)
       if(!g){

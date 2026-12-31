@@ -1,3 +1,4 @@
+import {pngTexture} from '../clothing/texture-fixture.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {runEditorCommand} from '../../src/automation/editor.js'
@@ -5,6 +6,7 @@ import {normalizeWardrobe,packWardrobe} from '../../src/clothing/wardrobe.js'
 import {garmentPresets} from '../../src/clothing/atelier.js'
 import {meshPattern} from '../../src/clothing/pattern.js'
 import {garmentInput} from '../../src/clothing/nedo.js'
+import sleeves from '../../docs/shirt-sleeves.json' with {type:'json'}
 import {drapeKey} from '../../src/clothing/drape.js'
 
 function editor(t){
@@ -147,6 +149,21 @@ test('native sewing blocks validate without mutation and create editable project
   }
 })
 
+test('sleeve placement survives MCP preview, apply, project reload and readback',async t=>{
+  const {ctx,list,call,history}=editor(t)
+  const {version}=await list()
+  const args={version,pattern:sleeves}
+  const preview=await call('set_pattern',{...args,preview:true})
+  assert.equal(history.length,0)
+  const {id,vertices}=await call('set_pattern',args)
+  assert.equal(vertices,preview.vertices)
+  ctx.s.wardrobe=normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(ctx.s.wardrobe))))
+  const {pattern}=await call('read_pattern',{id},'control',{files:true})
+  assert.deepEqual(pattern.panels.map(p=>p.placement),['front','back','leftArm','rightArm'])
+  assert.equal(pattern.seams.length,12)
+  assert.equal(pattern.seams[6].b.start,1)
+})
+
 const apron=()=>({
   kind:'custom',spacing:25,
   panels:[
@@ -272,4 +289,35 @@ test('invalid sewing requests fail before editor changes or costly meshing',asyn
   await assert.rejects(call('set_pattern',{version,kind:'dress',regions:[{region:'invalid',fabric:'woven'}]}),/region/)
   assert.equal(history.length,0)
   assert.equal(ctx.s.wardrobe,undefined)
+})
+
+test('a sampler role change over budget rejects the whole edit and leaves the outfit usable',async t=>{
+  const {ctx,list,call,history}=editor(t)
+  const {added:id}=await call('wear_garment',{version:(await list()).version,preset:'sandTop'})
+  const {jersey,sleeves}=ctx.s.wardrobe.items[0].regions
+  const map=n=>pngTexture(4096,4096,n)
+  // Five mip chains plus one cutout and a small map fit. Six mip chains
+  // plus that same small map would exceed the cap without adding a URI.
+  Object.assign(jersey.material,{colorMap:map(1),normalMap:map(2),roughnessMap:map(3),
+    occlusionMap:map(4),opacityMap:map(5),opacity:1,opacityCutout:true})
+  Object.assign(sleeves.material,{normalMap:pngTexture(512,512),colorMap:map(6)})
+  const {version}=await list(),before=structuredClone(ctx.s)
+  for(const change of [
+    {region:'jersey',changes:[{group:'material',key:'color',value:'#123456'},{group:'material',key:'opacity',value:.5}]},
+    {region:'whole',changes:[{group:'material',key:'opacityCutout',value:false}]},
+    {region:'jersey',shader:'fineWoven'}
+  ]){
+    await assert.rejects(call('adjust_garment',{version,id,visible:false,...change}),/budget/)
+    assert.equal(history.length,1)
+    assert.deepEqual(ctx.s,before)
+    assert.equal((await list()).version,version)
+    assert.deepEqual(normalizeWardrobe(packWardrobe(ctx.s.wardrobe)),ctx.s.wardrobe)
+  }
+  // A valid edit must still commit once after rejection.
+  const next=await call('adjust_garment',{version,id,region:'jersey',changes:[
+    {group:'material',key:'opacityCutout',value:true},{group:'material',key:'color',value:'#123456'}
+  ]})
+  assert.notEqual(next.version,version)
+  assert.equal(history.length,2)
+  assert.equal(jersey.material.color,'#123456')
 })

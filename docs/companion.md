@@ -32,7 +32,7 @@ Everything Companion installs or downloads lives in one folder: `HUMANOIT_HOME` 
 | Folder | Contents |
 | --- | --- |
 | `Companion/<release>` | Installed releases |
-| `Tools` | Node.js downloaded by the install command when no compatible one is present |
+| `Tools` | Node.js downloaded when needed and any [Python installer archive](#if-the-python-installer-download-fails) you save here |
 | `PrivateAssets/Companion` | Character packages (`Packages`, `Imported`), saved connections (`connections.json`) and Nano Banana and Tripo job records (`hair-jobs`) |
 | `PrivateAssets/Epic`, `Speech`, `Motion`, `Models` | Local source packs and licensed models |
 | `Runtimes/safe-hair`, `Runtimes/cloth-bake`, `Runtimes/python` | Portrait hair runtime, cloth solvers and the Python that uv downloads for them |
@@ -88,9 +88,20 @@ Do not delete the data root itself. `PrivateAssets` holds your character package
 | Pattern garments on Intel Mac | Unavailable with the pinned [Warp distribution](https://pypi.org/project/warp-lang/1.18.0/#files). Other companion services work independently. |
 | Pattern garments on Windows x64 | Try Warp CUDA if a CUDA device is present. Otherwise use Warp CPU if its test succeeds. By default CUDA accelerates physics while the learned update runs on CPU. AMD and Intel GPUs currently use the CPU path. |
 | Voice | Local CPU inference using separately installed speech models and Python dependencies. |
+| Motion prompts | Companion passes each prompt to a [motion provider](prompted-motion.md) that you install and run on this computer. It includes no motion model. The local editor passes prompts on itself. |
 | 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, or CPU. The Mac fitting pass uses the CPU. |
-| Nano Banana and Tripo | The companion manages credentials and jobs locally. Generation sends prompts and images to Google or Tripo using the user's account and may cost money. |
+| Nano Banana, Meshy and Tripo | The companion manages credentials and jobs locally. Cloud requests can send prompts or images to the selected provider and incur charges on the user's account. |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
+
+### If the Python installer download fails
+
+Companion uses Astral’s uv to install a private Python for portrait hair and character conversion. If the **Downloading the Python installer** step fails, try saving the same archive through your browser.
+
+1. Use the exact GitHub download link in the error. For Windows x64 with uv 0.12.23, the file is [uv-x86_64-pc-windows-msvc.zip](https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-pc-windows-msvc.zip). Keep the original filename and leave the archive packed.
+2. Create the folder shown in the error. For this version on Windows, enter `%USERPROFILE%\Humanoit` in File Explorer and create `Tools\uv-0.12.23` there. On macOS and Linux the default folder is `~/Humanoit/Tools/uv-0.12.23`. If you set `HUMANOIT_HOME`, use that folder in place of `~/Humanoit`.
+3. Copy the archive there and retry the original setup. For hair, review the terms and choose **Download** again. Companion checks the exact file size and SHA-256 before unpacking a temporary copy. If the file is incomplete or for another platform, replace it or remove it to resume automatic downloads.
+
+Only the installer download is skipped. Python, the required packages and any models still need a connection. You can delete the archive after setup. Leave your system Python and Node settings unchanged.
 
 ### Optional models and solvers
 
@@ -118,11 +129,13 @@ In the Clothing inspector, check the fit and device on the garment itself. **Met
 
 **Voice** requires `~/Humanoit/PrivateAssets/Speech`. The public installer neither includes the required `face.bin` face-control mapping nor provides a tool to generate it from MetaHuman DNA. Without the mapping, Voice is unavailable even when the editor is fully installed. If you already have the mapping, also provide the licensed `epic/Source/MetaHumanSpeech2Face/Private/DataDefs.h` and the audio encoder and animation decoder assets under `epic/data`. Install [the requirements](../scripts/speech/requirements.txt) in `Speech/.venv`. A short silence sample verifies the actual mapping and output. The bundle excludes private models and licensed packs.
 
-**AI services** use **Settings → Integrations → Nano Banana** or **Tripo**. The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
+**AI services** use **Settings → Integrations → Nano Banana**, **Meshy**, or **Tripo**. The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
+
+**Generate 3D Hair** still runs SAFE-Hair locally. To try a cloud mesh instead, enable Meshy and save your API key in **Settings → Integrations → Meshy**. Review a single image showing just the hairstyle, choose **Generate mesh with Meshy**, and confirm that you want to send the image and use your Meshy credits. Companion uses Meshy Image to 3D v2 with the `latest` geometry model and imports the untextured GLB through the existing mesh import flow. **Resume Meshy job** checks a saved job without submitting another. Earlier Tripo jobs can still be resumed separately.
 
 ## Shared architecture
 
-The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
+The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. It passes motion prompts to one port on this computer. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
 
 The [browser client](../src/platform/web/companion.js) waits for explicit use. An unpaired status request reveals the service identifier, protocol and support for remembering connections. Approval is a separate, non-embeddable loopback window. It validates the requested origin and uses a single-use challenge. The page verifies the popup, its origin and a random nonce. The grant is bound to the exact editor origin. The popup explicitly states when the grant can survive restarts. For a remembered connection, Companion stores the origin and a SHA-256 hash of the token in `~/Humanoit/PrivateAssets/Companion/connections.json`. This browser keeps the encrypted token in the site’s IndexedDB and checks it with Companion before use. Turning off remembering removes both saved records and leaves a temporary session in memory. Temporary sessions end on disconnect, page exit, Companion restart or after twelve hours. URLs and projects never include the grant. Approval grants the trusted editor access to all companion services, including provider settings. It does not authorize an MCP assistant to use them.
 
@@ -189,3 +202,9 @@ To repeat the browser test with a trusted extracted native package, set `HUMANOI
 ### Public release work
 
 The optional native Mac builds use ad hoc signatures. Complete [Developer ID signing and notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and test on clean Macs before distributing those launchers. The Windows package is a portable developer build. Verify setup, CPU and CUDA execution on Windows and prepare a signed launcher before a general release. Repeat the approval and download tests on the actual HTTPS origin. Complete the [asset and license review](../LICENSES.md) before publishing.
+
+## Community extension recipes
+
+The independent [Humanoit Plugin Suite](https://github.com/grtninja/Humanoit-Plugin-Suite) catalog organizes optional external tools by workflow: garment patterns and cloth, fit validation, hair, materials, rigging, motion, and local asset management. Its manifest distinguishes documented upstream dependencies from prospective adapters and research-only references.
+
+This is a community resource, not an official plugin loader or a claim of compatibility for every entry. Verify licenses and versions before using external tools; the catalog does not distribute private character assets or model weights. Existing Humanoit and Companion setup remains unchanged.

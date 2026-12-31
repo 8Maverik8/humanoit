@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {PlaneGeometry,Group,Mesh} from 'three'
 import {topology} from '../../src/math/mesh.js'
 import {solveLayerContact} from '../../src/clothing/garment-contact.js'
+import {applyContact} from '../../src/clothing/garment-contact-constraints.js'
+import {layerTree} from '../../src/clothing/cloth-contact.js'
 import {createGarmentSurface,createLayerRegistry} from '../../src/clothing/garment-layers.js'
 function clearShorts(piece,layers){
   const target=createGarmentSurface(piece,{directions:piece.normal,topology:piece.topo})
@@ -87,17 +89,26 @@ test('coincident seam vertices stay welded without changing topology or normals'
   boundedEdges(target,before)
   t.diagnostic(`seamGapMm=${Math.abs(target.positions[2]-target.positions[11])*1000}; liftMm=${target.positions[2]*1000}`)
 })
-test('opposing seam normals and a pinned seam do not separate',()=>{
-  for(const pinned of [false,true]){
-    const target=splitSeam(),before=target.positions.slice()
-    if(pinned){target.mobility=new Uint8Array([1,1,1,0,1,1])}
-    else for(let j=11;j<18;j+=3)target.directions[j]=-1
-    solveLayerContact(target,[smallCollider()])
-    assert.deepEqual(target.positions.slice(0,3),target.positions.slice(9,12))
-    assert.equal(target.positions[2],0)
-    if(!pinned)assert.deepEqual(target.positions.slice(9),before.slice(9),'opposing panel must not inherit seam lift')
-    boundedEdges(target,before)
+test('opposite-facing copies of a free seam follow the measured contact vector together',()=>{
+  const target=splitSeam(),before=target.positions.slice()
+  for(let j=11;j<18;j+=3)target.directions[j]=-1
+  const original=target.directions.slice()
+  solveLayerContact(target,[smallCollider()])
+  for(const [a,b] of [[0,3],[1,5]]){
+    assert.deepEqual(target.positions.slice(a*3,a*3+3),target.positions.slice(b*3,b*3+3))
+    assert.ok(Math.abs(target.positions[3*a+2]-.022)<1e-7,'both copies must clear the 20 mm trim plus 2 mm gap')
   }
+  assert.ok(target.positions[14]>=0,'the return must not move inward along its reversed shading normal')
+  assert.deepEqual(target.directions,original)
+  boundedEdges(target,before)
+})
+test('a single pin holds both copies of a split seam',()=>{
+  const target=splitSeam(),before=target.positions.slice()
+  target.mobility=new Uint8Array([1,1,1,0,1,1])
+  solveLayerContact(target,[smallCollider()])
+  assert.deepEqual(target.positions.slice(0,3),before.slice(0,3))
+  assert.deepEqual(target.positions.slice(9,12),before.slice(9,12))
+  boundedEdges(target,before)
 })
 test('a centroid hit and smoothing do not lift a vertex along an opposing normal',()=>{
   const target=splitSeam(),before=target.positions.slice()
@@ -106,8 +117,10 @@ test('a centroid hit and smoothing do not lift a vertex along an opposing normal
   assert.equal(target.positions[5],0)
   boundedEdges(target,before)
 })
-test('a short edge with diverging correction directions stays bounded across both rounds',()=>{
-  const target=splitSeam(),before=target.positions.slice()
+for(const mm of [3,3.24])test('a '+mm+' mm edge with diverging correction directions stays bounded under load',()=>{
+  const target=splitSeam()
+  target.positions[3]=target.positions[15]=mm/1000
+  const before=target.positions.slice()
   target.directions[3]=.9;target.directions[5]=.436
   const collider={positions:new Float32Array([-.1,-.1,.02,.1,-.1,.02,.1,.1,.02,-.1,.1,.02]),
     indices:new Uint32Array([0,1,2,0,2,3])}
@@ -129,6 +142,22 @@ test('motion history stays bounded and resets when a collider layer is replaced'
   target.positions.set(base)
   collider.layerVersion='replacement'
   for(let i=2;i<collider.positions.length;i+=3)collider.positions[i]=-.03
+  solveLayerContact(target,[collider],{preview})
+  assert.deepEqual(target.positions,base)
+})
+test('an edit at a paused motion frame must not accumulate or retain earlier lift',()=>{
+  const target=splitSeam(),base=target.positions.slice(),collider=smallCollider()
+  const preview={contactFrame:5,contactFps:30}
+  solveLayerContact(target,[collider],{preview})
+  const lifted=target.positions.slice()
+  assert.ok(lifted[2]>.02)
+  for(let j=0;j<4;j++){
+    target.positions.set(base)
+    solveLayerContact(target,[collider],{preview})
+    assert.deepEqual(target.positions,lifted)
+  }
+  for(let j=2;j<collider.positions.length;j+=3)collider.positions[j]=-.03
+  target.positions.set(base)
   solveLayerContact(target,[collider],{preview})
   assert.deepEqual(target.positions,base)
 })
@@ -158,4 +187,79 @@ test('registry snapshots invalidate on collider edits, replacement, order and vi
   const unversioned={...surface(),geometryVersion:undefined}
   registry.beginFrame();registry.register([unversioned])
   assert.equal(registry.matches(registry.snapshot()),false)
+})
+
+function coarseFace(){
+  const positions=new Float32Array([-.006,-.004,0,.006,-.004,0,0,.008,0])
+  const indices=new Uint32Array([0,1,2]),directions=new Float32Array([0,0,1,0,0,1,0,0,1])
+  return {positions,indices,directions,topology:topology(3,indices)}
+}
+function trim(x,y,z){
+  const g=new PlaneGeometry(.001,.001).translate(x,y,z)
+  return {positions:g.attributes.position.array,indices:g.index.array}
+}
+test('a 1 mm trim touching only the midpoint of an open edge lifts both ends',()=>{
+  const target=coarseFace(),before=target.positions.slice()
+  solveLayerContact(target,[trim(0,-.004,.008)])
+  for(const j of [2,5])assert.ok(Math.abs(target.positions[j]-.010)<1e-7)
+  boundedEdges(target,before)
+})
+test('a trim crossing a face in one 30 Hz step leaves a transient contact on that face',()=>{
+  const target=coarseFace(),before=target.positions.slice(),collider=trim(-.010,0,.008)
+  const preview={contactFrame:0,contactFps:30}
+  solveLayerContact(target,[collider],{preview})
+  assert.deepEqual(target.positions,before)
+  for(let j=0;j<collider.positions.length;j+=3)collider.positions[j]+=.020
+  const final=collider.positions.slice()
+  preview.contactFrame++
+  solveLayerContact(target,[collider],{preview})
+  for(const j of [2,5,8])assert.ok(target.positions[j]>.007&&target.positions[j]<.010)
+  assert.deepEqual(collider.positions,final)
+  boundedEdges(target,before)
+  target.positions.set(before)
+  preview.contactFrame+=3
+  solveLayerContact(target,[collider],{preview})
+  assert.deepEqual(target.positions,before,'a seek must clear the stale crossing')
+})
+
+test('a thin triangle must not flip even if its edges remain within the length bound',()=>{
+  const positions=new Float32Array([-.003,0,0,.003,0,0,0,.0001,0]),before=positions.slice()
+  const indices=new Uint32Array([0,1,2]),directions=new Float32Array([0,-1,0,0,-1,0,0,-1,0])
+  const target={positions,indices,directions,topology:topology(3,indices)}
+  applyContact(target,{},new Float32Array([0,0,.0002]))
+  assert.ok(positions[7]>positions[1],'the apex must remain on its original side of the base')
+  boundedEdges(target,before)
+})
+
+test('an opposing skin surface protects only its local patch of a connected garment',()=>{
+  const fabric=new PlaneGeometry(.12,.02,24,4)
+  const support=new PlaneGeometry(.14,.04).translate(0,0,.006)
+  const wall=new PlaneGeometry(.015,.04).rotateY(Math.PI).translate(-.045,0,.004)
+  const target=createGarmentSurface({geometry:fabric},{directions:fabric.attributes.normal.array})
+  const before=target.positions.slice()
+  solveLayerContact(target,[createGarmentSurface({geometry:support})],{skin:layerTree(createGarmentSurface({geometry:wall}))})
+  const p=fabric.attributes.position
+  assert.ok(Math.abs(p.getZ(53))<1e-7,'the garment cannot go through the opposing skin surface')
+  assert.ok(Math.abs(p.getZ(71)-.008)<1e-7,'the distant end must retain its full clearance')
+  boundedEdges(target,before)
+})
+
+test('oblique contact probes and unoriented edge checks agree with ordinary directed sweeps',()=>{
+  const plane=new PlaneGeometry(.2,.16,18,16)
+  const tree=layerTree(createGarmentSurface({geometry:plane}))
+  let hits=0
+  for(let i=0;i<64;i++){
+    const x=.12*Math.sin(2*i),y=.09*Math.cos(3*i),z=.009
+    const dx=.021*Math.cos(i+.3),dy=.017*Math.sin(i+.2),dz=-.025
+    const front=tree.sweep(x,y,z,dx,dy,dz,0)
+    assert.equal(tree.sweep(x,y,z,dx,dy,dz,0,null,'probe'),front)
+    assert.equal(tree.sweep(x+dx,y+dy,z+dz,-dx,-dy,-dz,0),1)
+    const reverse=tree.sweep(x+dx,y+dy,z+dz,-dx,-dy,-dz,0,null,'edge')
+    if(front===1)assert.equal(reverse,1)
+    else{
+      hits++
+      assert.ok(Math.abs(front+reverse-1)<1e-7)
+    }
+  }
+  assert.ok(hits>0&&hits<64,'exercise both hits and misses')
 })

@@ -70,7 +70,7 @@ export function reviewFrame({body,model,s},nodeId){
   return {...model,...frame,digits,seated:false,normals:normals(frame.positions,body.triangles)}
 }
 
-async function isolated(ctx,nodeId,check){
+async function isolated(ctx,nodeId,check,inspectHair){
   const {body,s,stage}=ctx
   if(body?.engine!=='epic'||!ctx.model?.rest?.positions)
     throw new CommandError('Load a fitted Creator character before capturing this comparison.')
@@ -114,12 +114,12 @@ async function isolated(ctx,nodeId,check){
     }
     check()
     let portrait
-    if(nodeId==='head'||nodeId==='hair'){
+    if(nodeId==='head'||nodeId==='hair'||nodeId==='variation'){
       const joint=body.jointNames.indexOf('head')
       if(joint<0)throw new CommandError('Check the fitted head before capturing this comparison.')
       const center=new Vector3().fromArray(frame.joints,3*joint)
       const long=look.groom?.cut==='cascade'
-      const span=nodeId==='head'?.38:long?.65:.51
+      const span=nodeId==='hair'?(long?.65:.51):.38
       center.y+=.052-(span-.38)/2
       center.z+=.024
       portrait={center,span}
@@ -127,7 +127,10 @@ async function isolated(ctx,nodeId,check){
     const light=makeLight(scene)
     try{
       light.setMood('daylight')
-      const result=await reviewFrames(stage.renderer,scene,figure,nodeId,portrait,pipeline)
+      const inspect=nodeId==='hair'&&inspectHair
+        ?view=>inspectHair({...view,studio:figure.studio,look,frame})
+        :undefined
+      const result=await reviewFrames(stage.renderer,scene,figure,nodeId,portrait,pipeline,inspect)
       check()
       return result
     }finally{light.dispose()}
@@ -138,7 +141,7 @@ async function isolated(ctx,nodeId,check){
 }
 
 export async function captureBranch(ctx,nodeId,options){
-  if(!['head','hair','body','clothing'].includes(nodeId))
+  if(!['head','hair','body','clothing','variation'].includes(nodeId))
     throw new CommandError('Choose Body, Head, Hair or Clothing for a review capture.')
   const {signal,guard}=options
   const {origin,s,stage,model,body}=ctx
@@ -159,5 +162,5 @@ export async function captureBranch(ctx,nodeId,options){
     if(nodeId==='clothing')checkOutfit(ctx)
   }
   check()
-  return isolated(ctx,nodeId,check)
+  return isolated(ctx,nodeId,check,options.inspectHair)
 }

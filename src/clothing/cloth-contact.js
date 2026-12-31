@@ -222,8 +222,15 @@ function treeFor(surface){
   // Sweep a stitch from its fitted position through (dx,dy,dz). An entry
   // face stops the motion even if the endpoint has already passed right
   // through a thin limb. Ignore exits through the stitch's own support.
-  function sweep(x,y,z,dx,dy,dz,margin,supportNormal){
+  // A final garment edge is unoriented. Check either winding in one
+  // traversal when looking for any crossing, without changing stitch sweeps.
+  function sweep(x,y,z,dx,dy,dz,margin,supportNormal,mode){
     tree.slide=0
+    // Long oblique probes have a much larger enclosing box than the ray.
+    // Clip the segment to candidate nodes before descending either branch.
+    const tight=mode==='probe'&&dx&&dy&&dz
+    const ix=tight?1/dx:0,iy=tight?1/dy:0,iz=tight?1/dz:0
+    const nearX=dx<0?3:0,nearY=dy<0?4:1,nearZ=dz<0?5:2
     const x0=x+min(0,dx),x1=x+max(0,dx),y0=y+min(0,dy),y1=y+max(0,dy),z0=z+min(0,dz),z1=z+max(0,dz)
     let top=1,travel=1
     stack[0]=0
@@ -231,6 +238,11 @@ function treeFor(surface){
       const node=stack[--top],off=6*node
       if(x1<bounds[off]||y1<bounds[off+1]||z1<bounds[off+2]||
         x0>bounds[off+3]||y0>bounds[off+4]||z0>bounds[off+5])continue
+      if(tight){
+        const enter=max((bounds[off+nearX]-x)*ix,(bounds[off+nearY]-y)*iy,(bounds[off+nearZ]-z)*iz)
+        const exit=min((bounds[off+3-nearX]-x)*ix,(bounds[off+5-nearY]-y)*iy,(bounds[off+7-nearZ]-z)*iz,travel)
+        if(enter>exit+1e-10)continue
+      }
       const a=left[node],b=right[node]
       if(a>0){stack[top++]=a;stack[top++]=b;continue}
       for(let i=-a;i<b;i++){
@@ -238,14 +250,15 @@ function treeFor(surface){
         const bx=p[k]-p[j],by=p[k+1]-p[j+1],bz=p[k+2]-p[j+2]
         const cx=p[l]-p[j],cy=p[l+1]-p[j+1],cz=p[l+2]-p[j+2]
         const nx=by*cz-bz*cy,ny=bz*cx-bx*cz,nz=bx*cy-by*cx
-        const inward=-(nx*dx+ny*dy+nz*dz)
+        const facing=-(nx*dx+ny*dy+nz*dz)
+        const sign=mode==='edge'&&facing<0?-1:1,inward=sign*facing
         if(inward<=1e-15)continue
         const rx=x-p[j],ry=y-p[j+1],rz=z-p[j+2]
-        const plane=rx*nx+ry*ny+rz*nz
+        const plane=(rx*nx+ry*ny+rz*nz)*sign
         if(plane<0||plane>inward)continue
-        const u=rx*(dy*cz-dz*cy)+ry*(dz*cx-dx*cz)+rz*(dx*cy-dy*cx)
+        const u=(rx*(dy*cz-dz*cy)+ry*(dz*cx-dx*cz)+rz*(dx*cy-dy*cx))*sign
         if(u<0||u>inward)continue
-        const v=dx*(ry*bz-rz*by)+dy*(rz*bx-rx*bz)+dz*(rx*by-ry*bx)
+        const v=(dx*(ry*bz-rz*by)+dy*(rz*bx-rx*bz)+dz*(rx*by-ry*bx))*sign
         if(v<0||u+v>inward)continue
         const length=sqrt(nx*nx+ny*ny+nz*nz)
         if(supportNormal){

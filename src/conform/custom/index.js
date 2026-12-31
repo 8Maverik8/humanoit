@@ -4,10 +4,12 @@ import {deform} from '../../epic/shape.js'
 import {updateHelpers} from '../../epic/bind.js'
 import {packModel} from '../fit-runtime.js'
 import {prepareFit,pins,geometry} from './config.js'
-import {scanMasks} from './regions.js'
+import {scanMasks,decodeScanPasses} from './regions.js'
+import {buildScanPasses} from '../../character/scan-program.js'
 import {faceVertexCount,maskNames} from './presets.js'
 import {packViews} from './camera.js'
 import {instantiateCustom} from './runtime.js'
+import {seatScanMouth} from './dental.js'
 export {alignCustom,customDefaults,refinementDefaults,scheduleKeys,faceDefaults,faceScheduleKeys,cameraScheduleKeys} from './config.js'
 export {cameraForScan,projectScanPoint} from './camera.js'
 export {exportPosedBodyDNA} from './posed.js'
@@ -55,9 +57,10 @@ async function background(init){
 }
 async function create(b){
   let masks
-  if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
+  if(b.scanProgram===1)masks=buildScanPasses(b,faceVertexCount,maskNames)
+  else if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
     const {inventory,converted}=await import('../../character/compatibility.js')
-    masks=(await inventory()).passes?new Uint8Array((await converted('passes')).masks.slice().buffer)
+    masks=(await inventory()).passes?new Uint8Array(decodeScanPasses(await converted('passes'),b.vertexCount,maskNames).buffer)
       :scanMasks(b,faceVertexCount,maskNames)
   }else masks=await readRuntime('epic/custom-masks.bin')
   const init={masks,model:packModel(b)}
@@ -131,9 +134,12 @@ async function run(b,cfg,options,app){
     face=structuredClone(old.face)
     const p=face.snapshot.head
     // The canonical snapshot already contains the old per-vertex detail.
-    // Replace it while retaining the original joints, eyes and 22 regions.
+    // Replace it while retaining the original eyes and 22 regions.
     for(let j=0;j<p.length;++j)
       p[j]+=(vertexDeltasCm[j]-old.vertexDeltasCm[j])+(seamDeltasCm[j]-old.seamDeltasCm[j])
+    // Refine can resume a snapshot made before the dental check existed.
+    if(!b.head)await b.enableHead()
+    if(seatScanMouth(b.head,b.head.binding(),face.snapshot))face.diagnostics.dentalReseated=true
     diagnostics.faceSolved=true;diagnostics.faceRetained=true;diagnostics.face=face.diagnostics
   }
   return {variant:cfg.variant,prior,raw,scale,translationCm,gui,pose,diagnostics,face,faceDeltaCm,
@@ -150,7 +156,7 @@ async function faceFit(b,solved,cfg){
     if(!b.enableHead)throw Error('The custom face pass requires the matching head archive.')
     await b.enableHead()
   }
-  const base=b.head.neutral(),snapshot={},templateFit=[]
+  const base=b.head.binding(),snapshot={},templateFit=[]
   let offset=0
   for(const [part,count] of [['joints',870],['head',24049],['teeth',4246],['eyeLeft',770],['eyeRight',770]]){
     const out=new Float32Array(3*count)
@@ -172,6 +178,7 @@ async function faceFit(b,solved,cfg){
   for(let i=0;i<pins;++i)if(cfg.keypoints[4*i]<24049)++keypoints
   const diagnostics={regions:22,modes:1198,keypoints,iterations:solved.passes.find(p=>p.stage==='Face')?.iterations??0,
     initialMm:info[28],initialPinMm:keypoints?info[29]:null,fitMm:info[30],pinMm:keypoints?info[31]:null}
+  if(seatScanMouth(b.head,base,snapshot))diagnostics.dentalReseated=true
   return {snapshot,templateFit,diagnostics}
 }
 /**

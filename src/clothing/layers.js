@@ -9,12 +9,12 @@ import {createLoose} from './loose.js'
 export {underLayer} from './definitions.js'
 
 // Live editing and the Dynamic worker use the same layer constructors.
-export function createLayer(body,item,frame,layer,identity,refresh,prepared){
+export function createLayer(body,item,frame,layer,identity,refresh,prepared,backgroundFit=false){
   switch(surfaceFamily(item)){
     case 'jewelry':return createJewelry(body,identity)
     case 'couture':return createCouture(body,item,identity,refresh)
     case 'loose':return createLoose(body,item,frame,{refresh,layer,identity})
-    case 'tailored':return createTailored(body,item,{refresh,identity,prepared})
+    case 'tailored':return createTailored(body,item,{refresh,identity,prepared,backgroundFit})
     case 'fitted':return createFitted(body,item,{refresh})
     default:throw Error('Unknown garment surface.')
   }
@@ -22,8 +22,8 @@ export function createLayer(body,item,frame,layer,identity,refresh,prepared){
 
 // Keep the native cloth stack for fitted shells and NeDO. The display
 // surfaces also include garments without a simulation mesh.
-export function garmentStack(){
-  const layers=[],registry=createLayerRegistry()
+export function garmentStack(motion){
+  const layers=[],registry=createLayerRegistry(motion)
   function register(instance,item){
     if(instance.cloth)layers.push(instance.cloth)
     const group=instance.group

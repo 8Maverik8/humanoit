@@ -2,6 +2,7 @@
 // interval is in flight. The first key beyond each interval permits smooth
 // interpolation without requiring a second worker to finish first.
 import {takeTrack,bakeFaceKeys} from './take.js'
+import {faceReference,refitPreviewFace} from './preview-face.js'
 import {openBake} from '../dynamics/cache.js'
 import {Vector3} from 'three'
 import {poseFromFit} from '../head/index.js'
@@ -26,20 +27,24 @@ export async function sittingSection(input){
   }
   const cached=take?.bytes&&openBake(take.bytes,model,body)
   const actor=cached?{pose:cached.sample}:animateIdentity(body,model,state,clip,{ground:false,faceTrack:take?!!take.raw:!state.sittingBodyOnly})
-  const bakeFace=take&&bakeFaceKeys(input)
+  const bakeFace=take?.raw&&take.stride!==1&&bakeFaceKeys(take,refitPreviewFace(input,faceReference(model,body)))
   const sim=createDynamics(body,model),instances=new Map()
   const layerFor=id=>instances.get(id)
   const garments=items.slice().reverse(),encode=encodePreview()
   const bands=fittedBandKeys({items})
   const fps=clip.fps/stride
+  const sample=take?.physics&&!cached?actor.forDynamics:actor.pose
+  let motion
   function dress(time,reset){
-    const pose=actor.pose(time,reset)
+    const pose=sample(time,reset)
     const tools=cached?null:{...state.controls,...prepareContacts({items},layerFor,model),cuff,contactTime:time*1000}
     // The captured feet already contain their own support and pressure.
     // The standing stance pass would put them back on the floor.
     if(reset)sim.reset()
     const frame=cached?pose:take?.physics?sim.step(pose,state.dynamics,tools,time):sim.garments(pose,state.dynamics,tools)
-    const {layers,registry,register}=garmentStack(),meshes=[]
+    if(reset)motion={contactFrame:0,contactFps:fps}
+    else motion.contactFrame++
+    const {layers,registry,register}=garmentStack(motion),meshes=[]
     for(const item of garments){
       let g=instances.get(item.id)
       if(!g){
