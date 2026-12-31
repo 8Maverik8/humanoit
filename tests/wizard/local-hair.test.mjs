@@ -61,7 +61,10 @@ test('missing setup, hidden research and incomplete previews cannot start a fitt
 
 test('revocation and changes to project or hair block replacement',async t=>{
   const {options,controller,ctx}=fixture(t)
-  for(const change of [()=>ctx.origin={},()=>ctx.s.look.hairColor='#ff0000',()=>controller.abort()]){
+  ctx.s.attachments={groomHair:{id:'strands'},groomSkin:{id:'head'}}
+  ctx.s.look.grooms={hair:{width:100}}
+  for(const change of [()=>ctx.origin={},()=>ctx.s.look.hairColor='#ff0000',
+    ()=>ctx.s.look.grooms.hair.width=150,()=>ctx.s.attachments.groomSkin.id='other',()=>controller.abort()]){
     options.onProgress=text=>{if(text.startsWith('Binding'))change()}
     await assert.rejects(fitHair(options),/changed|aborted/)
     assert.equal(ctx.undo.length,0)

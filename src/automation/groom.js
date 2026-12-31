@@ -11,6 +11,7 @@ import {digest} from '../platform/web/projects.js'
 import {CommandError} from './errors.js'
 import {commitCurl,curlStroke} from '../hair-studio/lock-curl.js'
 import {settingNames} from './groom-protocol.js'
+import {importedGroomInputs,removeGroom} from '../hair-studio/groom/project.js'
 
 const zones=['all','fringe','sides','back']
 const revisions=new WeakMap()
@@ -19,7 +20,7 @@ const revisions=new WeakMap()
 // archives or brush history to the assistant to implement optimistic edits.
 function revision({s}){
   const {hair,hairColor,groom,head,showHair}=s.look
-  const key=JSON.stringify([hair,hairColor,groom,head,showHair,s.attachments.groom?.id])
+  const key=JSON.stringify([hair,hairColor,groom,head,showHair,s.attachments.groom?.id,importedGroomInputs(s)])
   if(revisions.get(s)?.key!==key)revisions.set(s,{key,id:crypto.randomUUID()})
   return revisions.get(s).id
 }
@@ -27,16 +28,19 @@ function revision({s}){
 function current(ctx){
   const {look,attachments}=ctx.s
   const studio=ctx.stage.figure.studio
-  const groom=look.hair==='studio'?look.groom:null
+  // Imported hair replaces the hairstyle, which then has nothing to edit.
+  const imported=!!attachments.groomHair
+  const groom=look.hair==='studio'&&!imported?look.groom:null
   const editable=groom&&!groom.pending
   const bounds=editable&&groom.strandOnly&&studio.asset?.fibers&&cutBounds(studio.asset)
   const values=editable&&{...settings(groom.cut),...detailDefaults,strandDetail:false,...groom}
   return {
-    revision:revision(ctx),groups:groom?.lockGroups?.map(g=>g.name)??[],cut:groom?.cut??look.hair,visible:look.hair==='studio'?!!studio.root.visible:
+    revision:revision(ctx),groups:groom?.lockGroups?.map(g=>g.name)??[],cut:imported?'imported':groom?.cut??look.hair,
+    visible:imported?!!ctx.stage.figure.grooms?.view('hair')?.mesh.visible:look.hair==='studio'?!!studio.root.visible:
       look.hair!=='none'&&look.showHair!==false&&(!look.head||look.head==='none'||look.clothing===false),
-    color:look.hair==='none'?null:look.hairColor,
+    color:look.hair==='none'&&!imported?null:look.hairColor,
     trim:bounds&&bounds.max>bounds.min?{mm:(groom.endHeight??bounds.min)-bounds.min,maxMm:bounds.max-bounds.min}:null,
-    researchOnly:researchHair(groom,studio.asset,attachments.groom?.id),
+    researchOnly:!imported&&researchHair(groom,studio.asset,attachments.groom?.id),
     settings:editable?Object.fromEntries(settingNames.map(key=>[key,values[key]])):null,
     zones:Object.fromEntries(zones.slice(1).map((zone,i)=>[zone,editable?{...groom.zones[i+1]}:{}]))
   }
@@ -107,6 +111,7 @@ async function apply(ctx,choice,expected,{signal,guard,progress}){
     Object.assign(next.look,{hair:'none',showHair:true})
     delete next.look.groom
     delete next.attachments.groom
+    removeGroom(next)
   }else{
     setHairStyle(next,style)
     // The library UI normally removes headwear. A hair edit should not
@@ -135,7 +140,7 @@ function combStroke(studio,zone,{deltaMm,t,side}){
 
 function groom(ctx,{changes,comb,zone,trimMm}){
   const {look,attachments}=ctx.s
-  if(look.hair!=='studio'||!look.groom||look.groom.pending)
+  if(look.hair!=='studio'||!look.groom||look.groom.pending||attachments.groomHair)
     throw new CommandError('Apply a finished Hair Studio style first.')
   const next=structuredClone(look.groom)
   const index=zones.indexOf(zone)
