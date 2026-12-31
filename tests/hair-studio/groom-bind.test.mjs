@@ -246,6 +246,8 @@ test('the skin file keeps the positions and refuses damage and another head',()=
   refuse(4,2,/version/)
   refuse(8,3,/does not match this head/)
   refuse(16,NaN,/position/,'setFloat32')
+  assert.throws(()=>encodeSkin(Float32Array.of(1,2)),/length/)
+  assert.throws(()=>encodeSkin(Float32Array.of(0,NaN,0)),/position/)
   assert.throws(()=>decodeSkin(bytes),/does not match this head/)
   assert.throws(()=>decodeSkin(bytes.subarray(0,bytes.length-1),2),/length/)
   assert.throws(()=>decodeSkin(bytes.subarray(0,8),2),/Invalid groom skin file/)

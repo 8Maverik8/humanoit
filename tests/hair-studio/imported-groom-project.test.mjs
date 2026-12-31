@@ -217,7 +217,10 @@ test('the assistant removes imported hair with the hairstyle',async()=>{
   ctx.s.look.grooms={hair:{width:90}}
   const next=(await run(ctx,'humanoit_list_hairstyles',{},options)).current
   assert.notEqual(next.revision,current.revision)
-  await run(ctx,'humanoit_apply_hairstyle',{expected:next.revision,id:'none'},options)
+  ctx.s.attachments.groomSkin=file('other','3')
+  await assert.rejects(run(ctx,'humanoit_apply_hairstyle',{expected:next.revision,id:'none'},options),/Hair changed/)
+  const latest=(await run(ctx,'humanoit_list_hairstyles',{},options)).current
+  await run(ctx,'humanoit_apply_hairstyle',{expected:latest.revision,id:'none'},options)
   assert.deepEqual([ctx.s.look.hair,ctx.s.attachments],['none',{}])
   assert.equal(Object.hasOwn(ctx.s.look,'grooms'),false)
 })
@@ -422,9 +425,9 @@ test('the assistant cannot export a model with imported hair',async t=>{
 
 // The hash was taken from the module before imported hair existed.
 test('the apparel fingerprint changes only with imported hair',async()=>{
-  const stamp=async(attachments,grooms)=>{
+  const stamp=async(attachments,grooms,look={})=>{
     const s={engine:'epic',preset:'neutral',attachments,
-      look:{clothing:false,hair:'bun',hairColor:'#523120',...(grooms&&{grooms})},wardrobe:{items:[]}}
+      look:{clothing:false,hair:'bun',hairColor:'#523120',...(grooms&&{grooms}),...look},wardrobe:{items:[]}}
     const binding=apparelBindings({s},{previews:{outputs:{'dressed-front':'f','dressed-side':'s'}}})
     return (await binding({id:'clothing'})).stamp
   }
@@ -434,6 +437,10 @@ test('the apparel fingerprint changes only with imported hair',async()=>{
   assert.notEqual(hair,plain)
   assert.notEqual(await stamp({groomHair:file('h','b')}),hair)
   assert.notEqual(await stamp({groomHair:file('h')},{hair:{width:120}}),hair)
+  const visible=await stamp(pair(),settings())
+  assert.notEqual(await stamp({...pair(),groomSkin:file('other','3')},settings()),visible)
+  assert.notEqual(await stamp(pair(),settings(),{showHair:false}),visible)
+  assert.notEqual(await stamp(pair(),settings(),{animeFace:true}),visible)
 })
 
 test('review framing includes visible imported hair',t=>{
@@ -479,6 +486,11 @@ test('a saved project keeps both files, and one without them gains nothing',asyn
   assert.equal(Object.hasOwn(normalizeProject(orphan).look,'grooms'),false)
   for(const [slot,item] of Object.entries(pair()))
     assert.throws(()=>normalizeProject({...fixture(),attachments:{[slot]:item}}),/incomplete/,slot)
+  const stale={...fixture(),attachments:pair(),look:{hair:'none',hairCover:{},nativeHair:true}}
+  const restored=normalizeProject(stale)
+  assert.equal(restored.look.nativeHair,undefined)
+  assert.equal(groomExportBlock(restored,'glb'),groomExportMessage)
+  assert.throws(()=>normalizeProject({...stale,engine:'momentum'}),/Imported hair needs the MetaHuman body/)
   assert.throws(()=>normalizeProject({...fixture(),look:{grooms:{hair:{gloss:1}}}}),/groom settings/)
   const bytes=strands(),skin=encodeSkin(Float32Array.of(0,1.6,0)),state=fixture()
   state.attachments.groomHair=await saveAsset(bytes,'hair.hgr')

@@ -8,6 +8,13 @@ export const groomSlots={hair:'groomHair'}
 export const groomSkin='groomSkin'
 export const groomDefaults={width:100}
 
+// Keep these inputs local when checking pending edits and review evidence.
+// The same strands can sit differently on a different reference skin.
+export function importedGroomInputs({attachments,look}){
+  const id=attachments?.[groomSlots.hair]?.id
+  if(id)return [id,attachments[groomSkin]?.id,look?.grooms]
+}
+
 export const groomExportMessage=
   'Imported hair cannot be exported in a model yet. Turn off Show hair, remove it in Hair, or save the project.'
 

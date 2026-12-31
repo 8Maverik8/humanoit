@@ -12,7 +12,13 @@ const magic=0x4b534748 // 'HGSK'
 const version=1,header=12
 const maxCoordinate=10
 
+function checkPositions(positions){
+  for(const v of positions)if(!(Math.abs(v)<=maxCoordinate))throw Error('Invalid groom skin position')
+}
+
 export function encodeSkin(positions){
+  if(!positions.length||positions.length%3)throw Error('Invalid groom skin length')
+  checkPositions(positions)
   const bytes=new Uint8Array(header+4*positions.length)
   const head=new DataView(bytes.buffer)
   head.setUint32(0,magic,true)
@@ -23,15 +29,15 @@ export function encodeSkin(positions){
 }
 
 export function decodeSkin(input,vertices=HEAD){
-  // A copy, which is also aligned for the float view.
-  const bytes=new Uint8Array(input)
-  const head=bytes.byteLength>=header&&new DataView(bytes.buffer)
+  const bytes=input instanceof Uint8Array?input:new Uint8Array(input)
+  const head=bytes.byteLength>=header&&new DataView(bytes.buffer,bytes.byteOffset,header)
   if(!head||head.getUint32(0,true)!==magic)throw Error('Invalid groom skin file')
   if(head.getUint32(4,true)!==version)throw Error('Unsupported groom skin version')
   if(head.getUint32(8,true)!==vertices)throw Error('The groom skin does not match this head')
   if(bytes.byteLength!==header+12*vertices)throw Error('Invalid groom skin length')
-  const positions=new Float32Array(bytes.buffer,header)
-  for(const v of positions)if(!(Math.abs(v)<=maxCoordinate))throw Error('Invalid groom skin position')
+  // Check the length before copying. The copy aligns an arbitrary input slice.
+  const positions=new Float32Array(new Uint8Array(bytes.subarray(header)).buffer)
+  checkPositions(positions)
   return positions
 }
 

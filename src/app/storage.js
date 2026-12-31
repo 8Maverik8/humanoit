@@ -402,6 +402,12 @@ export function normalizeProject(input,library){
   else delete s.look.sceneBackground
   validatePoseCharts(s.attachments)
   if(!s.attachments[groomSlots.hair]!==!s.attachments[groomSkin])throw Error('Imported hair is incomplete')
+  if(s.attachments[groomSlots.hair]){
+    if(engine!=='epic')throw Error('Imported hair needs the MetaHuman body.')
+    // Preview-only flags cannot hide saved strands or waive model export checks.
+    delete s.look.nativeHair
+    delete s.look.hairCover
+  }
   const grooms=checkedGrooms(s.look.grooms,s.attachments)
   if(grooms)s.look.grooms=grooms
   else delete s.look.grooms
@@ -509,6 +515,30 @@ async function digest(bytes){
 }
 export async function saveAsset(bytes,name,metadata={}){
   return storeAsset(await digest(bytes),bytes,name,metadata)
+}
+// Imported strands and their reference skin are one attachment. Never leave a
+// partial pair on cancellation or quota failure, or delete a shared asset.
+export async function saveGroomAssets(entries,signal){
+  signal.throwIfAborted()
+  if(entries.length!==2)throw Error('Imported hair is incomplete')
+  const files=await Promise.all(entries.map(async([bytes,name])=>({
+    id:await digest(bytes),name:name.slice(0,144),origin:'mhpkg'
+  })))
+  let abort
+  try{
+    await tx('assets','readwrite',(store,transaction)=>{
+      signal.throwIfAborted()
+      abort=()=>{try{transaction.abort()}catch{/* The transaction already ended. */}}
+      signal.addEventListener('abort',abort,{once:true})
+      try{
+        store.put(entries[0][0],files[0].id)
+        return store.put(entries[1][0],files[1].id)
+      }catch(e){abort();throw e}
+    })
+    return files
+  }finally{
+    if(abort)signal.removeEventListener('abort',abort)
+  }
 }
 async function storeAsset(id,bytes,name,metadata){
   await tx('assets','readwrite',t=>t.put(bytes,id))
