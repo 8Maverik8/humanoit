@@ -6,6 +6,12 @@ Start with [Run locally](../README.md#run-locally). This walkthrough uses the Pe
 
 Choose **New Project** to load Petite. Once the character appears, you can edit the body and face. The browser caches verified files for future visits. If the character fails to load, check the local preview server and choose **Try again**.
 
+If the viewport freezes or stays blank, check **Safe graphics** in the launcher before choosing a project or template. The [safe Petite preview](https://humanoit.dev/editor?preset=asian&graphics=safe) starts with a fresh character. For a local editor, add `?preset=asian&graphics=safe` to the editor address.
+
+Safe graphics uses a simple, untextured preview without shadows or post-processing. Transparent details and some hair are hidden. The preview also affects viewport images and thumbnails. It leaves your project's materials and quality settings intact. To return to the full preview, save your work and reopen the project from the launcher with **Safe graphics** unchecked.
+
+If the browser loses its graphics context, the editor waits for the browser to restore it and tries the simple preview. A failed shader can also trigger this fallback. Save your changes before closing the tab, especially if the preview pauses again.
+
 For tools that run on your computer, see [Companion setup](companion.md#first-use). The connection prompts below apply when using those tools.
 
 | If you see… | Try this |
@@ -55,7 +61,7 @@ The editor applies a preset’s recommended fill when you choose it. Change it a
 
 For an exaggerated head, open **Face → Shape → Head parameters** and turn off **Limit head scale**. Drag **Head scale** or type a value from 0.5× to 2.5×. Enter `2` for double size. Turning the limit back on restores the 0.8× to 1.3× editing range and leaves the character unchanged.
 
-Use **Anime face rig** in the viewport settings to switch between the illustrated and standard head within Anime. The illustrated head and grouped hair are preview effects. **Export → Viewport image** captures the visible style. Mesh exports use the underlying character geometry and native head.
+Use **Anime face rig** in the viewport settings to switch between the illustrated and standard head within Anime. The illustrated head and grouped hair are preview effects. **Export → Viewport image** captures the visible style. Mesh exports use the underlying character geometry and native head. For a rigged GLB, see [Recreate an illustrated face in Godot](../examples/godot-anime/README.md).
 
 ### Keep a gaze point while posing
 
@@ -64,6 +70,26 @@ Under **Eyes → Motion → World target**, enter X, Y and Z in centimetres in t
 With **Face fidelity** on, the standard head aims each eye separately so the eyes can converge on a nearby point. With this option off or the illustrated face active, the eyes share a direction. The panel reports travel limits. If the point falls behind the face, the last gaze stays in place.
 
 **Release** keeps the expression. Editing gaze manually, undoing or loading a project releases the point. The project saves the eye pose. Idle and cursor motion remain independent preview effects.
+
+## Change one arm
+
+Open **Body → Params → Proportions**. Under **Arm side**, choose **Left** or **Right** from the character’s perspective. Adjust **Arm length**, **Upper arm width**, **Forearm width**, **Underarm fullness** or **Hand size**. The other arm keeps its shape.
+
+To lengthen just the forearm, open **Local contours → Joint placement**. Check the selected side, then increase **Forearm length** in millimetres. The same selection applies to arm contours. Shoulder span and other shared body controls still affect both sides.
+
+**Both** is the default. Switching back to **Both** preserves the difference. **Mixed** shows where the two sides differ and the number shows their average. Moving that slider sets both sides to the new value. To restore just one side, select it and click the reset arrow on that slider.
+
+In MCP, use `proportion.left.arm` for left arm length in percent or `contour.right.forearmLength` for right forearm length in millimetres. Use `proportion.arm` to set both arms together.
+
+## Adjust chest volume independently
+
+In **Body → Params → Upper Torso → Breasts**, raise **Flat chest** to reduce volume without changing **Masculine/Feminine**. Try 50% first and check the side view. At 100% the surface follows the rib cage and the soft tissue motion fades out. If the chest is already flatter, it stays as it is. Choose **Left** or **Right** for an asymmetric edit. Return to 0% to recover the other shape settings.
+
+## Adjust adult age
+
+Open **Body → Params → Adult shape → Age** on an editable Humanoit body. The slider runs from 20 to 80 years. At 30 you see your original shape. The age setting adjusts facial tissue, lips, nose, ears, waist and posture. You can still fine-tune individual features. Switch to **Clay** to inspect the geometry without skin maps.
+
+Save the project to keep the age editable. GLB and OBJ include the fitted shape. In MCP, set `body.age` to a whole number of years.
 
 ## Shape a face in three views
 
@@ -99,7 +125,7 @@ On a character using the installed character package, open **Hands → Shape →
 
 1. Set the bend locations and lengths under the individual finger names. Reduce **Shaft width** to narrow the spaces between joints. Adjust **PIP width** at the middle joint and **DIP width** at the last one. The thumb has one IP joint.
 2. Open **Hands → Measure** to compare the joint and shaft widths on the neutral mesh. A ratio of 1.14 means the joint is 14% wider. Selecting a measurement draws its guide on the posed hand. The CSV uses millimetres for widths.
-3. Under **Nails**, enable **Raised fingernails**. Set the overall free edge, taper, curvature and finish, then refine each digit separately. **Plate width adjustment** changes the shell without resizing the fingertip. Tilting the plate rolls its sides around the growth axis.
+3. Under **Nails**, enable **Raised fingernails**. Set the overall free edge, taper, curvature and finish, then refine each digit separately. **Plate width adjustment** changes the shell without resizing the fingertip. Tilting the plate rolls its sides around the growth axis. The **Natural short** chip changes only the nails. Set **Free edge** below zero to trim them short of the fingertip. Negative per-finger adjustments gradually shorten each nail further as the shared edge moves from 0 to −2 mm.
 4. In **Hand surface**, enable **Detailed skin** and adjust knuckle contours, tendon response, veins and local warmth. Check the result in Full, then turn the hand and flex the fingers to distinguish silhouette changes from reflections.
 5. After changing the pose or free edge, use **Hands → Measure → Check nail overlap**. This checks raised plates against one another and the character's skin, excluding each plate's own finger. It reports intersections in the current pose and leaves the geometry unchanged.
 
@@ -170,6 +196,8 @@ To match a photo, work on the fringe separately or keep a style in your projects
 2. To settle the cloth, install the [optional cloth tools](companion.md#optional-models-and-solvers) first. On a supported Mac, run `npm run setup:cloth` from the checkout. With the garment selected, choose **Bake drape**. After a fit change, choose **Rebake**.
 3. Open **Animation → Library**, play **Idle**, then pause. Choose **Keep this frame** to save the pose with the character. During a preview, <kbd>Space</kbd> toggles playback and <kbd>Esc</kbd> restores the previous pose.
 
+To make a clip from a sentence, see [Make a motion from a prompt](prompted-motion.md).
+
 **Dynamic** plays a five-second standing loop. Humanoit caches the preview in this browser. Click again to resume it or <kbd>Shift</kbd>-click to compute a fresh loop. Changing the dye can reuse a bake. A change to the fit or baked shading can require a new one.
 
 <details>
@@ -180,6 +208,14 @@ The loop interpolates between 50 poses. The sweater runs on the CPU. Pattern gar
 Humanoit keeps up to 512 MiB of assembled standing previews and 160 MiB of native cloth results in IndexedDB. Use the same browser profile, host and port to reuse the cache. Clearing site data or changing solver versions can require another bake.
 
 </details>
+
+### Garment texture limits
+
+Loading an image or importing a standalone garment re-encodes its maps from pixels so the new project does not inherit the source file’s camera or location metadata. Reopening an existing project preserves its stored images. The assistant’s single-map upload remains limited to 512 pixels per side and 1.5 million encoded characters. A standalone garment uploaded through the assistant can carry up to 64 maps and 32 megapixels in total.
+
+Imported garment maps support PNG, JPEG and WebP up to 4096 pixels on either side. Image headers are checked before decode; malformed or oversized input is rejected. Projects also retain the encoded-map limit of 24 million characters and a 512 MiB decoded RGBA texture-level budget. A complete 4K material can use five independent maps (about 427 MiB with mipmaps), so the aggregate limit allows that ordinary use without shrinking the images.
+
+The editor counts distinct texture-cache roles (color, linear data, and opaque cutout) per exact image URI, including hidden saved garment regions. Cutouts use only the full-resolution base level; other roles include their mip chain. A map used in more than one role counts for each resource, while identical URI/role pairs share one resource. This estimate covers garment texture levels. Browser decoding, other editor resources and in-flight replacements can increase peak memory. **Safe graphics** can reduce preview costs on a constrained device while keeping the same project limits. Changing opacity or the cutout setting can create a second texture role. The editor checks the new allocation before applying the edit and also checks it on save and reopen.
 
 ### Sew sleeves around posed arms
 
@@ -224,10 +260,12 @@ Use **Save As** to choose a project folder and keep an editable copy before buil
 
 - **A posed character for another viewer** — Choose **Export → Rigged model** for a GLB with the visible outfit. The exported mesh keeps the posed fit. Live cloth simulation stays in the editor.
 - **A character with motion** — In **Pose → Rigging**, choose **Build rig**. Shape editing locks while the rig is attached. Choose **Portable · 4 weights** for standard Three.js playback. Under **GLB motion**, select a clip and set its range or choose **Use full clip**, then **Export animation rig**. Choose **Remove rig** to edit proportions again.
-- **Surface detail** — Choose **Export → Material maps** for face and body PNGs or **Face textures** for the face alone. **Surface model** exports OBJ geometry only.
+- **Surface detail** — Choose **Export → Material maps** for face and body PNGs or **Face textures** for the face alone. **Surface model** exports OBJ geometry only. In **Style → Textures**, a **Specular** map scales the skin's head-on reflectance: black removes it, middle gray keeps it and white doubles it. Glancing reflections remain. The map is saved with the project and shows in viewport images. Material maps and exported models leave it out.
 - **A character for a game engine** — Choose **Export → Game-ready GLB**, then follow the [material setup guide](game-engines.md) for eyes, skin and hair.
+- **A VRM avatar** — Choose **Export → VRM avatar**. Keep **VRM 1.0** or choose **VRM 0.0** for an older viewer. Enter the author name to include in the file, then choose **Download VRM**. See [avatar details and permissions](game-engines.md#vrm-avatars).
 - **A model without textures** — Set **GLB textures** to **None · Geometry only** in the Export dialog before you choose a GLB. For a statue, choose **Closed shell** for game hair and **Solid** for brows and lashes, then export a **Game-ready GLB**. See [geometry only](game-engines.md#geometry-only).
 - **A still image** — Frame the shot, choose the shading mode and click the camera icon above the viewport. **Export → Viewport image** produces the same PNG.
+- **A character sheet** — Choose **Export → Character sheet** for one PNG with the front, three-quarter, left and back at the same scale. It uses the current pose, outfit and shading, and the PNG size and transparency from Settings. Without a set size it is 3840 px on its longest side.
 
 An editable project can include local assets. Review the [component terms](../LICENSES.md) before sharing one.
 
@@ -240,3 +278,11 @@ Open **Settings** from the project bar or press <kbd>Ctrl</kbd> + <kbd>,</kbd> (
 - **This computer** holds Companion packages and provider settings. Optional Google and Tripo jobs send selected inputs to those services and can incur charges. Disabling an integration leaves the key stored and does not cancel submitted jobs.
 
 For more, see [voice, portrait hair and solver setup](companion.md#optional-models-and-solvers), [portrait hair usage limits](../public/licenses/SAFE-Hair.txt) and [connecting an MCP assistant](browser-and-mcp.md#try-it-locally).
+
+## Scene backgrounds
+
+Import local photographs or HDR/EXR panoramas, adjust lighting and camera calibration, and save portable HDR scene defaults. See [Scene backgrounds](scene-backgrounds.md).
+
+## Optional synthetic viewport comparison
+
+Open the editor URL with `?syntheticComparison=1` (or append `&syntheticComparison=1` to existing parameters). The **Synthetic comparison** button opens an opt-in split view with a deterministic color treatment, not a quality enhancement. Select **Compare**, adjust the strength or Original/Treated split, and optionally follow settled viewport changes. Camera or pose changes immediately discard the old comparison; **Original** or Esc stops it. Removing the query parameter restores the normal editor. The feature only reads pixels from the current viewport canvas; it does not alter the project, textures, render pipeline or exports.
