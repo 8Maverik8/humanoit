@@ -1,3 +1,4 @@
+import {productivityRoutes} from './productivity.mjs'
 // The static build uses Node built-ins. Only the Railway target bundles a
 // download signer. Neither build includes local middleware or MCP.
 import {createServer} from 'node:http'
@@ -20,8 +21,17 @@ export function webServer(download,coffeeOptions,usageOptions,previous){
   let usage
   try{usage=usageRoutes(usageOptions)}
   catch(error){console.error('Usage storage unavailable',error.code||error.message)}
+  let productivity
+  if(usageOptions?.file)try{
+    productivity=productivityRoutes({file:usageOptions.file===':memory:'?':memory:':usageOptions.file+'.work',
+      password:usageOptions.password,origin:'https://humanoit.dev'})
+  }catch(error){console.error('Productivity storage unavailable',error.code)}
   const server=createServer(async(req,res)=>{
     try{
+      if(req.url==='/api/productivity'){
+        if(productivity)return await productivity.handle(req,res)
+        return res.writeHead(503,{'Cache-Control':'no-store'}).end()
+      }
       if(req.url==='/usage'&&usage)return res.writeHead(307,{Location:'/usage/'}).end()
       if(req.url==='/activity'||req.url.startsWith('/usage/')){
         if(!usage)return res.writeHead(404,{'Cache-Control':'no-store'}).end()
@@ -83,6 +93,7 @@ export function webServer(download,coffeeOptions,usageOptions,previous){
       else res.destroy()
     }
   })
+  if(productivity)server.once('close',productivity.close)
   if(usage)server.once('close',usage.close)
   return server
 }

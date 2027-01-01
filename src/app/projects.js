@@ -1,3 +1,4 @@
+import {work,projectKey} from '../platform/web/productivity.js'
 import {launcher,saveAs,unsavedChanges} from './nixie/project-dialogs.js'
 import {bundle,readProject,needsPrivateCopy,listProjects,rememberSavedProject,normalizeProject,saveOutfit,forkProjectHistory} from './storage.js'
 import {savedEngine} from './studio-presets.js'
@@ -106,6 +107,7 @@ export function projectWorkspace(ctx){
     let error
     const ok=await ctx.task('Saving project…',async()=>{
       try{
+        const edited=dirty()
         if(!checkpoint)autosave.cancel()
         if(projectStore.authorize)await projectStore.authorize()
         const snapshot=ctx.snapshot(true)
@@ -131,6 +133,7 @@ export function projectWorkspace(ctx){
         }
         if(name&&ctx.origin===origin&&ctx.s.name===originalName)ctx.s.name=snapshot.name
         await advance(origin,snapshot,saved,folderId,folder)
+        if(!version||edited)work(version?'saved':edited?'createdEdited':'created','',projectKey(origin))
         autosave.completed(origin)
         if(ctx.motion.dynamic)ctx.motion.rememberRoutine()
         ctx.repaint();ctx.dom.library()
@@ -264,7 +267,10 @@ export function projectWorkspace(ctx){
       recovery.discard(current.origin)
       sessions.splice(sessions.indexOf(active),1)
     }else active.parked=current
-    if(!sessions.includes(session))sessions.push(session)
+    if(!sessions.includes(session)){
+      if(next.origin?.file||next.id)work('opened')
+      sessions.push(session)
+    }
     active=session
     active.parked=null
     if(!next.modified){

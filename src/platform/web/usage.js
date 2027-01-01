@@ -1,3 +1,4 @@
+import {work} from './productivity.js'
 // First-party counts only. No URLs, file names, event targets or key values.
 const key='humanoit.usage'
 const hosted=()=>location.origin==='https://humanoit.dev'
@@ -14,7 +15,7 @@ export function usagePreference(){
 export function setUsagePreference(enabled){
   try{
     if(enabled)localStorage.removeItem(key)
-    else localStorage.setItem(key,'off')
+    else {localStorage.setItem(key,'off');localStorage.removeItem(key+'.days')}
   }catch{return false}
   return true
 }
@@ -71,6 +72,7 @@ export function startUsage(){
   void enable()
   return ()=>{
     ready=true
+    work('ready')
     report()
     for(const event of ['pointerdown','keydown','wheel'])
       window.addEventListener(event,active,{capture:true,passive:true})

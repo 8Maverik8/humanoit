@@ -6,3 +6,4 @@
 !deploy/usage.mjs
 !deploy/usage-page.mjs
 !output/web/**
+!deploy/productivity.mjs

@@ -21,7 +21,7 @@ export function showAbout(){
       if(!setUsagePreference(enabled))control.querySelector('input').checked=!enabled
     })
     dialog.querySelector('.modal-main').append(div('about-technology',control,
-      h('small','','Humanoit stores a random ID in this browser to count visits, editor loads and active days. No project data or input contents are sent. Turning this off removes the ID and stops future counts.')))
+      h('small','','Humanoit stores a random ID in this browser to count visits, editing minutes, feature categories, project saves, opens, exports and returns. A local marker detects continued work. No project names, files or input contents are sent. Turning this off removes the ID and stops future counts.')))
   }
   dialog.onclose=()=>dialog.remove()
   dialog.onclick=e=>{

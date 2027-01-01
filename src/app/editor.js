@@ -1,3 +1,4 @@
+import {work} from '../platform/web/productivity.js'
 import {projectInputLimit} from '../platform/project-file.js'
 import {reflectionStatusLabel} from './reflection-status.js'
 import {sceneSpan,sceneTimingFailure} from '../studio/scene-timing.js'
@@ -181,6 +182,8 @@ const ctx={
   },
   remember(snapshot){
     if(!snapshot)return
+    const feature=({Body:'body',Feet:'body',Hands:'body',Face:'face',Eyes:'face',Hair:'hair',Clothing:'clothing',Pose:'pose',Animation:'animation'})[ctx.tab]
+    work('edit',feature||'other')
     ctx.undo.push(snapshot)
     if(ctx.undo.length>90)ctx.undo.shift()
     ctx.redo.length=0
@@ -490,7 +493,9 @@ const ctx={
       // garments too, before the temporary publication layers replace them.
       const cloth=ctx.clothing.previewSnapshot()
       const thumb=await ctx.motion.still(()=>thumbnail(ctx))
+      const edited=ctx.files.dirty()
       const savedId=await saveProject(snapshot,thumb,id,fork,cloth)
+      if(!id||edited)work(id?'saved':edited?'createdEdited':'created','',savedId)
       if(asNew&&ctx.origin.file){
         ctx.saved=await listProjects()
         ctx.collection='saved';ctx.query=''
@@ -1083,6 +1088,7 @@ export async function start(choice,previousEntry=history.state){
     ctx.files.mark(recovered?ctx.origin.state:ctx.s)
     if(recovered)ctx.files.recovery.resume(recovered)
     if(copy)ctx.files.recovery.keepCopy(recover,{...copy,name:copy.name+' recovered'})
+    if(!warning&&(ctx.origin.file||ctx.saveId))work('opened')
     if(!warning&&(choice||requestedFile||converting))ctx.files.remember()
     ctx.events()
     if(warning&&(choice||requestedFile||workspace?.draft||workspace?.file)&&!custom)ctx.files.show(true)

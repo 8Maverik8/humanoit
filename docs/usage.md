@@ -41,3 +41,22 @@ One person can submit repeatedly. A click blocked by the browser's required-fiel
 ## Test without contacting production
 
 Use Node 24 and Chrome. Run `npm run test:public`, `npm run build:web`, `node scripts/qa/usage.mjs` and `npm run packages:audit`. The browser check intercepts the official origin inside a fresh test context, opens the built launcher, simulates editor readiness and exercises a temporary in-memory report. The server tests use synthetic browser IDs and a temporary SQLite database. Use `npm run publish:companion -- --dry-run` to check the hosted bundle without deploying.
+
+## Productive work
+
+The hosted editor uses its existing browser ID and opt-out. A separate SQLite
+file beside the usage database accumulates daily UTC counts. GET
+/api/productivity requires the usage password as a bearer secret and only
+returns aggregates. POST accepts fixed categories, a random operation ID, the
+browser ID and a continuation flag. A salted project marker remains local.
+Server-side browser digests retain first and latest productive days. Temporary
+deduplication rows last through the next UTC day. No asset, project ID, file
+name, path, or user input is sent.
+
+Project creation counts first persistent saves and Save As copies. Productive
+browsers manually save changed work or generate an export. Checkpoints and
+background saves are excluded. Export success means handoff to download or
+a confirmed local write, not proof the user kept the file. Edit minutes are
+distinct UTC minutes containing edits, and feature categories reflect the
+active tool. D1, D7 and D30 count productive returns exactly that many days
+after first productive use. Incomplete windows and empty cohorts are null.
