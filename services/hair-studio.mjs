@@ -73,7 +73,7 @@ export function createService(env,dir,fetcher=fetch){
     }else parts.push({text})
     const {url,init}=imageRequest({key:googleKey,project,token,parts,aspectRatio:'1:1',imageSize:'1K'})
     const result=await json(fetcher,url,init)
-    const pic=result.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData
+    const pic=result.candidates?.[0]?.content?.parts?.find(p=>p.inlineData&&!p.thought)?.inlineData
     if(!pic)throw Error('Gemini returned no image. Revise the description.')
     return {image:'data:'+pic.mimeType+';base64,'+pic.data}
   }

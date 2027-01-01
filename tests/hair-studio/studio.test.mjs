@@ -195,9 +195,17 @@ test('a repeated hair design is read from disk and a failed one stays locked aft
     const design=await submit(saved)
     assert.deepEqual(await submit(saved),design)
     assert.equal(calls,1)
-    reply=()=>Response.json({candidates:[{content:{parts:[{thought:true,inlineData:{mimeType:'image/png',data:'d2ln'}}]}}]})
-    assert.deepEqual(await submit(request()),design)
+    // A provisional image may precede the finished design. Cache only the
+    // result, even after restart. A draft alone still locks the request ID.
+    const draft={thought:true,inlineData:{mimeType:'image/png',data:'ZHJhZnQ='}}
+    const final={inlineData:{mimeType:'image/png',data:'d2ln'}}
+    const mixed=request()
+    reply=()=>Response.json({candidates:[{content:{parts:[draft,{text:'Ready'},final]}}]})
+    assert.deepEqual(await submit(mixed),design)
+    assert.deepEqual(await submit(mixed),design)
+    assert.equal(calls,2)
     for(const [failure,message] of [
+      [()=>Response.json({candidates:[{content:{parts:[draft]}}]}),/returned no image/],
       [()=>{throw Error('offline')},/offline/],
       [()=>Response.json({error:{message:'overloaded'}},{status:503}),/overloaded/],
       [()=>Response.json({candidates:[]}),/returned no image/]
