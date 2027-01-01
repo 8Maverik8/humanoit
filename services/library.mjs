@@ -197,6 +197,8 @@ export function libraryRoute(root,createRoot=false){
       await standing(root)
       throw missingData()
     }
+    // A delete keeps the data, which must not be served after it.
+    if(!(await list(kind)).some(record=>record.id===id))throw missingEntry(kind)
     return bytes
   }
 

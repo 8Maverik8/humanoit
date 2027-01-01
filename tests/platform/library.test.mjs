@@ -555,6 +555,27 @@ test('deleting an outfit keeps its data, and a missing file is not a missing dis
   await assert.rejects(library.write('outfit',record.id,data),{status:503})
 })
 
+test('the data of an outfit is served only while it is in the library',async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),data=archive('one')
+  const gone={status:404,message:/no longer in your library/}
+  for(const target of [library,browserLibrary(folder(root))]){
+    const record=outfit(),refused=()=>assert.rejects(target.read('outfit',record.id),gone)
+    const served=async()=>assert.deepEqual(await bytesOf(target.read('outfit',record.id)),data)
+    await target.write('outfit',record.id,data)
+    await refused()
+    await target.create('outfit',record)
+    await served()
+    await target.remove('outfit',record.id)
+    await refused()
+    assert.deepEqual(new Uint8Array(await readFile(dataFile(root,record))),data)
+    await rename(file(root,record,true),file(root,record))
+    await served()
+    // A delete which stopped half way.
+    await put(root,record,record,true)
+    await refused()
+  }
+})
+
 test('only a lost answer is repeated, once',async()=>{
   let calls=0
   const lost=()=>Error('Lost.')

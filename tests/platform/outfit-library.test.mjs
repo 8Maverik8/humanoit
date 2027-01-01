@@ -97,6 +97,8 @@ test('an outfit is saved to the Projects folder, worn from it and deleted from i
   await store.remove(row)
   assert.deepEqual(await store.list(),[])
   assert.deepEqual(await folderFiles(root),[row.id+'.humanoit','removed'])
+  // A dialog which still shows it cannot wear it.
+  await assert.rejects(store.load(row),{status:404,message:'This outfit is no longer in your library.'})
 })
 
 test('a lost answer sends the same bytes with the same ID again',async t=>{

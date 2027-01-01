@@ -207,6 +207,8 @@ export function browserLibrary(root){
       await standing()
       throw missingData()
     }
+    // A delete keeps the data, which must not be served after it.
+    if(!(await list(kind)).some(record=>record.id===id))throw missingEntry(kind)
     return bytes
   }
   // The data comes before its record, and never changes.
