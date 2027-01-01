@@ -103,11 +103,19 @@ export function saveOutfitButton(ctx,saved){
         close()
         saved?.(row)
         ctx.notify('Saved '+row.name+(row.folder?' to the Projects folder.':' for all projects in this browser.'))
-      }catch(e){issue.textContent=e.message}
-      finally{busy(false)}
+      }catch(e){
+        busy(false)
+        // A second Escape closes the dialog of a running save.
+        if(dialog.open){
+          issue.textContent=e.message
+          name.focus()
+        }else ctx.error(e)
+        // The list shows whether the outfit was saved after all.
+        saved?.()
+      }
     },'Save','primary')
     dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()}
-    name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit.click()}}
+    name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat)submit.click()}}
     const note='Includes hidden alternatives, materials, baked drapes and baked damage.'+
       (ui.hasDraft()?' Unbaked damage tests stay in the editor.':'')
     main.append(name,info(note))
@@ -116,6 +124,8 @@ export function saveOutfitButton(ctx,saved){
     main.append(issue,div('modal-bottom',cancel,submit))
     name.select()
   },'Save','secondary fill')
+  // A held Enter repeats after the dialog closes and focus returns here.
+  save.onkeydown=e=>{if(e.repeat&&e.key==='Enter')e.preventDefault()}
   ctx.watch(()=>{save.disabled=!outfitName(ctx.s.wardrobe)||ctx.s.look.clothing===false})
   return save
 }
@@ -145,20 +155,22 @@ export function outfitLibrary(ctx){
       pick.append(span('digit-library-place',row.folder?'Projects folder':'This browser'))
     const box=div('outfit-tile',pick)
     const remove=tool('Trash2','Remove '+row.name+' from '+(project?'recent outfits':'library'),async()=>{
-      if(!window.confirm(translate('Remove “'+row.name+'” from '+(project?'recent outfits':'the library')+'? Saved projects keep their copies.')))return
+      const from=project?'recent outfits':store.place().state==='none'?'the library':
+        row.folder?'the Projects folder':'this browser'
+      if(!window.confirm(translate('Remove “'+row.name+'” from '+from+'? Saved projects keep their copies.')))return
       try{
-        if(project){
-          await removeOutfit(row,scope())
-          showRecent()
-        }else{
+        if(project)await removeOutfit(row,scope())
+        else{
           await store.remove(row)
           box.remove()
         }
       }catch(e){
         ctx.error(e)
-        // The list shows whether the outfit is still there.
-        if(!project)refresh()
+        if(project)return
       }
+      // A list read before this must not draw the tile again.
+      if(project)showRecent()
+      else refresh()
     },'outfit-remove')
     box.append(remove)
     // A new bake on a hidden layer keeps the same recent outfit ID. Keep
@@ -219,7 +231,7 @@ export function outfitLibrary(ctx){
     try{rows=await store.list()}
     catch(e){
       // What could still be read stays usable.
-      rows=e.entries??[]
+      rows=e.entries
       failure=e
     }
     if(version!==revision)return

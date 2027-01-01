@@ -64,8 +64,10 @@ function wardrobeWith(worn=true){
 // Just enough of IndexedDB to keep what is written. The connection is kept by
 // the storage module, so there is one store for all tests.
 const rows=new Map()
+let closed
 globalThis.indexedDB={open(){
   const db={transaction(){
+    if(closed)throw closed
     const tx={objectStore:name=>({put(row,key){rows.set(name+'/'+key,structuredClone(row));return {}},
       get:key=>({result:structuredClone(rows.get(name+'/'+key))})})}
     queueMicrotask(()=>tx.oncomplete())
@@ -158,6 +160,34 @@ test('an outfit file holds a wardrobe and nothing of a character',async()=>{
   folder.holds(new TextEncoder().encode('broken'))
   await assert.rejects(folder.store.load({id:'a',folder:'folder'}),
     {message:'This outfit file is damaged or was saved by a newer version of Humanoit. It was left unchanged.'})
+})
+
+test('a folder outfit comes back whole, with hidden layers and what was baked',async()=>{
+  rows.clear()
+  const folder=projectsFolder()
+  const wardrobe=wardrobeWith()
+  const drape={version:1,key:'a'.repeat(24),rotations:[0,0,0,1],offsets:'AAAAAAAA'}
+  addGarment(wardrobe,'sweater',{visible:false,drape})
+  const mark={id:1,kind:'run',side:'l',region:'leg',point:[.1,.5,0],normal:[0,0,1],tangent:[1,0,0],
+    width:.01,length:.1,progress:.5,seed:7}
+  addGarment(wardrobe,'stocking',{damageBake:{version:1,chart:1,generator:1,marks:[mark]}})
+  assert.deepEqual(Object.fromEntries(wardrobe.items.map(item=>[item.type,[item.visible,!!item.drape,!!item.damageBake]])),
+    {projectGarment:[true,false,false],sweater:[false,true,false],stocking:[true,false,true]})
+  const row=await folder.store.save(wardrobe,'thumb','Friday','folder')
+  rows.clear()
+  assert.deepEqual(await folder.store.load(row),wardrobe)
+})
+
+test('a failure of the browser storage is not reported as a damaged file',async t=>{
+  rows.clear()
+  const folder=projectsFolder()
+  const wardrobe=wardrobeWith()
+  wardrobe.items[0].regions.whole.material.colorMap='asset:'+storeMap(2)
+  const row=await folder.store.save(wardrobe,'thumb','Friday','folder')
+  rows.clear()
+  const failure=closed=new DOMException('The storage is closed.','InvalidStateError')
+  t.after(()=>closed=undefined)
+  await assert.rejects(folder.store.load(row),error=>error===failure)
 })
 
 test('a missing map and a thirteenth map stop an outfit before anything is sent',async()=>{

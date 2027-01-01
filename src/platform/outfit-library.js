@@ -66,7 +66,8 @@ export function outfitStore(store=()=>projectStore){
     if(!row.folder)return row.data
     const bytes=await reworded(()=>library().read('outfit',row.id,row.folder))
     try{return (await readProject(bytes,undefined,{wardrobeOnly:true})).wardrobe}
-    catch(error){throw error.name==='QuotaExceededError'?error:Error(damaged)}
+    // A failure of the browser storage says nothing about the file.
+    catch(error){throw error instanceof DOMException?error:Error(damaged)}
   }
 
   const remove=row=>row.folder?

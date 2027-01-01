@@ -240,6 +240,38 @@ test('Save outfit is enabled by the first piece and saves what is worn at submit
   assert.deepEqual(saved,[later])
 })
 
+test('a held Enter saves one outfit and does not press Save outfit again',async t=>{
+  fakeDocument(t)
+  const {saveOutfitButton}=await import('../../src/clothing/library.js')
+  let saves=0
+  globalThis.outfits.save=()=>{
+    saves++
+    return row('a')
+  }
+  const ctx=editor({wardrobe:createWardrobe(),look:{}})
+  addGarment(ctx.s.wardrobe,'custom')
+  const main=new Element()
+  Object.assign(ctx,{modal:()=>({dialog:new Element(),main,close(){}}),notify(){},error:e=>{throw e}})
+  Object.assign(ctx.clothing,{committed:fn=>fn(),hasDraft:()=>false})
+  const save=saveOutfitButton(ctx)
+  save.onclick()
+  const submit=main.button('Save outfit')
+  submit.click=()=>submit.onclick()
+  const enter=(target,repeat)=>{
+    let prevented=false
+    target.onkeydown({key:'Enter',repeat,preventDefault:()=>prevented=true})
+    return prevented
+  }
+  const name=main.find('Outfit name')
+  assert.equal(enter(name,true),true)
+  assert.equal(saves,0)
+  assert.equal(enter(name,false),true)
+  await tick()
+  assert.equal(saves,1)
+  assert.equal(enter(save,true),true)
+  assert.equal(enter(save,false),false)
+})
+
 test('Outfit saves what is worn to the library from under the layers',async t=>{
   fakeDocument(t)
   const {clothingPanel}=await import('../../src/clothing/panel.js')
@@ -694,7 +726,7 @@ test('the save dialog stays open while an outfit is saved to the folder',async t
   const ctx=editor({wardrobe,look:{}}),notes=[]
   let closed=0,dialog,main
   Object.assign(ctx,{notify:note=>notes.push(note),modal:()=>({
-    dialog:dialog=new Element(),main:main=new Element(),close:()=>closed++})})
+    dialog:dialog=Object.assign(new Element(),{open:true}),main:main=new Element(),close:()=>closed++})})
   Object.assign(ctx.clothing,{committed:fn=>fn(),hasDraft:()=>false})
   const save=saveOutfitButton(ctx)
   for(const fails of [true,false]){
@@ -721,6 +753,88 @@ test('the save dialog stays open while an outfit is saved to the folder',async t
   globalThis.disk={outfits:{state:'browser'}}
   save.onclick()
   assert.ok(shows(main,blocked))
+})
+
+test('a failed save is shown where the user can see it, and the list is asked again',async t=>{
+  fakeDocument(t)
+  const {saveOutfitButton}=await import('../../src/clothing/library.js')
+  let answer
+  globalThis.outfits.save=()=>new Promise((resolve,reject)=>{answer={resolve,reject}})
+  const wardrobe=createWardrobe()
+  addGarment(wardrobe,'custom',{name:'Friday'})
+  const ctx=editor({wardrobe,look:{}}),notes=[],errors=[],listed=[],focused=[]
+  let dialog,main
+  Object.assign(ctx,{notify:note=>notes.push(note),error:e=>errors.push(e.message),modal:()=>({
+    dialog:dialog=Object.assign(new Element(),{open:true}),main:main=new Element(),close:()=>dialog.open=false})})
+  Object.assign(ctx.clothing,{committed:fn=>fn(),hasDraft:()=>false})
+  const save=saveOutfitButton(ctx,row=>listed.push(row))
+  const submit=()=>{
+    save.onclick()
+    const name=main.find('Outfit name')
+    name.focus=()=>focused.push(!name.disabled)
+    return main.button('Save outfit').onclick()
+  }
+
+  let done=submit()
+  answer.reject(Error('Lost.'))
+  await done
+  assert.ok(shows(main,'Lost.'))
+  assert.deepEqual([errors,listed,focused],[[],[undefined],[true]])
+
+  // A second Escape closes the dialog of a running save.
+  done=submit()
+  dialog.open=false
+  answer.reject(Error('Lost again.'))
+  await done
+  assert.ok(!shows(main,'Lost again.'))
+  assert.deepEqual([errors,listed.length],[['Lost again.'],2])
+
+  done=submit()
+  dialog.open=false
+  answer.resolve(row('a'))
+  await done
+  assert.deepEqual([notes,listed.length],[['Saved a for all projects in this browser.'],3])
+})
+
+test('a list read before a delete, or answered late, does not replace a newer one',async t=>{
+  const answers=[]
+  const {page}=await outfitPage(t,scope=>scope?[]:new Promise(resolve=>answers.push(resolve)),{look:{}})
+  const answer=async(n,...ids)=>{
+    answers[n](ids.map(id=>row(id)))
+    await tick()
+  }
+  await answer(0,'a','b')
+  page.button('Retry').onclick()
+  page.button('Retry').onclick()
+  await answer(2,'c','a','b')
+  await answer(1,'a','b')
+  assert.deepEqual(titles(page),['c','a','b'])
+  // Asked before the trash button and answered after it.
+  page.button('Retry').onclick()
+  await page.find('Remove a from library').onclick()
+  await answer(3,'c','a','b')
+  assert.deepEqual(titles(page),['c','b'])
+  await answer(4,'c','b')
+  assert.deepEqual(titles(page),['c','b'])
+})
+
+test('the question before a delete names the place when there is a folder',async t=>{
+  const asked=[]
+  const {page}=await outfitPage(t,scope=>scope?[row('Recent')]:[row('Local')])
+  globalThis.window.confirm=text=>{asked.push(text);return false}
+  const ask=(page,name,from)=>page.find('Remove '+name+' from '+from).onclick()
+  await ask(page,'Local','library')
+  diskFolder('ready',['Disk'])
+  const {page:folder}=await outfitPage(t,scope=>scope?[row('Recent')]:[row('Local')])
+  globalThis.window.confirm=text=>{asked.push(text);return false}
+  for(const [name,from] of [['Disk','library'],['Local','library'],['Recent','recent outfits']])
+    await ask(folder,name,from)
+  assert.deepEqual(asked,[
+    'Remove “Local” from the library? Saved projects keep their copies.',
+    'Remove “Disk” from the Projects folder? Saved projects keep their copies.',
+    'Remove “Local” from this browser? Saved projects keep their copies.',
+    'Remove “Recent” from recent outfits? Saved projects keep their copies.'
+  ])
 })
 
 test('a card prepares hidden and new layers, not shown ones',async()=>{
