@@ -139,6 +139,7 @@ export function projectWorkspace(ctx){
           try{await saveOutfit(snapshot.wardrobe,thumb,snapshot.hairHistoryId)}
           catch{ctx.notify('Project saved. Could not update recent outfits.',true)}
         }
+        ctx.clothing?.recentChanged?.(snapshot.hairHistoryId)
         return true
       }catch(e){error=e}
     })

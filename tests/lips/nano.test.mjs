@@ -21,7 +21,7 @@ function png(h=288){
 const image=png(),chart='data:image/png;base64,'+image
 const input=()=>({requestId:randomUUID(),chart})
 const result=()=>Response.json({candidates:[{content:{parts:[
-  {thought:true,inlineData:{mimeType:'image/png',data:'AA=='}},
+  {thought:true,inlineData:{mimeType:'image/png',data:'AA=='}},null,
   {inlineData:{mimeType:'image/png',data:image}}
 ]}}]})
 
@@ -65,6 +65,66 @@ test('missing credentials, abort, quota and invalid output are recoverable witho
   }).height(input()),e=>e.message.includes('quota')&&!e.message.includes('private'))
   await assert.rejects(stub(async()=>Response.json({candidates:[]})).height(input()),/no usable height/)
   await assert.rejects(stub(async()=>{throw Error('private')}).height(input()),/No usable reply/)
+})
+
+test('lip textures send the same widescreen request through either Google route',async()=>{
+  const model='/models/gemini-nano-banana-3:generateContent'
+  for(const [env,url,auth] of [
+    [{GEMINI_API_KEY:'mock',FORMA_GOOGLE_PROJECT:'unused'},'https://generativelanguage.googleapis.com/v1beta'+model,{'x-goog-api-key':'mock'}],
+    [{FORMA_GOOGLE_PROJECT:'my project',FORMA_GOOGLE_TOKEN:'token'},
+      'https://aiplatform.googleapis.com/v1/projects/my%20project/locations/global/publishers/google'+model,{Authorization:'Bearer token'}]
+  ]){
+    const calls=[]
+    await createLipService(env,async(...args)=>{
+      calls.push(args)
+      return result()
+    }).height(input())
+    assert.equal(calls.length,1)
+    const [[sent,options]]=calls,{contents,generationConfig}=JSON.parse(options.body)
+    assert.equal(sent,url)
+    assert.equal(options.method,'POST')
+    assert.equal(options.redirect,'error')
+    assert.deepEqual(options.headers,{'Content-Type':'application/json',...auth})
+    assert.deepEqual(contents,[{role:'user',parts:[
+      {inlineData:{mimeType:'image/png',data:image}},
+      {text:`Convert this unwrapped lip material atlas into one registered grayscale micro-height texture.
+The top half goes from the upper rim down to contact. The bottom half goes from contact down to the lower rim.
+Keep every feature in its exact position, with both bands edge to edge. Do not mirror, crop, rotate, pad or redraw the mouth.
+Output only scalar relief in grayscale. Use 128 gray for level tissue, darker for grooves, lighter for raised ridges.
+Retain the location, direction and branching of real folds. Fill uncertain patches with subtle irregular fine detail.
+Remove pigment, reflections, lighting, shading and large volume. Keep the center boundary neutral with no line or gap.
+No face, teeth, text, frame, regular stripes or color normal maps.`}
+    ]}])
+    assert.deepEqual(generationConfig,{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'16:9',imageSize:'1K'}})
+  }
+})
+
+test('a failed or cancelled lip request is not sent again under the same id',async()=>{
+  let calls=0,reply,sent
+  const service=createLipService({GEMINI_API_KEY:'mock'},async(url,options)=>{
+    calls++
+    return reply(options)
+  })
+  const disconnect=new AbortController()
+  for(const [failure,message] of [
+    [()=>{throw Error('private')},/^No usable reply from Google/],
+    [()=>Response.json({error:{message:'private'}},{status:403}),/^Check your Gemini key/],
+    [()=>Response.json({error:{message:'private'}},{status:500}),/^Nano Banana request failed \(HTTP 500\)/],
+    [()=>Response.json({candidates:[]}),/^Google returned no usable height image/],
+    [()=>Response.json({candidates:[{content:{parts:{}}}]}),/^Google returned no usable height image/],
+    [({signal})=>{
+      sent=signal
+      disconnect.abort()
+      throw Error('private')
+    },/^Cancelled\.$/]
+  ]){
+    const item=input(),before=calls
+    reply=failure
+    await assert.rejects(service.height(item,disconnect.signal),e=>message.test(e.message)&&!/private/.test(e.message))
+    await assert.rejects(service.height(item),/already submitted/)
+    assert.equal(calls,before+1)
+  }
+  assert.equal(sent?.aborted,true)
 })
 
 test('lip routes require the local editor and withhold secrets',async t=>{

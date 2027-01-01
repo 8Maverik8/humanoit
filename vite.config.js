@@ -12,6 +12,7 @@ import {hairService} from './services/hair-studio.mjs'
 import {lipService} from './services/lips.mjs'
 import {previewVersionPlugin} from './services/preview-version.mjs'
 import {webAssets} from './services/web-assets.mjs'
+import {localDecoder} from './services/metahuman-decoder.mjs'
 import {coffeeRoutes} from './deploy/coffee.mjs'
 import {defineConfig} from 'vite'
 import {fileURLToPath} from 'node:url'
@@ -58,7 +59,7 @@ export default defineConfig(async ({mode,command})=>{
     esbuild:{jsx:'automatic'},
     cacheDir:'node_modules/.vite-humanoit-'+cacheKey,
     base:web?'/':'./',worker:{format:'es',plugins:()=>[previewVersionPlugin(web)]},
-    plugins:[previewVersionPlugin(web),...(command==='serve'?[motionPrompt]:[]),...plugins,...(!web?[webAssets(false)]:[]),
+    plugins:[previewVersionPlugin(web),...(command==='serve'?[motionPrompt]:[]),...plugins,...(!web?[webAssets(false),localDecoder()]:[]),
       {name:'humanoit-coffee',configureServer:coffeeServer,configurePreviewServer:coffeeServer}],
     // Prebundle the lazy wizard’s development JSX runtime so the first open
     // cannot trigger a second Vite optimization and reload the active editor.

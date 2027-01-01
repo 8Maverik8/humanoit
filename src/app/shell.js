@@ -21,6 +21,7 @@ import {crops} from '../studio/view.js'
 import {bodyParams,bodyBlend,customBody,surveyPanel} from './body-panel.js'
 import {partsPanel,posePanel,stylePanel} from './parts.js'
 import {headPanel} from './face-panel.js'
+import {hairCovered} from '../hair-studio/groom/project.js'
 export function pages(ctx){
   const epic=ctx.s.engine==='epic'
   return {
@@ -31,7 +32,7 @@ export function pages(ctx){
     Hands:['Shape','Pose','Measure'],Feet:['Shape','Pose','Measure'],
     Style:epic?['Skin','Makeup','Materials','Textures','Scene']:['Skin','Scene'],
     Clothing:epic?['Outfit','Accessories','Library']:['Outfit'],
-    Dynamics:['Load','Ring','Probe','Material'],Animation:['Library','Voice','Contacts','Bake'],
+    Dynamics:['Load','Ring','Probe','Pressure','Material'],Animation:['Library','Voice','Contacts','Bake'],
     Pose:epic?['Preview','Posture','Motion','Skeleton','Rigging']:['Preview','Skeleton']
   }
 }
@@ -67,6 +68,7 @@ export function shell(ctx){
   // Browsing presets leaves the current preview and tool bindings intact.
   let browsing=false
   function showTool(presets=false){
+    if(presets)ctx.clothing.cancelPendingWear()
     browsing=presets
     gallery.classList.remove('collapsed')
     root.classList.remove('no-library','open-inspector')
@@ -254,21 +256,27 @@ export function shell(ctx){
     scroll.scrollTop=prevScroll
     $('button[aria-pressed=true].preset',grid)?.scrollIntoView({block:'nearest'})
   }
+  function updateHistory(){
+    undo.disabled=!ctx.undo.length&&!ctx.pending&&!ctx.clothing.wearPending
+    redo.disabled=!ctx.redo.length
+  }
   function update(){
     preview.sync()
     pressed(settings,inspector.selection?.key==='viewport')
     props.classList.toggle('has-selection',!!inspector.selection)
     props.title=inspector.selection?'Properties · '+inspector.selection.title:'Toggle inspector'
     projects.update()
-    undo.disabled=!ctx.undo.length&&!ctx.pending
-    redo.disabled=!ctx.redo.length
+    updateHistory()
     ctx.eyes.quick.hidden=ctx.s.engine!=='epic'
     const {look}=ctx.s
     hair.hidden=ctx.s.engine!=='epic'||!!ctx.hairPreview
-    const covered=look.clothing!==false&&look.head&&look.head!=='none'
-    hairBox.disabled=look.hair==='none'||!!covered
+    // A beanie presses a grown hairstyle down, but it hides imported hair.
+    const imported=ctx.s.attachments?.groomHair
+    const covered=hairCovered(look,imported?ctx.s.wardrobe?.items:[])
+    const noHair=look.hair==='none'&&!imported
+    hairBox.disabled=noHair||covered
     hairBox.checked=!hairBox.disabled&&look.showHair!==false
-    hair.title=look.hair==='none'?'Choose a hairstyle in Hair first':covered?'Headwear covers the hair':'Show or hide the selected hairstyle'
+    hair.title=noHair?'Choose a hairstyle in Hair first':covered?'Headwear covers the hair':'Show or hide the selected hairstyle'
     clothBox.disabled=!hasClothing(ctx.s)
     clothBox.checked=!clothBox.disabled&&look.clothing!==false
     cloth.title=clothBox.disabled?'Add or show a garment in Clothing first':'Show or hide the current outfit'
@@ -291,5 +299,5 @@ export function shell(ctx){
     preview.update()
     pressed(fullscreen,root.classList.contains('maximized'))
   }
-  return {root,preview,diagnostics,finder,references,stage,host,layout,nav,editor,gallery,showTool,bar,header,toast,busy,reflections,tabsUI,panel,library,update,updateView}
+  return {root,preview,diagnostics,finder,references,stage,host,layout,nav,editor,gallery,showTool,bar,header,toast,busy,reflections,tabsUI,panel,library,update,updateHistory,updateView}
 }

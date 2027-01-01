@@ -1,6 +1,6 @@
 // Photo-based finite dome + flat ground, not a reconstructed 3D environment.
 // The screen-space pass uses world rays so crop near/far planes cannot cut it.
-import {Euler,Matrix3,Matrix4,Mesh,PlaneGeometry,ShaderMaterial,Vector2,Vector3,MathUtils} from 'three'
+import {Euler,Matrix3,Matrix4,Mesh,PlaneGeometry,ShaderMaterial,Vector2,Vector3,Vector4,MathUtils} from 'three'
 
 // Three's equirectangular/PMREM background and IBL use negated Euler angles
 // in the same order, not a generic inverse of the forward Euler matrix.
@@ -11,8 +11,17 @@ export function panoramaOrientation(settings={},sign=1){
 export function panoramaSampleMatrix(settings){
   return new Matrix3().setFromMatrix4(new Matrix4().makeRotationFromEuler(panoramaOrientation(settings,-1)))
 }
+// World-space capture center is the inverse of the offset used by the
+// backdrop shader. A light on the photographed dome must use this very
+// same center, not remain fixed at the character's origin.
+export function groundedCaptureOrigin({cameraHeightMeters:height=1.55,groundOffsetMeters:ground=0,placementXMeters=0,placementYMeters=0}){
+  return new Vector3(-placementXMeters,height+ground,-placementYMeters)
+}
+export function groundedLightPosition(direction,settings){
+  return groundedCaptureOrigin(settings).addScaledVector(new Vector3(...direction).normalize(),settings.radiusMeters??8)
+}
 export function projectGroundRay(origin,direction,{cameraHeightMeters:height,radiusMeters:radius,groundOffsetMeters:ground,placementXMeters=0,placementYMeters=0}){
-  const d=new Vector3(...direction).normalize(),p=new Vector3(...origin).add(new Vector3(placementXMeters,-height-ground,placementYMeters))
+  const d=new Vector3(...direction).normalize(),p=new Vector3(...origin).sub(groundedCaptureOrigin({cameraHeightMeters:height,groundOffsetMeters:ground,placementXMeters,placementYMeters}))
   if(origin[1]<ground)return d
   const b=p.dot(d),disc=b*b-p.lengthSq()+radius*radius
   if(disc<0)return d
@@ -30,16 +39,23 @@ const fragmentShader=`
   varying vec2 screen;
   uniform mat4 invProjection,cameraWorld;
   uniform bool orthoProjection;
-  uniform sampler2D panorama;
+  uniform sampler2D panorama,shadowMap;
+  uniform bool castShadow;
+  uniform vec2 shadowLower,shadowSpan;
+  uniform float shadowStrength;
   uniform float height,radius,ground,brightness,nearPlane;
   uniform vec2 placement;
   uniform mat3 panoramaRotation;
+  uniform int debugCount;
+  uniform vec4 debugLights[64];
+  uniform float debugSpread[64];
   const float PI=3.141592653589793;
   vec3 unproject(float z){
     vec4 p=invProjection*vec4(screen,z,1.);
     return (cameraWorld*vec4(p.xyz/p.w,1.)).xyz;
   }
-  vec3 projected(vec3 origin,vec3 d){
+  vec3 projected(vec3 origin,vec3 d,out bool hitGround,out vec2 hitXZ){
+    hitGround=false;hitXZ=vec2(0.);
     vec3 p=origin+vec3(placement.x,-height-ground,placement.y);
     if(origin.y<ground)return d;
     float b=dot(p,d),disc=b*b-dot(p,p)+radius*radius;
@@ -48,7 +64,7 @@ const fragmentShader=`
     if(t<=0.)return d;
     if(d.y<-.000001){
       float f=(ground-origin.y)/d.y;
-      if(f>=entry&&f<t)t=f;
+      if(f>=entry&&f<t){t=f;hitGround=true;hitXZ=(origin+f*d).xz;}
     }
     return normalize(p+t*d);
   }
@@ -63,18 +79,42 @@ const fragmentShader=`
     vec3 d=normalize(midPoint-nearPoint);
     vec3 origin=orthoProjection?nearPoint-d*nearPlane:cameraWorld[3].xyz;
     if(!orthoProjection)d=normalize(midPoint-origin);
-    vec3 ray=projected(origin,d);
+    bool hitGround;vec2 hitXZ;
+    vec3 ray=projected(origin,d,hitGround,hitXZ);
     vec3 col=samplePano(ray);
+    if(castShadow&&hitGround){
+      vec2 v=(hitXZ-shadowLower)/shadowSpan;
+      if(all(greaterThanEqual(v,vec2(0.)))&&all(lessThanEqual(v,vec2(1.)))){
+        // Composite before display tone mapping, preserving the photograph's
+        // texture and untouched distant panorama.
+        col*=1.-shadowStrength*clamp(texture2D(shadowMap,v).r,0.,1.);
+      }
+    }
     gl_FragColor=vec4(col*brightness,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    // Diagnostic marks use the same pre-rotation ray as the photo, so
+    // calibration and camera movement do not detach them from the source.
+    for(int i=0;i<64;i++){
+      if(i>=debugCount)break;
+      float angle=acos(clamp(dot(ray,debugLights[i].xyz),-1.,1.));
+      float r=.012+.05*sqrt(debugLights[i].w);
+      float spread=max(r,debugSpread[i]);
+      if(angle<r+.004 || abs(angle-spread)<.006){
+        gl_FragColor.rgb=vec3(.04,.04,.04);
+        if(angle<r || abs(angle-spread)<.003)
+          gl_FragColor.rgb=vec3(1.,.82,.13);
+      }
+    }
   }
 `
 
 const grounds=new WeakMap()
 export function groundedProjection(scene){
-  const uniforms={invProjection:{value:new Matrix4()},cameraWorld:{value:new Matrix4()},orthoProjection:{value:false},nearPlane:{value:.01},
-    panorama:{value:null},height:{value:1.55},radius:{value:8},ground:{value:0},placement:{value:new Vector2()},panoramaRotation:{value:new Matrix3()},brightness:{value:1}}
+  let diagnostics=false,sourceCount=0
+  const uniforms={debugCount:{value:0},debugLights:{value:Array.from({length:64},()=>new Vector4())},debugSpread:{value:new Float32Array(64)},invProjection:{value:new Matrix4()},cameraWorld:{value:new Matrix4()},orthoProjection:{value:false},nearPlane:{value:.01},
+    panorama:{value:null},shadowMap:{value:null},castShadow:{value:false},shadowLower:{value:new Vector2()},
+    shadowSpan:{value:new Vector2(1,1)},shadowStrength:{value:0},height:{value:1.55},radius:{value:8},ground:{value:0},placement:{value:new Vector2()},panoramaRotation:{value:new Matrix3()},brightness:{value:1}}
   const material=new ShaderMaterial({uniforms,vertexShader,fragmentShader,depthTest:false,depthWrite:false})
   const mesh=new Mesh(new PlaneGeometry(2,2),material)
   mesh.name='Grounded panorama';mesh.frustumCulled=false;mesh.renderOrder=-1000000;mesh.visible=false
@@ -85,9 +125,27 @@ export function groundedProjection(scene){
     uniforms.cameraWorld.value.copy(camera.matrixWorld)
     uniforms.orthoProjection.value=!!camera.isOrthographicCamera
     uniforms.nearPlane.value=camera.near
+    uniforms.debugCount.value=diagnostics&&camera.userData.studioViewport===true?sourceCount:0
   }
   scene.add(mesh);grounds.set(scene,mesh)
   return {
+    setLightSources(samples,show){
+      diagnostics=!!show;sourceCount=Math.min(64,samples.length)
+      for(let i=0;i<sourceCount;i++){
+        const {direction,weight,spread}=samples[i]
+        uniforms.debugLights.value[i].set(...direction,weight)
+        uniforms.debugSpread.value[i]=spread
+      }
+    },
+    setShadow(result){
+      uniforms.castShadow.value=!!result
+      uniforms.shadowMap.value=result?.texture??null
+      if(result){
+        uniforms.shadowLower.value.copy(result.lower)
+        uniforms.shadowSpan.value.copy(result.span)
+        uniforms.shadowStrength.value=result.strength
+      }
+    },
     apply(texture,settings){
       mesh.visible=!!texture
       uniforms.panorama.value=texture

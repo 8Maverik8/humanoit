@@ -12,8 +12,11 @@ export const backgroundDefaults={rotation:0,brightness:100,blur:0,lighting:false
 export const lightingVersion=2
 export const environmentIntensityLimit=300
 export const environmentIntensityScale=.005
-export const panoramaDefaults={projection:'infinite',cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0,groundShadowStrength:25,placementXMeters:0,placementYMeters:0,pitch:0,roll:0}
-export const panoramaRanges={cameraHeightMeters:[.2,3],radiusMeters:[4,100],groundOffsetMeters:[-1,1],groundShadowStrength:[0,100],placementXMeters:[-5,5],placementYMeters:[-5,5],pitch:[-90,90],roll:[-90,90]}
+export const shadowResolutions=[256,512,1024,2048]
+export const shadowResolution=value=>shadowResolutions.includes(value)?value:1024
+export const hdriShadowDefaults={hdriShadowQuality:'medium',hdriShadowResolution:1024,hdriShadowStrength:70,hdriShadowSoftness:100}
+export const panoramaDefaults={...hdriShadowDefaults,projection:'infinite',cameraHeightMeters:1.55,radiusMeters:8,groundOffsetMeters:0,groundShadowStrength:25,placementXMeters:0,placementYMeters:0,pitch:0,roll:0}
+export const panoramaRanges={cameraHeightMeters:[.2,3],radiusMeters:[4,100],groundOffsetMeters:[-1,1],groundShadowStrength:[0,100],hdriShadowStrength:[0,100],hdriShadowSoftness:[0,200],placementXMeters:[-5,5],placementYMeters:[-5,5],pitch:[-90,90],roll:[-90,90]}
 export function backgroundKind(format){return ['hdr','exr'].includes(format)?'panorama':'image'}
 export const backgroundFileLimit=format=>backgroundKind(format)==='panorama'?backgroundLimit:rasterBackgroundLimit
 export function backgroundDimensions(width,height,format,maxSize=panoramaWidthLimit){
@@ -61,6 +64,13 @@ export function checkedBackground(settings,asset,{stored=false}={}){
     result.lightingVersion=lightingVersion
     result.projection=settings.projection??panoramaDefaults.projection
     if(!['infinite','grounded'].includes(result.projection))throw Error('Invalid panorama projection.')
+    // Do not change a saved grounded composition or its playback cost on
+    // first reopen. Newly selected panoramas still start at Medium.
+    const previousGround=stored&&result.projection==='grounded'
+    result.hdriShadowQuality=settings.hdriShadowQuality??(previousGround?'off':hdriShadowDefaults.hdriShadowQuality)
+    if(!['off','low','medium','high','ultra'].includes(result.hdriShadowQuality))throw Error('Invalid HDRI shadow quality.')
+    result.hdriShadowResolution=settings.hdriShadowResolution??hdriShadowDefaults.hdriShadowResolution
+    if(!shadowResolutions.includes(result.hdriShadowResolution))throw Error('Invalid HDRI shadow resolution.')
     for(const [key,[min,max]] of Object.entries(panoramaRanges)){
       const value=settings[key]??panoramaDefaults[key]
       if(!Number.isFinite(value)||value<min||value>max)throw Error('Invalid background '+key+'.')
@@ -100,11 +110,11 @@ export function checkedCalibration(record,asset){
     Object.keys(record.settings).some(key=>!['id','mode','lightingVersion',...Object.keys(backgroundDefaults),...Object.keys(panoramaDefaults)].includes(key))||
     (record.version===1?record.settings.lightingVersion!==undefined:record.settings.lightingVersion!==lightingVersion))
     throw Error('Calibration must be version 1, 2 or 3 and match the selected panorama.')
-  if(Object.keys({...backgroundDefaults,...panoramaDefaults}).filter(key=>record.version===3||!added.includes(key))
+  if(Object.keys({...backgroundDefaults,...panoramaDefaults}).filter(key=>!Object.hasOwn(hdriShadowDefaults,key)&&(record.version===3||!added.includes(key)))
     .some(key=>!Object.hasOwn(record.settings,key)||record.settings[key]==null))
     throw Error('Calibration is missing settings.')
   if(record.fov!==undefined&&(!Number.isFinite(record.fov)||record.fov<1||record.fov>170))throw Error('Invalid calibration field of view.')
-  return {version:3,id:asset.id,settings:checkedBackground(record.settings,asset,{stored:record.version===1}),
+  return {version:3,id:asset.id,settings:checkedBackground(record.settings,asset,{stored:true}),
     ...(record.fov===undefined?{}:{fov:record.fov}),
     ...(record.metadata===undefined?{}:{metadata:checkedSceneMetadata(record.metadata)})}
 }

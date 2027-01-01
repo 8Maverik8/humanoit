@@ -5,6 +5,7 @@ import {listHairstyles,saveHairstyle,removeHairstyle,saveAsset,listRecentHairsty
 import {select,attr,h,div,span,info,button,tool,titleRow,pressed,icon} from '../app/ui.js'
 import {validHairstyle,hairstyleLimit} from '../platform/hairstyles.js'
 import {cuts,settings,retiredCut,validateGroom} from './curves.js'
+import {removeGroom} from './groom/project.js'
 import {hairThumbnail} from './mannequin.js'
 import {hairPackages,installed,readLibraryFile} from '../content/character-library.js'
 
@@ -35,6 +36,8 @@ export function setHairStyle(state,{groom,color,item,name,id,recentId}){
   validateGroom(groom,!!item)
   Object.assign(state.look,{hair:'studio',groom:{...structuredClone(groom),title:name,libraryId:id||'',recentId:id?'':recentId||''},
     hairColor:color,showHair:true,head:'none',shade:'studio'})
+  // Imported hair would take the place of the chosen style.
+  removeGroom(state)
   if(item)state.attachments.groom=item
   else delete state.attachments.groom
 }
@@ -93,7 +96,8 @@ export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
   const active=look.hair==='studio'&&groom&&!groom.pending
   if(look.hair==='none'&&retiredCut(groom?.cut))
     area.append(info('The saved hairstyle is no longer available. This project keeps its edits until you choose another style.'))
-  if(look.hair!=='none'){
+  // Imported hair hides the hairstyle, so nothing here may act on it.
+  if(look.hair!=='none'&&!attachments.groomHair){
     const current=active?(groom.title||attachments.groom?.name||'Current hairstyle'):'Current hairstyle'
     const actions=div('groom-row')
     if(active)actions.append(button('Edit hairstyle',edit,'Scissors','secondary'))

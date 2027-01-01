@@ -14,10 +14,15 @@ try{
   const ready=()=>p.waitForFunction(()=>window.forma&&!forma.loading&&document.documentElement.dataset.ready==='true',null,{timeout:60000})
   await p.goto('http://127.0.0.1:5848/?preset=asian&pose=asianFitted&tab=Style&tool=Clothing&qa=1',{waitUntil:'domcontentloaded'})
   await ready()
+  const worn=name=>p.waitForFunction(n=>!document.querySelector('[aria-busy=true]')&&
+    forma.s.wardrobe?.items.some(i=>i.name===n&&i.visible),name)
+  await click('Add garment')
+  await p.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   for(const name of ['Sheer tights','Knife-pleated skirt','Foldover sweater']){
-    await click('Add garment')
     await click('Add '+name)
+    await worn(name)
   }
+  await click('Outfit')
   // An older project may still contain a hidden jacket.
   await p.evaluate(async()=>{
     const {addGarment}=await import('/src/clothing/wardrobe.js')
@@ -47,16 +52,20 @@ try{
   await p.goto("http://127.0.0.1:5848/?tab=Style&tool=Clothing&qa=1",{waitUntil:'domcontentloaded'})
   await ready()
   await click('Library')
+  await p.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   await button('Wear outfit · Both tops').waitFor()
   const recent=()=>p.locator('.outfit-library .outfit-grid').last().locator('.outfit-tile').count()
   assert.equal(await recent(),2)
   await click('Wear outfit · Both tops')
+  await p.waitForFunction(()=>!document.querySelector('[aria-busy=true]'))
+  await click('Outfit')
   assert.equal(await p.evaluate(()=>forma.clothing.baked(forma.s.wardrobe.selected)),true)
   await click('Wear Foldover sweater instead')
   assert.equal(await p.evaluate(()=>forma.clothing.baked(forma.s.wardrobe.selected)),true)
   await p.evaluate(()=>forma.save(true))
   await ready()
   await click('Library')
+  await p.getByRole('checkbox',{name:'Stay in Library',exact:true}).check()
   await button('Wear outfit · Both tops').waitFor()
   assert.equal(await recent(),2)
   assert.deepEqual(errors,[])

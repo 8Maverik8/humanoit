@@ -2,6 +2,7 @@ import {CommandError} from './errors.js'
 import {preference} from '../app/preferences.js'
 import {saveAsset} from '../app/storage.js'
 import {setHairStyle} from '../hair-studio/library.js'
+import {importedGroomInputs} from '../hair-studio/groom/project.js'
 import {authorHair,parseLockRecipe} from '../hair-studio/author.js'
 import {lockFrames} from '../hair-studio/design/sections.js'
 import {designHair,finishDesign} from '../hair-studio/design/fit.js'
@@ -15,7 +16,8 @@ import {inspectLocks} from '../hair-studio/design/inspect.js'
 const drafts=new WeakMap()
 function snapshot(ctx){
   const {look,attachments}=ctx.s
-  return JSON.stringify([ctx.saveId,look.hair,look.hairColor,look.showHair,look.head,look.groom,attachments.groom?.id,ctx.s.head])
+  return JSON.stringify([ctx.saveId,look.hair,look.hairColor,look.showHair,look.head,look.groom,attachments.groom?.id,
+    importedGroomInputs(ctx.s),ctx.s.head])
 }
 function remember(ctx,design){
   const token=crypto.randomUUID()

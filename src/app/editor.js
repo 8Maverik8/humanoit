@@ -174,7 +174,7 @@ const ctx={
       ctx.clothing.previewSurface(ctx.bodyPreview)
     }
     const simulate=!dragging&&(ctx.dynamics.active()||preview.clothing!==false&&ctx.dynamics.hasGarments())
-    const shown=simulate&&!ctx.motion.active?sceneSpan('Cloth/dynamics update',()=>ctx.dynamics.update(m,0,true)):m
+    const shown=simulate&&!ctx.motion.active?sceneSpan('Cloth/dynamics update',()=>ctx.dynamics.update(m,0,true)):ctx.dynamics.pressureSurface(m)
     if(!ctx.footLift.active||!dragging)ctx.stage.update(shown,preview,fit)
     if(ctx.footLift.active)ctx.footLift.update(shown,dragging)
     ctx.motion?.refresh()
@@ -237,7 +237,7 @@ const ctx={
         if(!ctx.bodyPreview||first){
           const displayed=ctx.stage.figure.geometry.attributes.position.array
           const region=options.torso??(options.definition?'muscleDefinition':null)
-          if(region){
+          if(region&&!ctx.dynamics.pressureActive()){
             const start=ctx.pending.s.detail[region]
             const render=options.torso?torsoPreview(ctx.body,ctx.model,displayed,region,start):
               definitionPreview(ctx.body,ctx.model,displayed,start)
@@ -327,7 +327,7 @@ const ctx={
     const resume=ctx.motion.dynamic&&!ctx.motion.clothing&&!continuing&&!newProject?ctx.motion.time:null
     if(!continuing)ctx.motion.stop(false)
     ctx.clothing.clear()
-    ctx.dynamics.clear()
+    ctx.dynamics.clear({keepPressure:!newProject&&ctx.s?.engine===state.engine})
     const changeEngine=ctx.s?.engine!==state.engine||!ctx.stage
     // Viewpoints belong to saved files. Undoing a tweak or replacing a map
     // should leave the live camera where the artist put it.
@@ -439,7 +439,10 @@ const ctx={
   },
   travel(dir){
     const from=dir<0?ctx.undo:ctx.redo,to=dir<0?ctx.redo:ctx.undo
-    if(!from.length||ctx.loading)return
+    if(ctx.loading)return
+    // The first Library fit can still be in flight before any edit exists.
+    if(dir<0)ctx.clothing.cancelPendingWear()
+    if(!from.length)return
     return ctx.task(dir<0?'Undoing…':'Redoing…',async()=>{
       const next=from.at(-1)
       if(!ctx.clothing.confirmReplace(next.s.wardrobe))return
@@ -834,8 +837,16 @@ const ctx={
     return ctx.task('Resetting '+label+'…',async()=>{
       const current=ctx.snapshot()
       const state=all?clone(base):restoreTab(clone(current),base,tab,ctx.sub,ctx.body.head)
-      if(JSON.stringify(current)===JSON.stringify(state))return ctx.notify(label+' already matches the '+ctx.resetLabel)
+      const resetPressure=all||tab==='Dynamics'
+      if(JSON.stringify(current)===JSON.stringify(state)){
+        if(resetPressure&&ctx.dynamics.resetPressure()){
+          ctx.panel(true)
+          return ctx.notify('External pressure reset')
+        }
+        return ctx.notify(label+' already matches the '+ctx.resetLabel)
+      }
       if(!await ctx.replace(state,{id:ctx.saveId,fit:false,keep:true,restore:true,resetFace:all||tab==='Face'}))return
+      if(resetPressure&&ctx.dynamics.resetPressure())ctx.panel(true)
       ctx.notify(label+' restored to '+ctx.resetLabel+' · Undo to bring back edits')
     })
   }

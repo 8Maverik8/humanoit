@@ -5,6 +5,7 @@ import {turnaround} from '../scripts/hair-studio/turnaround.mjs'
 import {providerConfig} from './api-keys.mjs'
 import {gcloudToken} from './gcloud.mjs'
 import {humanoitPaths} from './humanoit-home.mjs'
+import {imageRequest} from './nano-banana.mjs'
 import {safeHairService} from './safe-hair.mjs'
 import packageInfo from '../package.json' with {type:'json'}
 
@@ -70,11 +71,9 @@ export function createService(env,dir,fetcher=fetch){
         {text:(reference&&view==='front'?'Image 1 is the style reference. Use image 2 for the blank bust. ':'')+
           plan.prompts.at(-1).prompt+(view==='front'?' '+directions[variant]+' Preserve every explicit constraint.':'')})
     }else parts.push({text})
-    const auth=googleKey?{'x-goog-api-key':googleKey}:{Authorization:'Bearer '+token}
-    const url=googleKey?'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent':
-      'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent'
-    const result=await json(fetcher,url,{method:'POST',headers:{'Content-Type':'application/json',...auth},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'1:1',imageSize:'1K'}}})})
-    const pic=result.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData
+    const {url,init}=imageRequest({key:googleKey,project,token,parts,aspectRatio:'1:1',imageSize:'1K'})
+    const result=await json(fetcher,url,init)
+    const pic=result.candidates?.[0]?.content?.parts?.find(p=>p.inlineData&&!p.thought)?.inlineData
     if(!pic)throw Error('Gemini returned no image. Revise the description.')
     return {image:'data:'+pic.mimeType+';base64,'+pic.data}
   }
