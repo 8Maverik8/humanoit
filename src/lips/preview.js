@@ -23,7 +23,7 @@ export function mouthFrame(ctx,model,view,trace,profile){
 }
 function previewState(base){
   const attachments={...base.attachments,faceReferenceFront:{height:.1}}
-  for(const key of ['outer','bottom','head','groom'])delete attachments[key]
+  for(const key of ['outer','bottom','head','groom','groomHair','groomSkin'])delete attachments[key]
   const s={...base,pose:'a',angles:{},translations:{},poseOffsets:null,
     attachments,look:{...base.look,shade:'studio',hair:'none',showHair:false,clothing:false}}
   delete s.look.groom

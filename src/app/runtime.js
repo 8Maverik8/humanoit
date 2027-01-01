@@ -1,6 +1,8 @@
 import {bodyControl} from '../character/body-controls.js'
 import {setFaceIdentity} from './face-recipe.js'
 import {settings as groomSettings} from '../hair-studio/curves.js'
+import {groomSlots,groomSkin} from '../hair-studio/groom/project.js'
+import {decodeSkin} from '../hair-studio/groom/skin.js'
 import {bodyPreset,donorsFor} from './studio-presets.js'
 import {applyRecommendedFill,copyPreviewStyle} from './preview-styles.js'
 import {dnaKind,readIdentity,fingerprint} from '../epic/identity-files.js'
@@ -276,6 +278,17 @@ export function bindRuntime(ctx){
   }
   ctx.restoreAssets=async()=>{
     await restoreBackground(ctx)
+    // Imported hair comes before the rest of the figure. Both of its files are
+    // read and checked first, so a damaged one leaves the figure as it was.
+    const grooms=ctx.stage.figure.grooms
+    if(grooms){
+      const strands=ctx.s.attachments[groomSlots.hair],reference=ctx.s.attachments[groomSkin]
+      const changed=grooms.id('hair')!==strands?.id,moved=grooms.skinId!==reference?.id
+      const bytes=changed&&strands?await getAsset(strands.id):null
+      const skin=moved&&reference?decodeSkin(await getAsset(reference.id)):null
+      if(changed)grooms.attach('hair',strands?.id,bytes)
+      if(moved)grooms.setSkin(reference?.id,skin)
+    }
     await ctx.stage.figure.surface.overrides.restore(ctx.s.attachments,getAsset,ctx.stage.renderer.capabilities.maxTextureSize)
     const hair=ctx.stage.figure.studio,item=ctx.s.attachments.groom
     if(hair&&hair.assetId!==item?.id)hair.attach(item?.id,item?await getAsset(item.id):null)

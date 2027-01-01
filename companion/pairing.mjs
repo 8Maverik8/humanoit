@@ -7,8 +7,34 @@ const secret=()=>randomBytes(32).toString('base64url')
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const minute=60_000
 
-// Only a hash and the exact approved site survive process restarts. Keep
-// this file outside all release directories so an update can reuse it.
+// What a connection cannot do until the user allows it on a page of its own.
+// The list is closed. Each text completes "This site will be able to".
+export const permissions=Object.freeze({
+  decoder:'keep the Oodle library which you choose from your Unreal Engine and run it on this computer to unpack MetaHuman packages'
+})
+const names=Object.freeze(Object.keys(permissions))
+
+// Only a connection which explained the preset library may manage it,
+// and only for the Projects folder that was approved at the time.
+const validFolder=id=>typeof id==='string'&&/^companion-[a-f0-9]{16}$/.test(id)
+
+// Older entries stored the origin alone and grant no additional permissions.
+function connection(value){
+  if(typeof value==='string')return {origin:value,permissions:[]}
+  if(typeof value?.origin!=='string')return
+  const list=Array.isArray(value.permissions)?value.permissions:[]
+  return {origin:value.origin,permissions:names.filter(name=>list.includes(name)),
+    library:validFolder(value.library)?value.library:undefined}
+}
+// Keep the original representation for a plain connection.
+function entry({origin,permissions,library}){
+  if(validFolder(library))return {origin,library,...permissions.length&&{permissions}}
+  return permissions.length?{origin,permissions}:origin
+}
+
+// Only a hash, the exact approved site and its permissions survive process
+// restarts. Keep this file outside all release directories so an update can
+// reuse it.
 const fingerprint=token=>createHash('sha256').update(token).digest('hex')
 function readConnections(file){
   const saved=new Map()
@@ -16,8 +42,9 @@ function readConnections(file){
   try{
     const stat=lstatSync(file)
     if(!stat.isFile()||stat.size>1024*1024)return saved
-    for(const [hash,origin] of Object.entries(JSON.parse(readFileSync(file,'utf8')))){
-      if(/^[a-f0-9]{64}$/.test(hash)&&typeof origin==='string')saved.set(hash,origin)
+    for(const [hash,value] of Object.entries(JSON.parse(readFileSync(file,'utf8')))){
+      const grant=connection(value)
+      if(/^[a-f0-9]{64}$/.test(hash)&&grant)saved.set(hash,grant)
     }
   }catch(error){
     if(error.code!=='ENOENT')console.warn('Could not read saved Companion connections. Connect again to approve this editor.')
@@ -26,26 +53,28 @@ function readConnections(file){
 }
 
 export function pairing(file){
-  const pending=new Map(),sessions=new Map(),saved=readConnections(file)
-  function update(hash,origin){
+  const pending=new Map(),requests=new Map(),sessions=new Map(),saved=readConnections(file)
+  // Memory changes only after the file was written.
+  function update(hash,grant){
     const next=new Map(saved)
-    if(origin)next.set(hash,origin)
+    if(grant)next.set(hash,grant)
     else if(!next.delete(hash))return
     mkdirSync(dirname(file),{recursive:true,mode:0o700})
     const tmp=file+'.'+secret()
     try{
-      writeFileSync(tmp,JSON.stringify(Object.fromEntries(next)),{flag:'wx',mode:0o600})
+      const stored=Object.fromEntries([...next].map(([key,value])=>[key,entry(value)]))
+      writeFileSync(tmp,JSON.stringify(stored),{flag:'wx',mode:0o600})
       renameSync(tmp,file)
     }finally{rmSync(tmp,{force:true})}
-    if(origin)saved.set(hash,origin)
+    if(grant)saved.set(hash,grant)
     else saved.delete(hash)
   }
-  function issue(map,origin,duration,limit,remember=false){
+  function issue(map,value,duration,limit){
     const now=Date.now()
     for(const [id,grant] of map)if(grant.expires<=now)map.delete(id)
     if(map.size>=limit)return
     const id=secret()
-    map.set(id,{origin,expires:now+duration,remember})
+    map.set(id,{...value,expires:now+duration})
     return id
   }
   function lookup(map,id){
@@ -53,33 +82,71 @@ export function pairing(file){
     if(grant?.expires>Date.now())return grant
     map.delete(id)
   }
+  function take(map,id){
+    const grant=lookup(map,id)
+    map.delete(id)
+    return grant
+  }
+  const find=token=>lookup(sessions,token)??saved.get(fingerprint(token))
+  // Adds to the grant which asked. The token stays the same.
+  function allow(token,name){
+    const grant=find(token)
+    if(!grant)return
+    const list=names.filter(known=>known===name||grant.permissions.includes(known))
+    if(sessions.has(token))grant.permissions=list
+    else update(fingerprint(token),{...grant,permissions:list})
+    return true
+  }
   return {
     supportsRemember:!!file,
-    begin:(origin,remember=false)=>issue(pending,origin,2*minute,32,remember&&!!file),
+    // A server of a newer release checks that this object knows its names.
+    permissions:names,
+    begin:(origin,remember=false,folder)=>issue(pending,{kind:'connect',origin,remember:remember&&!!file,
+      library:validFolder(folder)?folder:undefined},2*minute,32),
+    // A new token for a connection, true for a permission. The kind of the
+    // challenge decides, so neither can be had with the other.
     approve(id){
-      const grant=lookup(pending,id)
-      pending.delete(id)
-      if(!grant)return
-      if(!grant.remember)return issue(sessions,grant.origin,12*60*minute,64)
+      const challenge=take(pending,id)
+      if(!challenge)return
+      if(challenge.kind==='permission')return allow(challenge.token,challenge.name)
+      const grant={origin:challenge.origin,permissions:[],library:challenge.library}
+      if(!challenge.remember)return issue(sessions,grant,12*60*minute,64)
       const token=secret()
-      update(fingerprint(token),grant.origin)
+      update(fingerprint(token),grant)
       return token
     },
     authenticate(origin,authorization){
       const token=/^Bearer ([\w-]{43})$/.exec(authorization)?.[1]
-      if(token&&origin&&(lookup(sessions,token)?.origin===origin||saved.get(fingerprint(token))===origin))return token
+      if(token&&origin&&find(token)?.origin===origin)return token
+    },
+    permitsLibrary:(token,folder)=>!!token&&validFolder(folder)&&find(token)?.library===folder,
+    allows:(token,name)=>!!token&&!!find(token)?.permissions.includes(name),
+    // A connection asks, then the page which the user sees redeems the request
+    // for a challenge. Only the newest request of a connection counts.
+    requestPermission(token,name){
+      if(!names.includes(name)||!find(token))return
+      for(const [id,request] of requests)if(request.token===token)requests.delete(id)
+      return issue(requests,{token,name},2*minute,32)
+    },
+    openPermission(id){
+      const request=take(requests,id)
+      const grant=request&&find(request.token)
+      if(!grant)return
+      const {token,name}=request
+      const challenge=issue(pending,{kind:'permission',token,name},2*minute,32)
+      if(challenge)return {origin:grant.origin,name,challenge,saved:!sessions.has(token)}
     },
     sessionOnly(token){
-      const hash=fingerprint(token),origin=saved.get(hash)
-      if(!origin)return
+      const hash=fingerprint(token),grant=saved.get(hash)
+      if(!grant)return
       update(hash)
-      sessions.set(token,{origin,expires:Date.now()+12*60*minute})
+      sessions.set(token,{...grant,expires:Date.now()+12*60*minute})
     },
     disconnect(token){
       update(fingerprint(token))
       sessions.delete(token)
     },
-    clear(){pending.clear();sessions.clear();saved.clear()}
+    clear(){pending.clear();requests.clear();sessions.clear();saved.clear()}
   }
 }
 
@@ -118,17 +185,57 @@ export function readyPage(res){
 <p>Keep Humanoit Companion running while using native features. You can close this tab.</p>`)
 }
 
+// The only way to a permission. The connect page never gives one.
+export function allowPage(res,query,origins,grants){
+  const asked=query.size===1&&grants.openPermission(query.get('request'))
+  if(!asked||!origins.has(asked.origin))return res.writeHead(400).end()
+  page(res,`<h1>Allow this editor to do more?</h1>
+<code>${asked.origin}</code>
+<p>This site will be able to ${permissions[asked.name]}.</p>
+<p role="status">Only allow a site you trust. ${asked.saved?'The permission stays after Companion restarts until you choose Disconnect in Humanoit.':'The permission ends when you disconnect, quit Companion or the temporary session expires.'}</p>
+<footer><button id="cancel">Cancel</button><button id="allow">Allow</button></footer>`,`
+const allow=document.querySelector('#allow')
+const statusText=document.querySelector('[role=status]')
+document.querySelector('#cancel').onclick=()=>window.close()
+// Allow waits until the page has had the focus for a moment, so the second
+// click of a double click in the editor cannot land on it.
+let timer,sent=false
+function hold(){
+  clearTimeout(timer)
+  allow.disabled=true
+}
+function arm(){
+  hold()
+  if(!sent&&document.visibilityState==='visible'&&document.hasFocus())timer=setTimeout(()=>{allow.disabled=false},500)
+}
+window.addEventListener('focus',arm)
+window.addEventListener('blur',hold)
+document.addEventListener('visibilitychange',arm)
+arm()
+allow.onclick=async event=>{
+  if(!event.isTrusted||allow.disabled)return
+  sent=true
+  hold()
+  try{
+    const response=await fetch('/v1/approve',{method:'POST',credentials:'omit',redirect:'error',
+      headers:{'X-Humanoit-Approval':'${asked.challenge}'}})
+    if(response.ok)return window.close()
+  }catch{}
+  statusText.textContent='Not allowed. Return to the editor and try again.'
+}`)
+}
+
 export function connectPage(res,query,origins,grants,projects=false){
   const origin=query.get('origin'),nonce=query.get('nonce')
   const remember=grants.supportsRemember&&query.get('remember')==='1'
   if(query.size!==(remember?3:2)||!origins.has(origin)||!uuid.test(nonce))return res.writeHead(400).end()
-  const challenge=grants.begin(origin,remember)
+  const challenge=grants.begin(origin,remember,projects)
   if(!challenge)return res.writeHead(429).end()
   // origin is a canonical, validated web origin. All other substitutions are
   // restricted to UUID/base64url characters. The URL never carries a grant.
   page(res,`<h1>Allow this editor to connect?</h1>
 <code>${origin}</code>
-<p id="capabilities">This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion.':''}</p>
+<p id="capabilities">This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion, and list, save, rename and delete the hand and foot presets saved there.':''}</p>
 <p role="status">Only allow a site you trust. ${remember?'This browser can reconnect after Companion restarts until you choose Disconnect in Humanoit.':'Access ends when you disconnect, quit Companion or the temporary session expires.'}</p>
 <footer><button id="cancel">Cancel</button><button id="allow">Allow connection</button></footer>`,`
 const allow=document.querySelector('#allow')
@@ -140,7 +247,7 @@ const copy=new URLSearchParams(location.hash.slice(1)).get('lang')==='zh-CN'
 if(copy){
   document.documentElement.lang='zh-CN'
   document.querySelector('h1').textContent=copy.title
-  document.querySelector('#capabilities').textContent=copy.capabilities+(${projects}?copy.projects:'')
+  document.querySelector('#capabilities').textContent=copy.capabilities+(${!!projects}?copy.projects:'')
   statusText.textContent=copy.trust+(${remember}?copy.remember:copy.temporary)
   cancel.textContent=copy.cancel
   allow.textContent=copy.allow

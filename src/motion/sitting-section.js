@@ -36,7 +36,8 @@ export async function sittingSection(input){
   const sample=take?.physics&&!cached?actor.forDynamics:actor.pose
   function dress(time,reset){
     const pose=sample(time,reset)
-    const tools=cached?null:{...state.controls,...prepareContacts({items},layerFor,model),cuff,contactTime:time*1000}
+    const tools=cached?null:{...state.controls,...prepareContacts({items},layerFor,model),cuff,contactTime:time*1000,
+      fixedContactLayout:!!take}
     // The captured feet already contain their own support and pressure.
     // The standing stance pass would put them back on the floor.
     if(reset)sim.reset()

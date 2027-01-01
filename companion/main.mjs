@@ -13,6 +13,8 @@ import {libraryProtocol} from '../services/content-catalog.mjs'
 import {packageRoutes} from '../services/package-catalog.mjs'
 import {companionPaths,humanoitPaths} from '../services/humanoit-home.mjs'
 import {packageHandler} from '../services/package-service.mjs'
+import {decoderApi,decoderRoutes} from '../services/decoder-catalog.mjs'
+import {metahumanDecoder} from '../services/metahuman-decoder.mjs'
 import {wizardService} from '../services/wizard.mjs'
 import {apiKeys} from '../services/api-keys.mjs'
 import {hairService} from '../services/hair-studio.mjs'
@@ -54,9 +56,10 @@ export async function chooseBridgePort(candidates=mcpPorts){
 export async function capabilities(key){
   // Prompts come with the connection, because a Companion without them rejects
   // a status request that names them.
-  const services={packages:{available:true,api:1,security:1,tools:true,library:libraryProtocol,lowerLeg:true},connection:{available:true,motion:1},keys:{available:true},wizard:{available:true,api:1},hair:{available:true},lips:{available:true}}
+  const services={packages:{available:true,api:1,security:1,tools:true,library:libraryProtocol,lowerLeg:true,decoder:decoderApi},connection:{available:true,motion:1},keys:{available:true},wizard:{available:true,api:1},hair:{available:true},lips:{available:true}}
   const folder=projectsFolder()
-  if(folder)services.connection.projects=folderId(folder)
+  // library: saved hand and foot presets in that folder.
+  if(folder)Object.assign(services.connection,{projects:folderId(folder),library:1})
   if(!key||key==='mcp'){
     const port=await chooseBridgePort()
     services.mcp=port?{available:true,api:1,backend:'stdio',port,command:process.execPath,
@@ -69,12 +72,11 @@ export async function capabilities(key){
   return key?native:{...services,...native}
 }
 
-export function companionServer({origins:allowed=origins(),port=5868,grants,updates}={}){
+export function companionServer({origins:allowed=origins(),port=5868,grants,updates,grantFile=humanoitPaths().connections}={}){
   const handlers=[]
-  const grantFile=humanoitPaths().connections
   const folder=projectsFolder()
   const projects=folder&&projectMiddleware(folder)
-  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,projects:!!projects})
+  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,projects:folder&&folderId(folder)})
   // Adapt only the mount-prefix convention used by our local middleware.
   // The companion validates the exact route and origin before dispatch.
   const middlewares={use(prefix,handler){
@@ -87,8 +89,10 @@ export function companionServer({origins:allowed=origins(),port=5868,grants,upda
   for(const service of [apiKeys,wizardService,hairService,lipService,voiceService,motionPrompt,clothService])
     service.configureServer({middlewares,httpServer:server,trackBackgroundJob:busy=>background.push(busy)})
   const packages=packageHandler(companionPaths())
+  const decoder=metahumanDecoder()
   function services(req,res){
     if(packageRoutes.has(req.url))return packages(req,res)
+    if(decoderRoutes.has(req.url))return decoder(req,res)
     if(projects&&projectRoutes.has(req.url.split('?')[0])){
       req.url=req.url.slice(projectsPrefix.length)||'/'
       return projects(req,res)

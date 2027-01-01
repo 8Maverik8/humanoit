@@ -59,6 +59,20 @@ test('the character folder comes from the object path of the root file',()=>{
   for(const path of ['/Game/A/Other.Other','/Game/A/Hero.Other','Hero.Hero','/Game/A/Hero',undefined,5])assert.equal(folder(path),null)
 })
 
+test('a file is found by its engine path without regard to case',()=>{
+  const out=openPackage(archive({...one,'Hero/Tex/T.uasset':new Uint8Array(1)}))
+  for(const path of ['/Game/Characters/Hero/Hero/Tex/T.T','/game/characters/HERO/hero/tex/t','/Game/Characters/Hero/Hero/tex/T.T:Part'])
+    assert.equal(out.locate(path),'Hero/Tex/T.uasset',path)
+})
+
+test('nothing is found outside the character folder or without one',()=>{
+  const files={...one,'Hero/T.uasset':new Uint8Array(1)}
+  const out=openPackage(archive(files))
+  for(const path of ['/Game/Characters/Other/Hero/T.T','/Game/Characters/Hero/Hero/None.None','T',undefined,null])
+    assert.equal(out.locate(path),undefined,String(path))
+  assert.equal(openPackage(archive(files,manifest({assetData:undefined}))).locate('/Game/Characters/Hero/Hero/T.T'),undefined)
+})
+
 test('a single entry above its limit, a short entry and unreadable data are refused',()=>{
   const bytes=archive(one)
   // Above the limit of one entry, below the limit of the whole.

@@ -208,8 +208,11 @@ test('CLI writes a private copy and never overwrites source or an existing outpu
   const output=join(out,'candidate.humanoit'),hash=sha256(readFileSync(output))
   assert.equal(hash,JSON.parse(first.stdout).candidateSha256)
   assert.equal(JSON.parse(first.stdout).scatter,100)
-  assert.equal(statSync(output).mode&0o077,0)
-  assert.equal(statSync(out).mode&0o077,0)
+  // Windows does not expose separate owner, group and other permission bits.
+  if(process.platform!=='win32'){
+    assert.equal(statSync(output).mode&0o077,0)
+    assert.equal(statSync(out).mode&0o077,0)
+  }
   const again=run()
   assert.notEqual(again.status,0)
   assert.match(again.stderr,/new output folder/)

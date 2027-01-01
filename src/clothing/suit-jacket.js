@@ -1,5 +1,5 @@
 import {Vector3} from 'three'
-import {edgeLength,sampleEdge} from './pattern.js'
+import {edgeLength,insidePanel,sampleEdge} from './pattern.js'
 import {jacketSettings} from './jacket-settings.js'
 import {layerTree} from './cloth-contact.js'
 import {armClearance,clamp,dimensions,dropAt,layOnLap,measureShirt,mix,ramp,round,sewChains,smooth,
@@ -164,6 +164,19 @@ export function draftJacket(body,frame,options={}){
   for(const [name,s] of sides)for(const [low,edge] of [[.06,.8],[.42,.72]]){
     const p=at(s>0?720:280,0,s),roll=lerp(c.to,c.from,mix(c.peak.y/c.from.y,1,low)),end=lerp(c.peak,c.from,low),q=lerp(roll,end,edge)
     tacks.push({a:{panel:'front'+name,...p(c.mirror(q))},b:{panel:'front'+name,...p(q)},length:round(6*k),strength:1})
+  }
+  // Catch each collar point to the canvas below it, just shy of the edge.
+  // The stay follows the front as the wearer turns, leaving the fold free.
+  for(const [name,s] of sides){
+    const panel='front'+name,place=s>0?f:g
+    const support=panels.find(p=>p.id===panel)
+    const b={panel,...place(lerp(c.notch,c.tip,.8))}
+    if(insidePanel(support,b))tacks.push({a:{panel:'collar',...Q(s>0?0:L,.8*outer(0))},b,length:round(7*k),strength:.85})
+    // Keep the leaf over the crest of the shoulder. This point on the
+    // seam follows the sleeve as the arm rises, unlike a pin to the skin.
+    const t=clamp((collarEdge(c,1).x-d.neckX)/(m.tip-d.neckX),.18,.82)
+    const a={panel:'collar',...Q(s>0?front:L-front,outer(front))}
+    tacks.push({a,b:{panel,...sampleEdge(support,0,t)},length:round(5.5*k),strength:.85})
   }
   return {kind:'custom',jacket,panels,seams,tacks,pins:[],spacing:14,buttons}
 }

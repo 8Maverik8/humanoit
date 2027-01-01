@@ -8,6 +8,7 @@ import {nightLooks,nightPresets} from '../../src/content/night.js'
 import {starter} from '../../src/content/starter.js'
 import {garmentInput} from '../../src/clothing/nedo.js'
 import {displayMesh} from '../../src/clothing/loose-surface.js'
+import {shadeShoulders} from '../../src/clothing/jacket-shading.js'
 import {meshPattern} from '../../src/clothing/pattern-mesh.js'
 import {jacketClearance} from '../../src/clothing/suit-jacket.js'
 import {softboxRadius} from '../../src/studio/softbox.js'
@@ -115,6 +116,7 @@ function sew(id){
   if(view.attrs.edgeDistance)g.setAttribute('edgeDistance',new T.BufferAttribute(view.attrs.edgeDistance,1))
   g.setIndex(new T.BufferAttribute(view.indices,1))
   g.computeVertexNormals()
+  shadeShoulders(g.attributes.normal.array,view.shoulderJoins)
   const materials=pattern.groups.map(({id:region,start,count,topstitch},i)=>{
     g.addGroup(4*start,4*count,i)
     return createGarmentMaterial(item.regions[region].material,{type:item.type,region,topstitch})

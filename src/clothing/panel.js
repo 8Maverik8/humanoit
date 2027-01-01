@@ -3,12 +3,12 @@ import {digitNames,digitLabel} from '../extremities/measure.js'
 import {garmentSupport} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentDevice,pulloverOptimizer} from './cloth-host.js'
-import {featuredLooks,outfitLibrary,switchTop} from './library.js'
-import {accessoryPresets,addAccessory,addGarmentPreset,garmentPresets,presetRegions,wearAccessorySet} from './atelier.js'
+import {editInPlace,featuredLooks,outfitLibrary,switchTop} from './library.js'
+import {accessoryPresets,addAccessory,addClassicTrousers,garmentPresets,presetRegions,wearAccessorySet,wearGarmentPreset,wornPreset} from './atelier.js'
 import {browserAccessories,installedAccessories} from '../content/accessory-library.js'
 import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
-import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,tool} from '../app/ui.js'
+import {attr,button,choose,div,h,icon,info,pressed,readFile,section,select,span,titleRow,toggle,tool} from '../app/ui.js'
 import {addGarment,checkTextureRoleEdit,createWardrobe,duplicateGarment,fabrics,moveGarment,removeGarment,
   resetRegion,selectedGarment,setBandDigit,setFabric,templates} from './wardrobe.js'
 import {applyZfab} from './wardrobe-zfab.js'
@@ -20,11 +20,33 @@ import './panel.css'
 function visible(s){s.look.clothing=true;s.look.shade='studio'}
 const testNote='Test changes · excluded from saves and exports'
 
+// A repeated click on a visible piece only selects its layer.
+export function wearCard(ctx,preset,wearer){
+  // A community package chooses its own ids, which may match a built-in one.
+  const worn=preset.accessory?undefined:wornPreset(ctx.s.wardrobe,preset.id)
+  if(worn?.visible&&ctx.s.look.clothing!==false&&ctx.s.look.shade==='studio')
+    return ctx.clothing.showWorn(worn.id)
+  let added
+  if(editInPlace(ctx,s=>{
+    added=preset.accessory?addAccessory(s,preset):wearGarmentPreset(s,preset.id,wearer)
+  }))ctx.clothing.showWorn(added.id)
+}
+// The hover view of a card, tried on copies of the layers.
+export function cardPreview(ctx,id){
+  const wardrobe=ctx.s.wardrobe
+  const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
+  wearGarmentPreset(state,id)
+  return state.wardrobe
+}
+
 function imports(ctx){
   const ui=ctx.clothing
+  const block=button('Add block to pattern',()=>ui.importGarment(true),'Plus','link')
+  // The Library selects a worn piece without a redraw.
+  ctx.watch(()=>{block.hidden=selectedGarment(ctx.s.wardrobe)?.type!=='custom'})
   const file=div('garment-files',
     button('Garment or 2D block (.zmod)',()=>ui.importGarment(),'FileJson2','link'),
-    selectedGarment(ctx.s.wardrobe)?.type==='custom'?button('Add block to pattern',()=>ui.importGarment(true),'Plus','link'):null,
+    block,
     button('Fit GLB',()=>ctx.addGarment('outer'),'FileBox','link'))
   file.hidden=true
   const load=attr(button('Import',()=>{
@@ -52,23 +74,22 @@ export function garmentLibrary(ctx){
   function card(preset){
     const {id,name,type,accessory}=preset
     const image=type==='accessory'?accessoryThumbnail(accessory.design):attr(h('img'),{src:'./thumbs/garments/'+(preset.slot?id:type)+'.webp',alt:''})
-    const pick=button('',()=>add(s=>accessory?addAccessory(s,preset):addGarmentPreset(s,id,wearer())),'','garment-template','Add '+name)
+    const pick=button('',()=>wearCard(ctx,preset,wearer()),'','garment-template','Add '+name)
     pick.append(image,span('',name,icon('Plus',14)))
     supported(pick,preset)
-    if(preset.slot&&!pick.disabled){
-      pick.classList.add('garment-product')
-      if(!preset.sewn)ctx.clothing.prepareCard(pick,()=>{
-        const wardrobe=ctx.s.wardrobe
-        const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
-        addGarmentPreset(state,id)
-        return state.wardrobe
-      })
+    if(!pick.disabled){
+      if(preset.slot)pick.classList.add('garment-product')
+      const key=accessory?'accessory:'+accessory.packageId+':'+accessory.version+':'+id:'garment:'+id
+      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?()=>cardPreview(ctx,id):undefined,key,!!preset.sewn)
     }
     return attr(pick,{'aria-label':'Add '+name})
   }
   function collection(pack){
     const n=pack.designs.length
-    const all=n>1&&button(n===4?'Add all four':'Add all '+n,()=>add(s=>wearAccessorySet(s,pack)),'Plus','secondary small')
+    const all=n>1&&button(n===4?'Add all four':'Add all '+n,()=>{
+      if(editInPlace(ctx,s=>wearAccessorySet(s,pack)))ctx.clothing.showWorn(ctx.s.wardrobe.selected)
+    },'Plus','secondary small')
+    if(all)ctx.clothing.prepareCard(all,undefined,'set:'+pack.id+':'+pack.version)
     return [titleRow(pack.title,all),div('garment-library',accessoryPresets(pack).map(card))]
   }
   const remote=div('stack')
@@ -85,28 +106,26 @@ export function garmentLibrary(ctx){
   })
   const trousers=()=>add(s=>{
     const pattern=draftTrousers(ctx.runtime.root,ctx.model)
-    const wardrobe=s.wardrobe??=createWardrobe()
-    const current=wardrobe.items.find(i=>i.visible&&i.baseCoverage==='bottom')
-    const material=current?.regions.suiting?.material??current?.regions.whole?.material??
-      {shader:'fineWoven',color:'#38383a',roughness:.81}
-    const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
-    const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
-    // Keep the waistband under both the shirt and its outer jacket.
-    const top=wardrobe.items.findLastIndex(i=>i.visible&&(i.pattern?.shirt||i.pattern?.jacket))
-    if(top>0)moveGarment(wardrobe,added.id,top)
-    if(current)current.visible=false
+    addClassicTrousers(s,pattern)
     visible(s)
   })
   const builtIn=garmentPresets.filter(p=>!p.accessory)
-  const pieces=div('garment-library',builtIn.map(card))
+  const pieces=div('garment-library')
   const categories={All:[],Tops:['coat','base','top'],Bottoms:['bottom','stocking'],Dresses:['dress'],
     Shoes:['feet'],Accessories:['hat','eyes','collar','neck','belt','ribbon']}
-  const filter=select('Garment category',Object.keys(categories),'All',value=>{
-    const slots=categories[value]
+  function showPieces(){
+    const slots=categories[ctx.garmentCategory]
     const rows=builtIn.filter(p=>!slots.length||slots.includes(p.slot??garmentSlot(p.type)??p.type))
     pieces.replaceChildren(...rows.map(card))
+  }
+  // Kept on ctx so a rebuilt page remembers it and projects never save it.
+  const filter=select('Garment category',Object.keys(categories),ctx.garmentCategory??='All',value=>{
+    ctx.garmentCategory=value
+    showPieces()
   })
+  showPieces()
   return div('param-body garment-inspector',div('garment-header stack',
+    toggle('Stay in Library',ctx.keepClothingLibraryOpen,value=>{ctx.keepClothingLibraryOpen=value}),
     featuredLooks(ctx),titleRow('Add garment',filter),pieces,
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
       button('Packages',()=>ctx.preferences('packages'),'Box','secondary small')),

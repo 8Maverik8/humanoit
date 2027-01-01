@@ -41,6 +41,7 @@ globalThis.indexedDB={open(){
 
 const {addMetaHumanClothing}=await import('../../src/app/metahuman-clothing.js')
 const {project}=await import('../../src/app/models.js')
+const {addGarment,createWardrobe}=await import('../../src/clothing/wardrobe.js')
 const {bundle,readProject}=await import('../../src/app/storage.js')
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -180,6 +181,29 @@ test('cloth looks outward whatever its winding, and the rows say what was change
   const result=await add(ctx,[entry('WI_Shirt')],
     {deps:{fit:async clothing=>({...await fit(clothing),mask:{restored:2,empty:true}})}})
   assert.ok(reasons(result).some(row=>row[2]==='No skin could be hidden under the garment.'))
+})
+
+test('package clothing hides the built-in top and keeps the open layers for Undo',async()=>{
+  const ctx=editor()
+  const hoodie=addGarment(ctx.s.wardrobe=createWardrobe(),'hoodie')
+  await add(ctx,[entry('WI_A'),entry('WI_B')])
+  assert.deepEqual(ctx.s.wardrobe.items.map(x=>x.visible),[true,true,false])
+  assert.equal(hoodie.visible,true)
+  assert.equal(ctx.undo[0].wardrobe.items[0].visible,true)
+})
+
+test('a refused garment of a package hides nothing',async()=>{
+  for(const [fillers,categories] of [[31,['top']],[30,['none','top']]]){
+    const ctx=editor()
+    const hoodie=addGarment(ctx.s.wardrobe=createWardrobe(),'hoodie')
+    for(let i=0;i<fillers;i++)addGarment(ctx.s.wardrobe,'stocking')
+    const entries=categories.map((_,i)=>entry('WI_'+i))
+    const result=await add(ctx,entries,{deps:{fit:async clothing=>({...await fit(clothing),
+      category:categories[entries.findIndex(e=>e.clothing===clothing)]})}})
+    assert.match(result.rows.at(-1).reason,/32 garments/)
+    assert.equal(ctx.s.wardrobe.items.length,32)
+    assert.ok(hoodie.visible&&ctx.s.wardrobe.items.find(x=>x.id===hoodie.id).visible)
+  }
 })
 
 test('a garment which cannot be had costs only itself',async()=>{

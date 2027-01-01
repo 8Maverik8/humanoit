@@ -15,7 +15,7 @@ const result=await build({
     const mocks={
       'project-catalog':'export const projectStore={id:"root",save:(...args)=>globalThis.write(...args)},recordVisit=()=>{}',
       'project-dialogs':'export let launcher,saveAs,unsavedChanges',
-      storage:'export let bundle=(...args)=>globalThis.pack(...args),forkProjectHistory=()=>{},readProject,needsPrivateCopy,listProjects,rememberSavedProject,normalizeProject,saveOutfit',
+      storage:'export let bundle=(...args)=>globalThis.pack(...args),forkProjectHistory=()=>{},readProject,needsPrivateCopy,listProjects,rememberSavedProject,normalizeProject,saveOutfit=(...args)=>globalThis.saveTestOutfit(...args)',
       runtime:'export let engineFor,openPreset',
       reset:'export let resetPoint',
       photo:'export const thumbnail=()=>"thumb"',
@@ -100,6 +100,20 @@ test('strict mode options preserve legacy saves and require an existing target',
     assert.equal(accepts({mode,name:'Copy',expectedFile:file}),mode==='checkpoint')
     assert(!accepts({mode,expectedFile:'Work.forma'}))
   }
+})
+test('Save As refreshes an open Library after storing the new project outfit',async t=>{
+  const {ctx,save}=await fixture(t)
+  const calls=[]
+  ctx.s.wardrobe={items:[{visible:true}]}
+  globalThis.saveTestOutfit=async(wardrobe,thumb,id)=>calls.push(['saved',id])
+  t.after(()=>{delete globalThis.saveTestOutfit})
+  ctx.clothing={recentChanged:id=>calls.push(['refresh',id])}
+  await save('checkpoint','Checkpoint')
+  assert.deepEqual(calls,[])
+  await ctx.files.saveProject('Copy')
+  const id=ctx.s.hairHistoryId
+  assert.notEqual(id,'original')
+  assert.deepEqual(calls,[['saved',id],['refresh',id]])
 })
 test('eleven edits reuse eleven recovery writes, coalesce, respect cooldown, flush immediately and fork a checkpoint',async t=>{
   const {ctx,save,edit,tick,writes,puts}=await fixture(t)

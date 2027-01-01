@@ -83,7 +83,7 @@ export async function managedServer(release,create,{port=5868,grantFile=humanoit
         }
       }
     }
-    return factory({grants,updates,port})
+    return factory({grants,updates,port,grantFile})
   }
   let live=service(release,create)
   const server=createServer({headersTimeout:10000,requestTimeout:60000},(req,res)=>live.emit('request',req,res))

@@ -45,6 +45,8 @@ export function humanoitPaths({env=process.env,home=homedir(),platform=process.p
     // Developer pack used by the editor's dev server and package scripts.
     models:env.HUMANOIT_PACKAGES_ROOT||path.join(privateAssets,'Packages'),
     speech:path.join(privateAssets,'Speech'),
+    // The user's copy of the Oodle library from their Unreal Engine.
+    oodle:path.join(privateAssets,'Oodle'),
     motion:path.join(privateAssets,'Motion'),
     sourceModels:path.join(privateAssets,'Models'),
     connections:path.join(state,'connections.json'),

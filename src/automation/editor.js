@@ -83,7 +83,7 @@ export function runEditorCommand(ctx,access,name,input,options={}){
     })
   }
   const {panel,color,garment}=parsed.data
-  const hair=()=>ctx.s.engine==='epic'&&['crop','bun','studio'].includes(ctx.s.look.hair)&&ctx.s.look.hairColor||null
+  const hair=()=>ctx.s.engine==='epic'&&(['crop','bun','studio'].includes(ctx.s.look.hair)||ctx.s.attachments?.groomHair)&&ctx.s.look.hairColor||null
   const items=()=>ctx.s.wardrobe?.items??[]
   const target=()=>items().find(item=>item.id===garment)
   switch(name){

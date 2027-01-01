@@ -9,12 +9,15 @@ import {motionOutfit} from '../../src/motion/preview-outfit.js'
 import {createGarment,editRegion,normalizeWardrobe,packWardrobe,setFabric} from '../../src/clothing/wardrobe.js'
 import {updateAnchors} from '../../src/clothing/pattern-fit.js'
 import {bodyParts} from '../../src/clothing/body-parts.js'
+import {bindButtons,buttonMesh,placeButtons} from '../../src/clothing/pattern-buttons.js'
 import {displayMesh} from '../../src/clothing/loose-surface.js'
+import {shadeShoulders} from '../../src/clothing/jacket-shading.js'
+import {normals} from '../../src/math/mesh.js'
 import {layerTree} from '../../src/clothing/cloth-contact.js'
 import {commands} from '../../src/automation/outfit-protocol.js'
 import {sewnPreset} from '../../src/clothing/sewn-presets.js'
 import {weld} from '../../src/clothing/pattern-weld.js'
-import {clearFolds,easePush,partTrees,pressUnder} from '../../src/clothing/loose-cover.js'
+import {clearCovered,clearFolds,clearTurned,easeCollar,easePush,fitSleeveEnd,jacketCanvas,partTrees,placketMargin,pressUnder,sleeveEnds} from '../../src/clothing/loose-cover.js'
 import {crossingEdges,crossings,distance,longerArm,lowerArms,openings,sizes,wearer} from './sewn-stand.mjs'
 
 const cut=(body,frame,options)=>normalizePattern(draftJacket(body,frame,options),'custom',true)
@@ -36,6 +39,9 @@ test('every fit sews into an open jacket with two cuffs and a vent',()=>{
     assert.equal(openings(mesh),3)
     assert.equal(mesh.buttons.length,8)
     assert.ok(mesh.pins.length)
+    const stays=mesh.tacks.filter(([a])=>mesh.groups[mesh.panelIds[a]].id==='collar')
+    assert.deepEqual(stays.map(([,b])=>mesh.groups[mesh.panelIds[b]].id),['frontLeft','frontLeft','frontRight','frontRight'])
+    assert.ok(stays.every(([a,b])=>!mesh.pins.includes(a)&&!mesh.pins.includes(b)))
   }
 })
 
@@ -118,6 +124,42 @@ test('both halves of a sleeve fit the armhole and each other',()=>{
   for(const {a,b} of inside)assert.ok(Math.abs(length(b)/length(a)-1)<.04)
 })
 
+test('cuff buttons sit against the sleeve while the front buttons keep their shanks',()=>{
+  const {body,frame}=wearer(),mesh=meshPattern(cut(body,frame),{body,frame})
+  const view=displayMesh(layer(mesh),mesh),p=view.attrs.position
+  view.sync(null)
+  const {start,count}=mesh.groups.at(-1),stride=4*count/mesh.buttons.length
+  for(const [b,{index}] of mesh.buttons.entries()){
+    const first=4*start+stride*b,back=view.indices[first],centre=view.indices[first+stride-1]
+    const relative=i=>new Vector3().fromArray(p,3*i).sub(new Vector3().fromArray(p,3*index))
+    const n=relative(centre),seat=relative(back).dot(n.clone().normalize())
+    assert.ok(n.length()>.001)
+    assert.ok(mesh.groups[mesh.panelIds[index]].id.startsWith('sleeve')?seat<0:seat>.0005)
+  }
+})
+
+test('a sunken front tack cannot bury the button rim or lift it to a separate fold',()=>{
+  const b={panel:'frontLeft',size:20},pattern={jacket:{},buttons:[b]}
+  // The tack pulls the centre four millimetres behind its neighbours.
+  // A second fold doubles back over it without sharing the tack.
+  const p=Float32Array.of(0,0,0, .009,0,.004, 0,.009,.004, -.009,0,.004, 0,-.009,.004,
+    -.02,-.02,.012, .02,-.02,.012, 0,.02,.012)
+  const mesh={positions:p,indices:Uint32Array.of(0,1,2,0,2,3,0,3,4,0,4,1,5,6,7),
+    rest2d:p.filter((_,i)=>i%3!==2),panelIds:new Uint8Array(8),seams:[],groups:[{id:b.panel}]}
+  bindButtons(pattern,mesh,new Map([[b,0]]))
+  const out=new Float32Array(3*buttonMesh(mesh.buttons,0).count)
+  const render=()=>{
+    placeButtons(mesh.buttons,p,out,.0015)
+    return Math.min(...out.filter((_,i)=>i%3===2))
+  }
+  const seat=render()
+  assert.ok(seat>.004&&seat<.0055,'the back of the button rests on its own fold')
+  for(let i=1;i<=4;i++)p[3*i+2]=0
+  assert.ok(Math.abs(render()-.00145)<1e-7,'the shank returns to its ordinary length')
+  placeButtons(mesh.buttons,p,out,.0015,()=>true)
+  assert.ok(out.every(v=>v===0))
+})
+
 test('the sewn neckline stays where it was cut until the wearer moves',()=>{
   const {body,frame}=wearer(),mesh=meshPattern(cut(body,frame),{body,frame}),p=updateAnchors(mesh,body,frame,mesh.positions.slice())
   assert.ok(mesh.pins.length>30)
@@ -193,7 +235,7 @@ test('a shirt lies under the jacket, and comes back when the jacket is gone',()=
   }
   assert.ok(covered>20)
   assert.equal(out,0)
-  // Cloth out of sight is not drawn, and the cuffs and the collar are.
+  // The placket is visible obliquely under the V at the lapel roll.
   const drawn=low.showing(new Uint32Array(low.indices.length)),shown=id=>{
     const {start,count}=shirt.groups.find(g=>g.id===id)
     let n=0
@@ -201,6 +243,18 @@ test('a shirt lies under the jacket, and comes back when the jacket is gone',()=
     return n/(4*count/3)
   }
   assert.ok(shown('back')<.2)
+  assert.equal(shown('placket'),1)
+  // Across the seams, the adjacent fronts remain visible from either side.
+  const group=i=>shirt.groups[shirt.panelIds[i]].id
+  const join=new Set(shirt.seams.flatMap(([i,j])=>group(i)==='placket'?[j]:group(j)==='placket'?[i]:[]))
+  for(const {id,start,count} of shirt.groups)if(id.startsWith('front')){
+    let beside=0
+    for(let k=start;k<start+count;k+=3)if(shirt.indices.subarray(k,k+3).some(i=>join.has(i))){
+      beside++
+      assert.deepEqual(drawn.subarray(4*k,4*k+12),low.indices.subarray(4*k,4*k+12))
+    }
+    assert.ok(beside>0)
+  }
   assert.ok(shown('collar')>.5&&shown('cuffLeft')>.5)
   // Asking again changes nothing. A new pass of the shirt restores its shape.
   high.sync(skin,[inner],parts)
@@ -222,6 +276,54 @@ test('a shirt lies under the jacket, and comes back when the jacket is gone',()=
   low.sync(skin,[],parts)
   assert.deepEqual(low.attrs.position,free)
   assert.deepEqual(low.showing(drawn),low.indices)
+})
+
+test('two coats replay their own shirt contact only on the same live stack and pose',()=>{
+  const panel=(r,z)=>({positions:Float32Array.of(-r,-r,z,r,-r,z,0,r,z),indices:Uint32Array.of(0,1,2),
+    uv:Float32Array.of(0,0,1,0,0,1),groups:[{id:'backLeft',start:0,count:3}],panelIds:new Uint8Array(3),seams:[],pins:[]})
+  const pose={version:0},skin=layerTree(panel(.1,0))
+  const shirt={...panel(.02,.009),shirt:true,buttons:[{index:0,radius:.005,faces:[[0,1,2,0,1]]}]}
+  const coat={...panel(.05,.016),jacket:true,turned:new Uint8Array(3)}
+  const inner=layer(shirt),first=layer(coat),second=layer(coat,{opaque:false})
+  const low=displayMesh(inner,shirt),a=displayMesh(first,coat),b=displayMesh(second,coat)
+  const snapshot=()=>({p:low.attrs.position.slice(),drawn:low.showing(low.indices.slice())})
+  const trees=low.trees
+  let contacts=0
+  low.trees=()=>{contacts++;return trees()}
+  low.sync(skin)
+  const free=snapshot()
+  const show=(view,layers,stamp)=>{
+    view.sync(skin,layers,null,stamp)
+    return snapshot()
+  }
+  const under=show(a,[inner],pose),through=show(b,[inner,first],pose)
+  assert.notDeepEqual(under.drawn,free.drawn)
+  assert.deepEqual(through.drawn,free.drawn)
+  assert.notDeepEqual(under.p,through.p)
+  for(let i=0;i<2;i++){
+    low.sync(skin)
+    assert.deepEqual(snapshot(),free)
+    assert.deepEqual(show(a,[inner],pose),under)
+    assert.deepEqual(show(b,[inner,first],pose),through)
+  }
+  assert.equal(contacts,2)
+  pose.version++
+  show(a,[inner],pose)
+  assert.equal(contacts,3)
+  first.opaque=false
+  assert.deepEqual(show(a,[inner],pose).drawn,free.drawn)
+  inner.thickness+=.0001
+  show(a,[inner],pose)
+  inner.positions[2]+=.001
+  low.sync(skin)
+  show(a,[inner],pose)
+  assert.equal(contacts,6)
+  show(b,[inner,first],pose)
+  show(b,[first,inner],pose)
+  assert.equal(contacts,8)
+  // The motion worker has no pose stamp and must still resolve each handoff.
+  show(a,[inner]);show(b,[inner,first]);show(a,[inner])
+  assert.equal(contacts,11)
 })
 
 // A stand with sloping shoulders and a hollow below the collar bone.
@@ -265,6 +367,54 @@ test('the front starts on the body, and the collar turns the shoulder in one swe
       sharpest=Math.min(sharpest,b.clone().sub(a).normalize().dot(c.sub(b).normalize()))
     }
     assert.ok(sharpest>.85,'sharpest '+sharpest)
+  }
+})
+
+test('a compressed sleeve stitch can cross its opposite edge without leaving an inverted face',()=>{
+  const n=7,size=n*n,of=Uint32Array.from({length:size},(_,i)=>i),tip=3*n+3
+  const rim=new Uint8Array(size),p=new Float32Array(size*3),indices=[]
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const i=n*y+x
+    p[3*i]=.011*x;p[3*i+1]=.011*y
+    if(!x||!y||x===n-1||y===n-1)rim[i]=1
+    if(x<n-1&&y<n-1)indices.push(i,i+1,i+n,i+1,i+n+1,i+n)
+  }
+  const pattern={turned:new Uint8Array(size),indices:Uint32Array.from(indices),
+    groups:[{id:'underSleeveRight'}],panelIds:new Uint8Array(size),pins:[]}
+  const ease=jacketCanvas(pattern,{of,rim}),free=p.slice()
+  p[3*tip]+=.007;p[3*tip+1]+=.007
+  const normal=()=>{
+    const point=i=>new Vector3().fromArray(p,3*i).sub(new Vector3().fromArray(p,3*tip))
+    return point(tip+1).cross(point(tip+n)).z
+  }
+  assert.ok(normal()<0)
+  const pinned=new Uint8Array(size)
+  pinned[tip]=1;ease(p,pinned)
+  assert.ok(normal()<0)
+  ease(p)
+  assert.ok(normal()>0)
+  for(let i=0;i<p.length;i++)assert.ok(Math.abs(p[i]-free[i])<1e-6)
+})
+
+test('the jacket canvas softens an isolated pinch without moving the roll, edge or sleeve hem',()=>{
+  const n=9,size=n*n,of=Uint32Array.from({length:size},(_,i)=>i),at=(x,y)=>y*n+x
+  const rim=new Uint8Array(size),turned=rim.slice(),panelIds=rim.slice(),points=new Float32Array(size*3),indices=[]
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const i=at(x,y)
+    points[3*i]=.012*x;points[3*i+1]=.012*y
+    if(x===0||x===n-1||y===0||y===n-1)rim[i]=1
+    if(x===2)turned[i]=2
+    if(x>6)panelIds[i]=1
+    if(x<n-1&&y<n-1)indices.push(i,i+1,i+n,i+1,i+n+1,i+n)
+  }
+  const pattern={turned,indices:Uint32Array.from(indices),groups:[{id:'frontLeft'},{id:'sleeveLeft'}],panelIds,pins:[at(4,1)]}
+  const round=jacketCanvas(pattern,{of,rim}),peak=at(5,4),held=[at(2,4),at(4,1),at(0,5),at(8,4)]
+  for(const sign of [1,-1]){
+    const p=points.slice()
+    for(const i of [peak,...held])p[3*i+2]=sign*.009
+    round(p)
+    assert.ok(Math.abs(p[3*peak+2])<.005)
+    for(const i of held)assert.ok(Math.abs(p[3*i+2]-sign*.009)<1e-6)
   }
 })
 
@@ -341,12 +491,183 @@ test('a sleeve that swings far below the arm still covers the shirt',()=>{
   assert.ok(low.slice(11,-1).every(v=>v===2),'sleeve '+low.join(''))
 })
 
+test('the placket margin follows each cut across grain rotations and changes of spacing',()=>{
+  const groups=['frontLeft','frontRight','placket','back'].map(id=>({id}))
+  for(const n of [4,24]){
+    // Two transverse strips, the shorter one cut across the grain.
+    const p=[],panelIds=[],edges=[],seams=[]
+    for(let side=0;side<2;side++){
+      const start=panelIds.length
+      for(let i=0;i<=n;i++){
+        panelIds.push(side)
+        p.push(side?0:i*.25/n,side?-i*.125/n:0)
+        if(i<n)edges.push(start+i,start+i+1)
+      }
+      seams.push([start,2*n+2+side],[start+n,2*n+4+side])
+    }
+    panelIds.push(2,2,3,3)
+    p.push(.017,0,-.017,0,.25,0,-.125,0)
+    const pattern={groups,panelIds,seams,rest2d:p},base=panelIds.length
+    const of=Uint32Array.from({length:base+edges.length/2},(_,i)=>i)
+    for(const [a,b] of seams)of[b]=a
+    const mask=placketMargin(pattern,{of},edges)
+    for(let side=0;side<2;side++){
+      const start=side*(n+1)
+      for(let i=0;i<=n;i++)assert.equal(mask[start+i],Number(i<=n/2))
+      assert.equal(mask[base+side*n],1)
+      assert.equal(mask[base+side*n+n-1],0)
+    }
+    // Opening one seam does not bridge it or change the other half.
+    of[2*n+3]=2*n+3
+    const open=placketMargin(pattern,{of},edges)
+    assert.equal(open[1],1)
+    assert.equal(open[n+2],0)
+    assert.equal(open[2*n+3],1)
+  }
+})
+
+test('keeping the placket in view under the V does not lift the coat over the button',()=>{
+  const plane=(z,flip=false)=>layerTree({positions:Float32Array.of(-.05,-.05,z,.05,-.05,z,0,.05,z),
+    indices:flip?Uint32Array.of(0,2,1):Uint32Array.of(0,1,2)})
+  const links={of:Uint32Array.of(0),edges:new Uint32Array(),rim:Uint8Array.of(0)}
+  const skin={trunk:plane(0),arms:null},coat=plane(.012)
+  const cover={inner:{trunk:coat,arms:null},sheets:{trunk:coat,arms:plane(.012,true)}}
+  const covered=show=>{
+    const p=Float32Array.of(0,0,.007)
+    const [state]=pressUnder(p,Uint8Array.of(1),cover,skin,.001,links,Uint8Array.of(0),null,Uint8Array.of(show))
+    return {p,state}
+  }
+  const body=covered(0),placket=covered(1)
+  assert.equal(body.state,2)
+  assert.equal(placket.state,1)
+  assert.deepEqual(placket.p,body.p)
+})
+
 test('a collar remains visible when the contact mesh has no trunk',()=>{
   const p=Float32Array.of(0,1,0),part={trunk:null,arms:null}
   const links={of:Uint32Array.of(0),edges:new Uint32Array(),rim:Uint8Array.of(1)}
   const seen=pressUnder(p,Uint8Array.of(1),{inner:part,sheets:part},part,.001,links,Uint8Array.of(1))
   assert.equal(seen[0],0)
   assert.deepEqual(p,Float32Array.of(0,1,0))
+})
+
+test('only the collar leaf rests on the shoulder when lifted above its support',()=>{
+  const support=layerTree({positions:Float32Array.of(-.05,-.05,0,.05,-.05,0,0,.05,0),indices:Uint32Array.of(0,1,2)})
+  const p=Float32Array.of(0,0,.015,0,0,.015,0,0,.015,0,0,.001,0,.06,.015)
+  clearTurned(p,Uint8Array.of(2,2,1,2,2),()=>true,support,.002,i=>i!==1)
+  const expected=[.004,.015,.015,.002,.015]
+  for(const [i,z] of expected.entries())assert.ok(Math.abs(p[3*i+2]-z)<1e-6)
+})
+
+test('laying down a collar rim gives a gentle slope up to the roll and keeps opposing lifts',()=>{
+  const support=layerTree({positions:Float32Array.of(-.1,-.1,0,.1,-.1,0,0,.1,0),indices:Uint32Array.of(0,1,2)})
+  for(const step of [.0025,.005]){
+    const n=Math.round(.025/step)+2,over=new Uint8Array(n).fill(2,0,n-1)
+    const before=new Float32Array(3*n),edges=[],down=new Set()
+    for(let i=0;i<n;i++){
+      before.set([i*step,0,.012],3*i)
+      if(i)edges.push(i-1,i)
+    }
+    const p=before.slice()
+    clearTurned(p,over,()=>true,support,.002,i=>i===0,down)
+    p[3*(n-2)+2]+=.001
+    easeCollar(before,p,{edges:Uint32Array.from(edges)},new Uint8Array(n).fill(1),{down,over})
+    for(let i=0;i<n-2;i++)assert.ok(Math.abs(p[3*i+2]-(.004+.2*i*step))<1e-6)
+    assert.ok(Math.abs(p[3*(n-2)+2]-.013)<1e-6)
+    assert.equal(p.at(-1),before.at(-1))
+  }
+})
+
+test('pressure at the lapel edge eases along the shirt collar without pulling the placket',()=>{
+  const n=16,before=new Float32Array(n*3),collar=new Uint8Array(n).fill(1,1),edges=[]
+  for(let i=1;i<n;i++){
+    before[3*i]=i*.004
+    edges.push(i-1,i)
+  }
+  const links={edges:Uint32Array.from(edges)}
+  for(const sign of [1,-1]){
+    const p=before.slice()
+    p[5]=sign*.024
+    easeCollar(before,p,links,collar)
+    assert.equal(p[2],0)
+    assert.ok(Math.abs(p[5]-sign*.024)<1e-6)
+    for(let i=2;i<n;i++)assert.ok(distance(p,i-1,i)<.005)
+    assert.equal(p.at(-1),0)
+  }
+})
+
+test('a swinging sleeve clears the cuff on its own wrist even after a large lateral shift',()=>{
+  // The open cuff face is 22 mm outside the independently solved sleeve.
+  const positions=Float32Array.of(-.05,-.05,.022,.05,-.05,.022,0,.05,.022)
+  const arms=layerTree({positions,indices:Uint32Array.of(0,1,2)})
+  for(const side of [1,2]){
+    const coat=new Float32Array(9),cuffs=new Uint8Array(3).fill(side)
+    clearCovered(coat,Uint8Array.of(2,2,1),{arms,cuffs},.003,new Uint8Array(3),i=>i+1)
+    assert.ok(Math.abs(coat[3*(side-1)+2]-.025)<1e-6)
+    assert.equal(coat[3*(2-side)+2],0)
+    assert.equal(coat[8],0)
+  }
+})
+
+test('a flattened sleeve opens around its cuff without reversing, stretching or moving the elbow',()=>{
+  const axis=new Vector3(.19,.8,-.5).normalize(),u=new Vector3(1,0,0).projectOnPlane(axis).normalize(),v=axis.clone().cross(u)
+  const n=48,ids=Uint32Array.from({length:n*2},(_,i)=>i)
+  const boundary=Array.from({length:n},(_,i)=>[i,(i+1)%n]).flat()
+  const [end]=sleeveEnds({of:ids,boundary},new Uint8Array(2*n).fill(1))
+  // An unstitched custom edge must not be rounded into a closed cylinder.
+  assert.equal(sleeveEnds({of:ids,boundary:boundary.slice(2)},new Uint8Array(2*n).fill(1))[0],undefined)
+  for(const scale of [.76,1.18])for(const sign of [1,-1]){
+    const ring=(a,b,x,low,high)=>{
+      const p=new Float32Array(6*n)
+      for(const i of ids){
+        const t=2*Math.PI*i/n
+        axis.clone().multiplyScalar(i<n?low:high).addScaledVector(u,x+a*Math.cos(t))
+          .addScaledVector(v,b*Math.sin(t)).multiplyScalar(scale).toArray(p,3*i)
+      }
+      return p
+    }
+    const coat=ring(.078,sign*.03,.031,.018,.31),shirt=ring(.045,.045,0,0,.067)
+    const initial=coat.slice(),length=p=>end.ring.reduce((s,i)=>s+distance(p,i,(i+1)%n),0)
+    fitSleeveEnd(coat,end,shirt,end,.003)
+    assert.ok(Math.abs(length(coat)/length(initial)-1)<.01)
+    assert.deepEqual(coat.subarray(3*n),initial.subarray(3*n))
+    for(const i of end.ring){
+      const point=j=>new Vector3().fromArray(coat,3*j).projectOnPlane(axis)
+      const a=point(i),b=point((i+1)%n)
+      assert.ok(a.length()>.045*scale+.0025)
+      assert.ok(sign*axis.dot(a.cross(b))>0)
+    }
+  }
+})
+
+test('an asymmetric shirt keeps its cuff openings in still and moving views under a long sleeve',()=>{
+  const {body,frame,armStart}=wearer(.9,.88)
+  longerArm(body,frame,armStart,1)
+  const posed=lowerArms(body,{...frame,positions:frame.restPositions,joints:frame.restJoints},armStart,58)
+  const make=pattern=>meshPattern(normalizePattern(pattern,'custom',true),{body,frame:posed})
+  const shirt=make(draftShirt(body,posed)),coat=make(draftJacket(body,posed,{sleeveLength:45}))
+  const skin=layerTree({positions:posed.positions,indices:body.triangles}),parts=bodyParts(body,{positions:posed.positions,triangles:body.triangles})
+  const inner=layer(shirt),low=displayMesh(inner,shirt),high=displayMesh(layer(coat),coat)
+  low.sync(skin,[],parts)
+  const free=low.attrs.position.slice()
+  high.sync(skin,[inner],parts)
+  const drawn=low.showing(new Uint32Array(low.indices.length))
+  const cuffs=shirt.groups.filter(g=>/^cuff/.test(g.id))
+  assert.equal(cuffs.length,2)
+  for(const {start,count} of cuffs){
+    const indices=low.indices.subarray(4*start,4*(start+count))
+    assert.deepEqual(drawn.subarray(4*start,4*(start+count)),indices)
+    // The distal edge is the minimum V in this unrotated draft.
+    const hem=indices.reduce((v,i)=>Math.min(v,low.uv[2*i+1]),Infinity)
+    for(const i of indices)if(low.uv[2*i+1]<hem+1e-5)
+      for(let k=3*i;k<3*i+3;k++)assert.ok(Math.abs(low.attrs.position[k]-free[k])<.0005)
+  }
+  const covered=low.attrs.position.slice()
+  low.hide(body,posed.joints)
+  for(const {start,count} of cuffs)for(const i of low.indices.subarray(4*start,4*(start+count)))
+    for(let k=3*i;k<3*i+3;k++)assert.equal(low.attrs.position[k],covered[k])
+  low.sync(skin,[],parts)
+  assert.deepEqual(low.attrs.position,free)
 })
 
 test('the solver leaves room for a shirt, but not on the hands',()=>{
@@ -359,6 +680,57 @@ test('the solver leaves room for a shirt, but not on the hands',()=>{
   }
   assert.ok(chest>.005&&chest<.03)
   assert.equal(weld(meshPattern(cut(body,posed),{body,frame:posed})).groups.length>5000,true)
+})
+
+test('the shoulder shares light across sewn tips and midpoints, stopping at open and turned edges',()=>{
+  // Three separately cut triangles meet at one tip. Two share the front's
+  // shoulder and cap edges, with different UVs and slopes on either side.
+  const pattern={jacket:true,positions:Float32Array.of(0,0,0, 1,0,0, 0,1,0,
+    0,0,0, 0,-1,-.5, 1,0,0, 0,0,0, 0,1,0, -1,0,-.5),
+    indices:Uint32Array.from({length:9},(_,i)=>i),panelIds:Uint8Array.of(0,0,0,1,1,1,2,2,2),
+    groups:['frontLeft','backLeft','sleeveLeft'].map((id,i)=>({id,start:i*3,count:3})),
+    seams:[[0,3],[1,5],[0,6],[2,7]],turned:new Uint8Array(9),uv:Float32Array.from({length:18},(_,i)=>i)}
+  function light(){
+    const d=displayMesh(layer(pattern),pattern)
+    d.sync(null)
+    const raw=normals(d.attrs.position,d.indices),n=raw.slice()
+    shadeShoulders(n,d.shoulderJoins)
+    for(const i of [4,8,10])assert.deepEqual(n.slice(3*i,3*i+3),raw.slice(3*i,3*i+3))
+    assert.notEqual(d.uv[0],d.uv[6])
+    return i=>n.slice(3*i,3*i+3)
+  }
+  const joined=light()
+  for(const [a,b] of [[0,3],[0,6],[1,5],[2,7],[9,14],[11,15]])assert.deepEqual(joined(a),joined(b))
+  pattern.turned[1]=2
+  pattern.seams[3][2]={strength:0}
+  const split=light()
+  for(const [a,b] of [[1,5],[2,7],[9,14],[11,15]])assert.notDeepEqual(split(a),split(b))
+})
+
+test('a moving jacket and a deferred reveal keep the editor shoulder shading',async()=>{
+  const {createLoose}=await import('../../src/clothing/loose.js')
+  const {encodePreview}=await import('../../src/motion/preview-encode.js')
+  const {previewDecoder,joinSections}=await import('../../src/motion/preview-decode.js')
+  const {openPreview}=await import('../../src/motion/preview-cache.js')
+  const stand=wearer(),item=sewnPreset({id:'suitJacket',name:'Jacket'},stand)
+  const coat=createLoose(stand.body,item,stand.frame)
+  const body={anchor:Float32Array.of(0,0,0,1,0,0,0,1,0),triangles:Uint32Array.of(0,1,2)}
+  const blank=new Float32Array(0),head={anchor:blank,teeth:blank,eyeLeft:blank,eyeRight:blank,lashes:blank,raw:blank}
+  const model={head,values:blank,positions:body.anchor,joints:blank,rotations:blank,dynamics:{loads:[0,0]}}
+  let player
+  try{
+    coat.update(stand.frame,item,0)
+    const mesh=coat.group.children[0],g=mesh.geometry,n=g.attributes.normal.array
+    assert.ok(g.userData.shoulderJoins?.length)
+    assert.notDeepEqual(n,normals(g.attributes.position.array,g.index.array))
+    const sample=encodePreview()(model,[{mesh,id:item.id}])
+    const {samples,layouts}=joinSections([{samples:[sample]}],0)
+    const decode=previewDecoder(body,samples,layouts,1)
+    assert.deepEqual(decode({index:0}).shading[0],n)
+    const client={postMessage(r){this.onmessage({data:decode({...r,hidden:[item.id]})})},release(){}}
+    player=openPreview(body,model,[item],client,{layouts,count:1,fps:1,length:1},decode({index:0,hidden:[item.id]}))
+    assert.deepEqual(player.pose(0).preview.group.children[0].geometry.attributes.normal.array,n)
+  }finally{player?.dispose();coat.dispose()}
 })
 
 test('the facing of a lapel is drawn on its right side',()=>{
@@ -408,6 +780,12 @@ test('each jacket sleeve follows the length and wrist of its own arm',()=>{
 
 test('whole-garment dye leaves the jacket buttons alone, but not a cloth panel of that name',()=>{
   const {body,frame}=wearer(),item=sewnPreset({id:'suitJacket',name:'Suit jacket'},{body,frame})
+  const {frontLeft,frontRight,whole,buttons}=item.regions
+  assert.equal(frontLeft.material.shader,'fineWoven')
+  assert.equal(frontRight.material.shader,frontLeft.material.shader)
+  assert.ok(frontLeft.material.dyeVariation>0&&frontLeft.material.fiberNap>0)
+  assert.ok(frontLeft.physical.bend>whole.physical.bend)
+  assert.equal(buttons.material.weaveContrast,0)
   const {color}=item.regions.buttons.material
   editRegion(item,'whole','material','color','#aabbcc')
   setFabric(item,'whole','denim')
@@ -486,7 +864,7 @@ test('Dynamic waits for the pullover and reads the imported mesh below a jacket'
   }})
   const sample={id:0,positions,joints:frame.joints,rotations:frame.rotations,strain:[new Float32Array(view.attrs.strain.length)]}
   t.mock.method(globalThis,'fetch',async(url,{body})=>Response.json({result:JSON.parse(body).positions,stats:{backend:'cpu'}}))
-  const knitReady={then(resolve){ready=true;resolve()}}
+  const knitReady=new Promise(resolve=>setImmediate(()=>{ready=true;resolve()}))
   await previewCloth({body,model:frame,items,rebuild:true},[sample],[{meshes}],undefined,knitReady)
   assert.deepEqual([...read],[7,8])
 })

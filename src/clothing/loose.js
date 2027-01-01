@@ -8,6 +8,7 @@ import {shoeClearance} from './trousers.js'
 import {restFit,samePose} from './rest-fit.js'
 import {BufferAttribute,BufferGeometry,DynamicDrawUsage,Group,LineBasicMaterial,LineSegments,Mesh,Vector3} from 'three'
 import {displayMesh} from './loose-surface.js'
+import {shadeShoulders} from './jacket-shading.js'
 import {normals} from '../math/mesh.js'
 import {bodyParts} from './body-parts.js'
 import {bodyColliders} from './cloth-contact.js'
@@ -107,6 +108,7 @@ function surface(pattern,cloth,item,refresh){
   const geo=new BufferGeometry()
   const display=displayMesh(cloth,pattern)
   const {indices,uv,attrs:attributes}=display
+  if(display.shoulderJoins)geo.userData.shoulderJoins=display.shoulderJoins
   geo.setIndex(new BufferAttribute(display.showing?indices.slice():indices,1))
   geo.setAttribute('uv',new BufferAttribute(uv,2))
   if(display.grain)geo.setAttribute('pleatGrain',new BufferAttribute(display.grain,3))
@@ -137,9 +139,10 @@ function surface(pattern,cloth,item,refresh){
       updateGarmentMaterial(materials[i],entry.material,{region,type:item.type,diagnostic})
     }
   }
-  function sync(tree,layers,trunk){
-    display.sync(tree,layers,trunk)
+  function sync(tree,layers,trunk,pose){
+    display.sync(tree,layers,trunk,pose)
     normals(attributes.position,indices,attributes.normal)
+    shadeShoulders(attributes.normal,display.shoulderJoins)
     show()
     trim?.sync()
     for(const key of Object.keys(attributes))geo.attributes[key].needsUpdate=true
@@ -276,7 +279,7 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
         const tree=bodyColliders(body,{refinement:pose})[0]?.tree
         if(pattern.lap&&tree)clearLap(cloth.positions,tree,cloth.pinned)
         measurePattern(cloth,pattern.lap?.neutral??pattern.positions,tree)
-        draw.sync(tree,layers,pattern.armRoom?bodyParts(body,pose):null)
+        draw.sync(tree,layers,pattern.armRoom?bodyParts(body,pose):null,pose)
       }
       if(pattern.shirt)cloth.settled=loose
       if(pattern.jacket)for(const l of layers)if(l.settled)l.settled=covers

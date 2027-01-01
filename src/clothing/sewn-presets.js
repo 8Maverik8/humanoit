@@ -8,7 +8,11 @@ const poplin={shader:'woven',color:'#dde1e7',roughness:.85,weaveContrast:.035,we
 const cloth={weight:125,bend:34,warp:92,weft:88,shear:60,damping:43}
 // A fused interlining keeps these parts crisp.
 const crisp={physical:{weight:170,bend:100,warp:100,weft:100,shear:100}}
-const worsted={shader:'woven',color:'#2a3144',roughness:.95}
+// A fine suiting weave keeps its dye variation when the individual threads
+// get too small to resolve. The fronts carry canvas beneath the lapels.
+const worsted={shader:'fineWoven',color:'#2a3144',roughness:.92,yarnPitch:.43,weaveContrast:.17,
+  weaveNormalStrength:.4,dyeVariation:.22,specularStrength:.18,fiberNap:.13}
+const frontCanvas={physical:{weight:285,bend:91,warp:98,weft:97,shear:90,damping:51}}
 const canvas={physical:{weight:290,bend:96,warp:100,weft:100,shear:100}}
 const presets={
   dressShirt:{
@@ -19,7 +23,7 @@ const presets={
   suitJacket:{
     draft:draftJacket,
     regions:{whole:{material:worsted,physical:{weight:270,bend:72,warp:96,weft:94,shear:78,damping:48}},
-      collar:canvas,buttons:{material:{color:'#1b1a1c',roughness:.34}}}
+      frontLeft:frontCanvas,frontRight:frontCanvas,collar:canvas,buttons:{material:{color:'#1b1a1c',roughness:.34}}}
   }
 }
 

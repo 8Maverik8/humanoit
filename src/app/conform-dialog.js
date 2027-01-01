@@ -180,5 +180,5 @@ export async function convertFixed(ctx){
   const current=neutralFrame(ctx)
   const p=Float32Array.from(current.restPositions,x=>x*100)
   const part={slot:'combined',positions:p}
-  await commitConform(ctx,{combined:part},{fitPose:false,replaceMesh:true,joints:'keep',fitCombinedHead:false},msg=>ctx.dom.busy.textContent=msg)
+  await commitConform(ctx,{combined:part},{fitPose:false,replaceMesh:false,joints:'keep',fitCombinedHead:false},msg=>ctx.dom.busy.textContent=msg)
 }
