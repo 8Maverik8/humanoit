@@ -1,3 +1,4 @@
+import {work,projectKey} from '../platform/web/productivity.js'
 import {editableFace,isCharacterFile,writeCharacterFile,writeRecords} from '../epic/package-writer.js'
 import {epicExportNotice} from '../epic/export-terms.js'
 import {confirmExport} from './download.js'
@@ -65,7 +66,16 @@ export async function exportAsset(ctx,kind,save=download,{names=preference('bone
   const restoreGroom=ctx.groomInspection?.suspend()
   try{
     if(inspecting){ctx.suspendDental=true;ctx.draw()}
-    return await (ctx.motion?ctx.motion.still(run):run())
+    const key=projectKey(ctx.origin)
+    const result=await (ctx.motion?ctx.motion.still(run):run())
+    if(result){
+      const format=['glb','obj','game','animation','vrm','assembly','maps','csv'].includes(kind)?kind:'other'
+      work('export',format,key)
+    }
+    return result
+  }catch(error){
+    if(error?.name!=='AbortError')work('exportFailed')
+    throw error
   }finally{
     restoreGroom?.()
     if(inspecting){ctx.suspendDental=false;ctx.draw();ctx.repaint()}

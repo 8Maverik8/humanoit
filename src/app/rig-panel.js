@@ -1,3 +1,4 @@
+import {work} from '../platform/web/productivity.js'
 import {rigTypes,isRigged,rigSlots} from '../rig/schema.js'
 import {mappedPoses,loadRigShapes,requiresRefit} from '../rig/morphs.js'
 import {combinedChannels,compareRigPoses,buildPoseGrid} from '../rig/pose-review.js'
@@ -166,7 +167,9 @@ export function rigPanel(ctx){
     }
     const create=()=>ctx.task('Building the local rig…',async()=>{
       const {buildRig}=await import('../rig/local.js')
-      return ctx.eyes.still(()=>buildRig(ctx,ctx.rigType||'shapes'))
+      const result=await ctx.eyes.still(()=>buildRig(ctx,ctx.rigType||'shapes'))
+      if(isRigged(ctx.s))work('rigged')
+      return result
     })
     panel.append(div('pad stack',status('Editable shape',false),titleRow('Build a local rig'),
       info('Join the body and face in a neutral A-pose. The original pose and camera stay in the editor.'),

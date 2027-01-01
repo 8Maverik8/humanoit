@@ -28,6 +28,9 @@ async function context(origin=site,privacy=false){
     const request=route.request()
     const {origin:target,pathname}=new URL(request.url())
     if(target!==origin)return route.abort()
+    if(pathname==='/productivity.js'){
+      return route.fulfill({contentType:'text/javascript',body:await readFile('src/platform/web/productivity.js','utf8')})
+    }
     if(pathname==='/fixture'){
       const source=await readFile('src/platform/web/usage.js','utf8')
       return route.fulfill({contentType:'text/html',body:`<button>Use editor</button>
