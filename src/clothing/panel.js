@@ -4,7 +4,7 @@ import {garmentSupport} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentDevice,pulloverOptimizer} from './cloth-host.js'
 import {editInPlace,featuredLooks,outfitLibrary,switchTop} from './library.js'
-import {accessoryPresets,addAccessory,garmentPresets,presetRegions,wearAccessorySet,wearGarmentPreset,wornPreset} from './atelier.js'
+import {accessoryPresets,addAccessory,addClassicTrousers,garmentPresets,presetRegions,wearAccessorySet,wearGarmentPreset,wornPreset} from './atelier.js'
 import {browserAccessories,installedAccessories} from '../content/accessory-library.js'
 import {communityAccessories} from '../app/community.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
@@ -32,10 +32,10 @@ export function wearCard(ctx,preset,wearer){
   }))ctx.clothing.showWorn(added.id)
 }
 // The hover view of a card, tried on copies of the layers.
-export function cardPreview(ctx,id){
+export function cardPreview(ctx,id,event){
   const wardrobe=ctx.s.wardrobe
   const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
-  wearGarmentPreset(state,id)
+  wearGarmentPreset(state,id,{stack:!!event?.shiftKey})
   return state.wardrobe
 }
 
@@ -74,13 +74,14 @@ export function garmentLibrary(ctx){
   function card(preset){
     const {id,name,type,accessory}=preset
     const image=type==='accessory'?accessoryThumbnail(accessory.design):attr(h('img'),{src:'./thumbs/garments/'+(preset.slot?id:type)+'.webp',alt:''})
-    const pick=button('',()=>wearCard(ctx,preset,wearer()),'','garment-template','Add '+name)
+    const pick=button('',event=>wearCard(ctx,preset,{...wearer(),stack:!!event?.shiftKey}),
+      '','garment-template','Add '+name+(accessory?'':' · Shift-click to layer over existing garments'))
     pick.append(image,span('',name,icon('Plus',14)))
     supported(pick,preset)
     if(!pick.disabled){
       if(preset.slot)pick.classList.add('garment-product')
       const key=accessory?'accessory:'+accessory.packageId+':'+accessory.version+':'+id:'garment:'+id
-      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?()=>cardPreview(ctx,id):undefined,key)
+      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?event=>cardPreview(ctx,id,event):undefined,key,!!preset.sewn)
     }
     return attr(pick,{'aria-label':'Add '+name})
   }
@@ -106,16 +107,7 @@ export function garmentLibrary(ctx){
   })
   const trousers=()=>add(s=>{
     const pattern=draftTrousers(ctx.runtime.root,ctx.model)
-    const wardrobe=s.wardrobe??=createWardrobe()
-    const current=wardrobe.items.find(i=>i.visible&&i.baseCoverage==='bottom')
-    const material=current?.regions.suiting?.material??current?.regions.whole?.material??
-      {shader:'fineWoven',color:'#38383a',roughness:.81}
-    const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
-    const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
-    // A shirt tucks into the layers below it.
-    const shirt=wardrobe.items.findLastIndex(i=>i.visible&&i.pattern?.shirt)
-    if(shirt>0)moveGarment(wardrobe,added.id,shirt)
-    if(current)current.visible=false
+    addClassicTrousers(s,pattern)
     visible(s)
   })
   const builtIn=garmentPresets.filter(p=>!p.accessory)

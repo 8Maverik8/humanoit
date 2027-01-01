@@ -43,3 +43,16 @@ test('the preset needs a wearer and takes the place of another top',()=>{
   }
   assert.equal(presetRegions(shirt).collar.physical.bend,shirt.regions.collar.physical.bend)
 })
+
+test('the suit jacket goes over a shirt and swaps with other coats',()=>{
+  const {body,frame}=dressForm(),state={look:{},wardrobe:createWardrobe()}
+  const shirt=addGarmentPreset(state,'dressShirt',{body,frame}),suit=addGarmentPreset(state,'suitJacket',{body,frame})
+  assert.deepEqual(state.wardrobe.items.map(i=>[i.preset,i.visible]),[['suitJacket',true],['dressShirt',true]])
+  addGarmentPreset(state,'motoJacket')
+  assert.equal(suit.visible,false)
+  assert.equal(presetRegions(suit).collar.physical.bend,suit.regions.collar.physical.bend)
+  const reverse={look:{},wardrobe:createWardrobe()}
+  addGarmentPreset(reverse,'suitJacket',{body,frame})
+  addGarmentPreset(reverse,'dressShirt',{body,frame})
+  assert.deepEqual(reverse.wardrobe.items.map(i=>[i.preset,i.visible]),[['suitJacket',true],['dressShirt',true]])
+})

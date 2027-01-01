@@ -30,12 +30,17 @@ Reproduce either check directly with:
 npx oxlint -D oxc/const-comparisons -D getter-return src/survey/slices.js src/automation/session.js
 ```
 
-## Baseline on `dev` at `9590657`
+## Baseline on `dev` at `c7f6d91b`
 
-- `npm run lint -- --quiet -f default` reported **364 warnings and 1 error** across **2,821 files** (Oxlint 1.99.0, 96 rules, Linux, Node 24.22.3).
-- The assignment fixed in #229 is clear. The remaining `no-cond-assign` error is in `src/metahuman/clothing-mask.js:155`. Moving `poke ??= pokes()` immediately before `if (poke)` preserves the lazy lookup and cached result. This pilot leaves that fix for a separate change.
-- `npm run licenses:check`: passed (`devDependencies` excluded from `public/licenses/Dependencies.txt`).
-- `npm run packages:audit -- --source-only`: passed.
+The opt-in run checked **2,884 files** with **96 rules** and reported **387 warnings and 0 errors**. I used Oxlint 1.99.0 and Node 24.3.0 on macOS.
+
+```sh
+npm run lint -- --quiet -f default --threads=1
+```
+
+The earlier `no-cond-assign` findings were fixed separately. #229 and #261 are on `dev`, along with the imported hair binding fix in `ff5a7480`. This pilot leaves application code and CI unchanged.
+
+The Vitest pilot, `npm run licenses:check` and `npm run packages:audit -- --source-only` also passed. Development dependencies stay outside the web dependency notices.
 
 ## Scope & configuration
 

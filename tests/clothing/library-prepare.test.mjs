@@ -53,6 +53,22 @@ function setup(t){
   return {ctx,library,card,applied,errors,paint,settle}
 }
 
+test('immediate, queued and rebuilt cards preserve Shift only for the chosen garment',async t=>{
+  const {card,settle,applied}=setup(t)
+  const apply=e=>applied.push(e.shiftKey)
+  const recipe=e=>{applied.push('fit '+e.shiftKey);return {items:[]}}
+  const first=card('immediate',{recipe:null,apply})
+  first.onclick({shiftKey:true})
+  const work=card('top',{recipe,apply}).onclick()
+  const event={shiftKey:true}
+  card('sweater',{recipe,apply}).onclick(event)
+  event.shiftKey=false
+  card('rebuilt',{key:'sweater'}).onclick()
+  card('next',{recipe:null,apply}).onclick()
+  await settle(work)
+  assert.deepEqual(applied,[true,'fit false',false,'fit true',true,false])
+})
+
 test('quick clicks are all worn once, in click order',async t=>{
   const {card,settle,applied}=setup(t)
   const a=card('A'),b=card('B')
@@ -233,4 +249,43 @@ test('a click after clear starts one new worker',async t=>{
   paint()
   await settle(Promise.all([old,work]))
   assert.deepEqual(applied,['A'])
+})
+
+test('a sewn card can show its side view without fitting or wearing the garment',async t=>{
+  const {library,applied}=setup(t)
+  const original=globalThis.Image
+  let shown
+  class Photo{
+    isConnected=false
+    decode(){return Promise.resolve()}
+    replaceWith(other){this.isConnected=false;other.isConnected=true;shown=other}
+  }
+  globalThis.Image=Photo
+  t.after(()=>{
+    if(original)globalThis.Image=original
+    else delete globalThis.Image
+  })
+  t.mock.timers.enable({apis:['setTimeout']})
+  const front=shown=new Photo()
+  front.isConnected=true
+  front.src='https://example.com/suitJacket.webp'
+  const card=library.connect({isConnected:true,querySelector:()=>front,matches:()=>true,
+    onclick:()=>applied.push('jacket')},undefined,'garment:suitJacket',true)
+  card.onpointerenter({pointerType:'touch'})
+  t.mock.timers.tick(350)
+  await Promise.resolve()
+  assert.equal(shown,front)
+  for(const enter of [()=>card.onpointerenter({pointerType:'mouse'}),()=>card.onfocus()]){
+    enter()
+    assert.equal(shown,front)
+    t.mock.timers.tick(350)
+    await Promise.resolve()
+    assert.equal(shown.src,'https://example.com/suitJacket-side.webp')
+    card.onblur()
+    assert.equal(shown,front)
+    assert.equal(library.pending,false)
+    assert.deepEqual(applied,[])
+  }
+  card.onclick()
+  assert.deepEqual(applied,['jacket'])
 })

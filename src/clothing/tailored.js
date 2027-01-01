@@ -1,7 +1,9 @@
+import {createGarmentSurface} from './garment-layers.js'
+import {solveLayerContact,resetLayerContact} from './garment-contact.js'
 import {previewSurfaceMesh} from './preview-geometry.js'
 import {poseProjectGeometry,projectAnchorPose,preservesProjectShape,rigidClearance} from './project-geometry.js'
 import {nightDesigns} from './night.js'
-import {garmentSlot,templates,usesPulloverGrid} from './definitions.js'
+import {garmentSlot,isPullover,isTop,templates,usesPulloverGrid} from './definitions.js'
 import {contactPanels,supportsPullover} from './pullover-contact.js'
 import {restFit} from './rest-fit.js'
 import {sweaterBody,bindSweaterCollar} from './sweater-body.js'
@@ -13,7 +15,7 @@ import {bindGarment} from './leg-bind.js'
 import {createPoser} from '../posing/index.js'
 import {bodyColliders} from './cloth-contact.js'
 import {fittingBody} from './support.js'
-import {stretchCuts,cutPanels,project} from './stretch-fit.js'
+import {stretchCuts,cutPanels,project,skinDirection} from './stretch-fit.js'
 import {followWearer,wearerFit} from './wearer-fit.js'
 import {queueWearerFit} from './wearer-queue.js'
 import {ownSkin,seamNormals} from './own-skin.js'
@@ -89,11 +91,70 @@ export function garmentPreview(body,model,base,groups,shells){
   return (frame,pose)=>{for(const update of surfaces)update(frame,pose)}
 }
 
+// The closest skin can switch from torso to arm in one edge. On a draped
+// garment, keep the direction of the cloth unless the fold faces back
+// towards the body. Diffuse along the panel, never across a nearby limb.
+function drapeDirections(target,n,face){
+  const {offsets,neighbors}=target.topology
+  function unit(out,k,x,y,z){
+    const scale=1/(Math.hypot(x,y,z)||1)
+    out[k]=x*scale;out[k+1]=y*scale;out[k+2]=z*scale
+  }
+  for(let k=0;k<n.length;k+=3){
+    if(n[k]*face[k]+n[k+1]*face[k+1]+n[k+2]*face[k+2]<-.7)continue
+    unit(n,k,.15*n[k]+.85*face[k],.15*n[k+1]+.85*face[k+1],.15*n[k+2]+.85*face[k+2])
+  }
+  for(let pass=0;pass<6;pass++){
+    const from=pass%2?face:n,to=pass%2?n:face
+    for(let i=0;i+1<offsets.length;i++){
+      const k=3*i,lo=offsets[i],hi=offsets[i+1]
+      let x=0,y=0,z=0,count=0
+      for(let j=lo;j<hi;j++){
+        const b=3*neighbors[j]
+        if(from[k]*from[b]+from[k+1]*from[b+1]+from[k+2]*from[b+2]<-.99999)continue
+        x+=from[b];y+=from[b+1];z+=from[b+2];count++
+      }
+      const self=count*.5||1
+      unit(to,k,x+self*from[k],y+self*from[k+1],z+self*from[k+2])
+    }
+  }
+}
+
+// A prepared cut or a NeDO result arrives after the ordinary body fit.
+// Measure from its final vertices. The first fit may already have this data.
+export function solveSettledContact(target,registry,skinFor,preview,{outward,draped=true}={}){
+  // A longer probe in an underarm can reach trim on the far side of the arm.
+  const reach=draped?.017:.025,colliders=registry.query(target,reach)
+  if(!colliders.length)return resetLayerContact(target)
+  const skin=skinFor()
+  if(!outward){
+    const {positions:p,indices}=target
+    const directions=normals(p,indices,target.directions?.length===p.length?target.directions:undefined)
+    if(draped){
+      if(target.face?.length!==p.length)target.face=new Float32Array(p.length)
+      target.face.set(directions)
+    }
+    if(target.distances?.length!==p.length/3)target.distances=new Float32Array(p.length/3)
+    target.distances.fill(.04)
+    outward={directions,distances:target.distances}
+    for(let i=0;i<p.length;i+=3){
+      if(skin.closest(p[i],p[i+1],p[i+2],.04,null))skinDirection(outward,i,skin)
+    }
+    if(draped)drapeDirections(target,directions,target.face)
+  }
+  target.directions=outward.directions
+  // Leave another millimetre for folded fabric and interpolation between
+  // solved keys. Keep the original clearance for the initial fitted cut.
+  const gap=draped?.003:.002
+  solveLayerContact(target,colliders,{skin,distances:outward.distances,reach,gap,preview,draped})
+}
+
 export function createTailored(body,item,{refresh,identity,prepared,backgroundFit=false}={}){
   const group=new Group(),pins=new Map()
   let key,geometry,rest,ref,mesh,cut,pose,collar,base,positions,strain,cloth,last,drag,peak=0,dirty=false
   const support={triangles:body.triangles}
   let contacts,previewPositions,previewNormals,worker,clearanceIssues=[],refAnchors,lastAnchors
+  let contactLayers,contactNormals,contactDistances,contactTarget
   // mover: set for a garment with its own skin. boundJoints: the rest joints a
   // refitted one was bound to. posedBy: the skinning inputs it last moved
   // by, kept as copies because a frame reuses its arrays.
@@ -179,6 +240,8 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
     }
   }
   function clear(){
+    if(contactTarget)resetLayerContact(contactTarget)
+    contactLayers=contactTarget=null
     stopWearer?.()
     stopWearer=latestPreview=steering=undefined
     cancelFit()
@@ -278,7 +341,8 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
     }else if(!body.dynamicPreview&&nightDesigns[item.type])previewSurfaceMesh(mesh)
     mesh.castShadow=mesh.receiveShadow=true
     group.add(mesh)
-    cloth={positions,indices:cut.indices,thickness:.002,waistband:garmentSlot(item.type)==='bottom'}
+    cloth={positions,indices:cut.indices,thickness:.002,waistband:garmentSlot(item.type)==='bottom',
+      top:isTop(item),pullover:isPullover(item.type)}
     if(supportsPullover(item.type)){
       let contact
       cloth.contactKey=[item.type,signature,cutId]
@@ -308,6 +372,9 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
       const attrs=mesh.geometry.attributes
       attrs.uv.needsUpdate=attrs.occlusion.needsUpdate=true
       base=data.base;contacts=data.contacts;positions.set(base)
+      // The next update must contact the new fit even if its providers
+      // and the body are unchanged when the worker completes.
+      contactLayers=null
       publish()
       refresh?.(true)
     }
@@ -325,7 +392,14 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
     previewPositions=null
     last=null
   }
-  function update(frame,next,dt,diagnostic='',layers=[]){
+  function acceptsLayers(){
+    // An automatic drape replaces the fitted coordinates, so its visible
+    // result needs the same contact pass. Preserve an artist's own bake.
+    const authored=Object.hasOwn(item,'authoredDrape')?item.authoredDrape:item.drape
+    return !mover&&!preservesProjectShape(item)&&!(applied&&applied===authored)&&
+      !['feet','object','eyes','hat'].includes(garmentSlot(item.type))
+  }
+  function update(frame,next,dt,diagnostic='',layers=[],highlight,bands,registry){
     cancelFit()
     item=next
     const model=identity?.()??frame
@@ -391,7 +465,21 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
       previewNormals=null
     }
     previewPositions=null
-    if(!moved&&!dirty)return
+    // Rebuild from the body fit whenever a lower garment changed, even
+    // for a stationary wearer. Never write the corrected result into base.
+    const receive=registry?.size&&acceptsLayers()
+    if(!moved&&!dirty&&(receive?registry.matches(contactLayers):contactLayers===null))return
+    contactLayers=receive?registry.snapshot():null
+    if(!receive&&contactTarget){resetLayerContact(contactTarget);contactTarget=null}
+    let outward,skinTree
+    const skinFor=()=>skinTree??=bodyColliders(support,{positions:p})[0].tree
+    function directions(points){
+      if(!receive||applied)return
+      contactNormals=normals(points,cut.indices,contactNormals?.length===points.length?contactNormals:undefined)
+      if(contactDistances?.length!==points.length/3)contactDistances=new Float32Array(points.length/3)
+      contactDistances.fill(.04)
+      return outward={directions:contactNormals,distances:contactDistances}
+    }
     if(moved){
       lastAnchors=anchorPose
       if(!last)last=p.slice()
@@ -408,9 +496,9 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
         collar?.(frame,base)
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)
       }
-      const tree=mover?null:bodyColliders(support,{positions:p})[0].tree
+      const tree=mover?null:skinFor()
       if(preservesProjectShape(item))clearanceIssues=rigidClearance(tree,base,cut.regions,.002,cut.indices)
-      else{clearanceIssues=[];if(tree)project(tree,base,contacts,nightDesigns[item.type]?.clearance)}
+      else{clearanceIssues=[];if(tree)project(tree,base,contacts,nightDesigns[item.type]?.clearance,directions(base))}
       if(applied){
         original.set(base)
         if(rotations.every((v,i)=>Math.abs(v-applied.rotations[i])<1e-6)){
@@ -440,7 +528,18 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
     else{
       for(const [i,target] of pins)lift(i,target)
       if(drag)lift(drag.index,drag.target)
-      if(pins.size||drag)project(bodyColliders(support,{positions:p})[0].tree,positions,null,nightDesigns[item.type]?.clearance)
+      if(pins.size||drag)project(skinFor(),positions,null,nightDesigns[item.type]?.clearance,directions(positions))
+    }
+    if(receive){
+      const target=createGarmentSurface(mesh,{ownerId:item.id,receives:true,fresh:true})
+      contactTarget=target
+      target.restPositions=cut.positions
+      if(pins.size||drag){
+        target.mobility=new Uint8Array(positions.length/3).fill(1)
+        for(const i of pins.keys())target.mobility[i]=0
+        if(drag)target.mobility[drag.index]=0
+      }
+      solveSettledContact(target,registry,skinFor,registry.motion??frame.preview,{outward,draped:!!delta?.some(v=>v!==0)})
     }
     publish()
   }
@@ -457,6 +556,7 @@ export function createTailored(body,item,{refresh,identity,prepared,backgroundFi
     dirty=false
   }
   return {group,update,previewSurface:still?undefined:previewSurface,bakeInput:still?bakeInput:undefined,rest:still,get baked(){return !!applied&&applied===item.drape&&applied.key===settings},dispose:clear,get cloth(){return cloth},get positions(){return positions},
+    get contactRest(){return acceptsLayers()?cut?.positions:undefined},
     get refitting(){return !!stopWearer},get active(){return dirty},diagnostics:()=>({strain:peak,damage:0,rigidClearance:clearanceIssues}),
     pick(hit){
       if(hit.object!==mesh||!hit.face)return

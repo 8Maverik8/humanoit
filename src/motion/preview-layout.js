@@ -41,9 +41,9 @@ function equal(a,b){
   return true
 }
 function sameMesh(a,b){
-  if(a.renderOrder!==b.renderOrder||a.castShadow!==b.castShadow||!equal(a.dyed,b.dyed))return false
+  if(!equal(a.contactRest,b.contactRest)||a.renderOrder!==b.renderOrder||a.castShadow!==b.castShadow||!equal(a.dyed,b.dyed))return false
   if(a.id!==b.id||!equal(a.tearIds,b.tearIds)||a.count!==b.count||!equal(a.regions,b.regions)||!equal(a.index,b.index)||
-     !equal(a.waleIndices,b.waleIndices)||a.groups?.length!==b.groups?.length)return false
+     !equal(a.waleIndices,b.waleIndices)||!equal(a.shoulderJoins,b.shoulderJoins)||a.groups?.length!==b.groups?.length)return false
   if(a.groups?.some(({start,count,materialIndex},i)=>{
     const g=b.groups[i]
     return start!==g.start||count!==g.count||materialIndex!==g.materialIndex

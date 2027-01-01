@@ -74,14 +74,14 @@ export function prepareLibrary(ctx){
     while(list.length){
       while(busy())await new Promise(resolve=>setTimeout(resolve,50))
       if(stopped())return
-      const entry=list[0],{prepare,apply}=entry
+      const entry=list[0],{prepare,apply,choice}=entry
       if(prepare){
         try{
           // Give the browser a chance to paint the selection before
           // starting a cold recipe.
           await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
           if(stopped())return
-          await prepare()
+          await prepare(choice)
         }catch(error){
           // A blocked worker or missing driver extension must not make a
           // previously wearable piece inaccessible. Use the normal live fit.
@@ -93,10 +93,10 @@ export function prepareLibrary(ctx){
       list.shift()
       entry.card.removeAttribute('aria-busy')
       if(!list.length)historyChanged()
-      try{apply()}catch(error){ctx.error(error)}
+      try{apply(choice)}catch(error){ctx.error(error)}
     }
   }
-  function connect(card,recipe,key=card){
+  function connect(card,recipe,key=card,profileOnly=false){
     const apply=card.onclick
     // Filters and failed edits can rebuild a card while it waits. Keep
     // the original action, but move its indicator to the replacement.
@@ -108,9 +108,8 @@ export function prepareLibrary(ctx){
     }
     let timer,prepare
     if(recipe){
-      const profile=profileView(card)
-      prepare=()=>{
-        const items=recipe().items.filter(item=>item.visible)
+      prepare=choice=>{
+        const items=recipe(choice).items.filter(item=>item.visible)
         const fresh=unprepared(items,ctx.s.wardrobe?.items)
         // Start both before awaiting either. No garment IDs, motion bakes or
         // project state are committed by merely hovering over the library.
@@ -126,9 +125,15 @@ export function prepareLibrary(ctx){
         }
         return Promise.all([fitting,shaders])
       }
+    }
+    // Sewn pieces have a second photograph too. Their pattern depends on
+    // the wearer's measurements, so draft them only on an explicit click.
+    if(recipe||profileOnly){
+      const profile=profileView(card)
       const warm=()=>{
         clearTimeout(timer)
         profile.show()
+        if(!prepare)return
         timer=setTimeout(()=>{
           if(queue.length||!card.isConnected||!open()||ctx.loading)return
           try{prepare().catch(()=>{})}catch{}
@@ -147,11 +152,14 @@ export function prepareLibrary(ctx){
       clearTimeout(timer)
       // Skip the second click of a double click and a card which already waits.
       if(event?.detail>1||queue.some(entry=>entry.key===key)||!open()||ctx.loading)return
+      // A queued fit may outlive its card. Keep only the modifier the
+      // wearer used when choosing it, without retaining the browser event.
+      const choice={shiftKey:!!event?.shiftKey}
       if(!prepare&&!queue.length&&!ctx.pending){
-        try{return apply()}catch(error){ctx.error(error);return}
+        try{return apply(choice)}catch(error){ctx.error(error);return}
       }
       card.setAttribute('aria-busy','true')
-      if(queue.push({card,prepare,apply,key})===1){
+      if(queue.push({card,prepare,apply,key,choice})===1){
         historyChanged()
         return work()
       }

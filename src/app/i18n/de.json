@@ -6331,5 +6331,14 @@
   "Enter a VRM author.": "Gib einen Autor für die VRM-Datei ein.",
   "Unsupported VRM version.": "Nicht unterstützte VRM-Version.",
   "This VRM avatar includes rig data from Epic’s template, even with a reduced skeleton.": "Dieser VRM-Avatar enthält auch bei einem reduzierten Skelett Rig-Daten aus der Vorlage von Epic.",
-  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Dieser VRM-Avatar behält auch bei einem reduzierten Skelett die Gelenkkonventionen der Vorlage von Epic bei."
+  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Dieser VRM-Avatar behält auch bei einem reduzierten Skelett die Gelenkkonventionen der Vorlage von Epic bei.",
+  "Tops": "Oberteile",
+  "Bottoms": "Unterteile",
+  "Dresses": "Kleider",
+  "Shoes": "Schuhe",
+  "Accessories": "Accessoires",
+  "Stay in Library": "In der Bibliothek bleiben",
+  "Dress shirt": "Anzughemd",
+  "Two-button suit jacket": "Zweiknopfsakko",
+  "Shift-click to layer over existing garments": "Mit Umschalt-Klick über der aktuellen Kleidung tragen"
 }
