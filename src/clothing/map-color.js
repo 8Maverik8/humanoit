@@ -130,9 +130,9 @@ function mainColor(pixels,regions){
 // returns undefined and calls ready when the pixels arrive.
 export function mapColor(item,ready,io=defaults){
   try{
-    const {color,colorMap:uri}=item.regions.whole.material
-    // Jewelry is drawn as plain metal.
-    if(!uri||surfaceFamily(item)==='jewelry'||!uri.startsWith('data:')&&!storedMap('colorMap',uri))return
+    const {color,colorMap:uri,mapTone:toned}=item.regions.whole.material
+    // With a tone the dye is the color. Jewelry is drawn as plain metal.
+    if(toned||!uri||surfaceFamily(item)==='jewelry'||!uri.startsWith('data:')&&!storedMap('colorMap',uri))return
     const regions=drawn(item),inputs=[uri]
     for(const {material} of regions)inputs.push(material?.colorMap,material?.rotation,material?.mapScale)
     const used=()=>regions.filter(({material})=>material?.colorMap===uri)
@@ -167,6 +167,22 @@ export function mapColor(item,ready,io=defaults){
     }
     if(cached.rgb)return '#'+new Color(color).multiply(new Color().fromArray(cached.rgb)).getHexString()
   }catch(error){console.warn(error)}
+}
+
+// The main color of the color map of a garment, from its PNG bytes, as '#rrggbb'
+// or null. No channel is 0, so that a black dye stays black.
+export async function mapTone(item,bytes,decode=defaults.decode){
+  try{
+    const uri=item.regions.whole.material.colorMap
+    const used=drawn(item).filter(({material})=>material?.colorMap===uri)
+    if(!used.length)return null
+    const rgb=mainColor(await decode(new Blob([bytes],{type:'image/png'})),used)
+    if(!rgb)return null
+    return '#'+new Color().fromArray(rgb).getHexString().replace(/../g,v=>v==='00'?'01':v)
+  }catch(error){
+    console.warn(error)
+    return null
+  }
 }
 
 // Drops the maps which these garments no longer name, and the missing ones.

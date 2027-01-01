@@ -1,7 +1,7 @@
 // The Layers color of a mapped garment. Drawn texels and synthetic meshes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {keepMapColors,mapColor} from '../../src/clothing/map-color.js'
+import {keepMapColors,mapColor,mapTone} from '../../src/clothing/map-color.js'
 
 const red=[200,30,30],green=[30,180,60],blue=[40,60,200],black=[0,0,0]
 const image=(width,height,paint)=>{
@@ -386,4 +386,28 @@ test('the browser decoder reduces a map and refuses one the shader refuses',asyn
   assert.equal(mapColor(large,()=>{}),undefined)
   assert.deepEqual(drawn,[[128,512]])
   assert.deepEqual(closed.sort(),[1024,4097])
+})
+
+const toneOf=(pixels,item)=>mapTone(item,new TextEncoder().encode('tone'),host({tone:pixels}).decode)
+
+test('the tone of a map is its main color, sampled as on the garment, with no channel of 0',async()=>{
+  const uri=storedURI()
+  const low=garment(uri,[quad(0,0,1,.4)])
+  assert.equal(await toneOf(halves,low),hex(red))
+  assert.equal(await toneOf(halves,garment(uri,[quad(0,.6,1,1)],{color:'#000000'})),hex(green))
+  assert.equal(await toneOf(flat(black),low),'#010101')
+  assert.equal(await toneOf(flat([0,200,0]),low),'#01c801')
+  assert.equal(await toneOf(flat(red),garment(uri,[quad(0,0,1,1,'a')],{},{a:{colorMap:''}})),null)
+})
+
+test('a map which cannot be decoded has no tone',async t=>{
+  t.mock.method(console,'warn',()=>{})
+  assert.equal(await mapTone(garment(storedURI()),new TextEncoder().encode('broken'),host().decode),null)
+})
+
+test('a garment with a tone shows its dye and its map is not read',async()=>{
+  const io=host(),item=garment(storedURI(),[quad(0,0,1,1)],{mapTone:'#781e28'})
+  assert.equal(mapColor(item,()=>{},io),undefined)
+  await settle()
+  assert.deepEqual([io.reads,io.decodes],[0,0])
 })
