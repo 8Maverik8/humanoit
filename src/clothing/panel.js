@@ -32,10 +32,10 @@ export function wearCard(ctx,preset,wearer){
   }))ctx.clothing.showWorn(added.id)
 }
 // The hover view of a card, tried on copies of the layers.
-export function cardPreview(ctx,id){
+export function cardPreview(ctx,id,event){
   const wardrobe=ctx.s.wardrobe
   const state={look:{},wardrobe:wardrobe&&{...wardrobe,items:wardrobe.items.map(i=>({...i}))}}
-  wearGarmentPreset(state,id)
+  wearGarmentPreset(state,id,{stack:!!event?.shiftKey})
   return state.wardrobe
 }
 
@@ -74,13 +74,14 @@ export function garmentLibrary(ctx){
   function card(preset){
     const {id,name,type,accessory}=preset
     const image=type==='accessory'?accessoryThumbnail(accessory.design):attr(h('img'),{src:'./thumbs/garments/'+(preset.slot?id:type)+'.webp',alt:''})
-    const pick=button('',()=>wearCard(ctx,preset,wearer()),'','garment-template','Add '+name)
+    const pick=button('',event=>wearCard(ctx,preset,{...wearer(),stack:!!event?.shiftKey}),
+      '','garment-template','Add '+name+(accessory?'':' · Shift-click to layer over existing garments'))
     pick.append(image,span('',name,icon('Plus',14)))
     supported(pick,preset)
     if(!pick.disabled){
       if(preset.slot)pick.classList.add('garment-product')
       const key=accessory?'accessory:'+accessory.packageId+':'+accessory.version+':'+id:'garment:'+id
-      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?()=>cardPreview(ctx,id):undefined,key,!!preset.sewn)
+      ctx.clothing.prepareCard(pick,preset.slot&&!preset.sewn?event=>cardPreview(ctx,id,event):undefined,key,!!preset.sewn)
     }
     return attr(pick,{'aria-label':'Add '+name})
   }

@@ -5,7 +5,7 @@ import {resolvePipeline} from './preview-pipelines.js'
 import {animeAttachment} from '../portrait/anime.js'
 import {animeHair} from '../portrait/anime-hair.js'
 import {eyeAccessories} from '../portrait/anime-accessories.js'
-import {garmentMeshes} from './garment-meshes.js'
+import {garmentMeshes,wardrobeSurfaces} from './garment-meshes.js'
 import {neckSurface} from '../portrait/anime-neck.js'
 import {createToeRefinement} from '../extremities/toe-refinement.js'
 import {createFootDetail,coveredFootDetail} from '../extremities/foot-detail.js'
@@ -213,7 +213,12 @@ export async function createFigure(body) {
     syncMapped()
   }
   let detail,detailKey,detailRest,detailPositions,detailNormals
-  let hands,handKey,handRest
+  let hands,handKey,handRest,wardrobeLook
+  function updateWardrobe(m,look){
+    wardrobeLook=look
+    const enabled=look.clothing!==false&&[look.bottom,look.outer,look.head].some(id=>id&&id!=='none')
+    wardrobe.update(m,look,enabled?wardrobeSurfaces(group,m.preview):[])
+  }
   function update(m,look=studioLook,contactOnly=false){
     underCloth.set(look.hiddenSkin,m.positions.length/3)
     surface.uniforms.shinDefinition.value=m.shinDefinition??0
@@ -281,6 +286,7 @@ export async function createFigure(body) {
     look=materialView(look)
     if(contactOnly&&!first&&!preview){
       surface.motion.frame((m.head??m.rest?.head)?.raw,body.head?.rawControls,look)
+      if(wardrobe)updateWardrobe(withoutExternalPressure(m),look)
       syncDigits(m,look)
       return
     }
@@ -315,7 +321,7 @@ export async function createFigure(body) {
         garmentSupport(body,attachments,{type:'skirt'}).status==='available'
       if(skirt.group.visible)skirt.update(attachments,{mode,color:new T.Color(look.shorts),trim:new T.Color(look.trim),length:look.skirtLength*.01})
     }
-    wardrobe?.update(attachments,look)
+    if(wardrobe)updateWardrobe(attachments,look)
     first=false
   }
   function plainClay(look){
@@ -357,6 +363,9 @@ export async function createFigure(body) {
     studio?.dispose();portrait?.dispose();skirt?.dispose();wardrobe?.dispose()
   }
   return {body,group,mesh,geometry,portrait,studio,grooms,strandShadows,skirt,wardrobe,surface,
+    refreshWardrobe(){
+      if(wardrobe&&wardrobeLook&&current&&!current.preview)updateWardrobe(withoutExternalPressure(current),wardrobeLook)
+    },
     preparePortraitFit(){
       if(anime?.group.visible)return eyewear(garmentMeshes(group,current.preview,'eyes'),current.restPositions)
     },

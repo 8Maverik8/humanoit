@@ -198,6 +198,8 @@ To match a photo, work on the fringe separately or keep a style in your projects
 
 To make a clip from a sentence, see [Make a motion from a prompt](prompted-motion.md).
 
+To keep the current layers when adding a garment, hold <kbd>Shift</kbd> and click its Library card. Try a **Foldover sweater** over the **Sand** top. Check the fit in **Outfit** as bulky pieces may still overlap when the arms move.
+
 **Dynamic** plays a five-second standing loop. Humanoit caches the preview in this browser. Click again to resume it or <kbd>Shift</kbd>-click to compute a fresh loop. Changing the dye can reuse a bake. A change to the fit or baked shading can require a new one.
 
 <details>

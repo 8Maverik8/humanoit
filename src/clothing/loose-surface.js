@@ -1,7 +1,7 @@
 import {buttonMesh,placeButtons} from './pattern-buttons.js'
 import {layerTree} from './cloth-contact.js'
-import {clearCovered,clearFolds,clearSkin,clearTurned,easeCollar,easePush,fitSleeveEnd,jacketCanvas,
-  neighbours,partTrees,placketMargin,pressUnder,refinedParts,sleeveEnds} from './loose-cover.js'
+import {clearCovered,clearFolds,clearSkin,clearTurned,coverKnit,easeCollar,easePush,fitSleeveEnd,jacketCanvas,
+  limitLift,neighbours,partTrees,placketMargin,pressUnder,refinedParts,sleeveEnds} from './loose-cover.js'
 import {weld} from './pattern-weld.js'
 import {shoulderJoins} from './jacket-shading.js'
 
@@ -137,6 +137,7 @@ export function displayMesh(cloth,pattern){
   const shell={positions:output,indices:refined},coverId={}
   const layerNormals=new Float32Array(output.length)
   let cached,dirty,torso,side,links,split,open,tuck,collar,cuffs,placket,ends,sewnTo,held,last,canvas
+  let support
   function collisionTree(){
     if(!cached)cached=layerTree(shell)
     else if(dirty)cached.refit()
@@ -197,25 +198,47 @@ export function displayMesh(cloth,pattern){
         clearCovered(output,split.of,inner.trees(),Math.max(.002,l.thickness+cloth.thickness)+.0008,collars(),half)
       }
     }
-    clearInnerLayers(pattern.shirt?layers.filter(l=>!l.waistband):layers,output,cloth.thickness,refined,layerNormals,pattern.shirt||pattern.jacket?tree:null,pattern.jacket)
+    // The nearest face of a rolled knit can be the inside of its turn.
+    // Locate the outer fold from the jacket instead, including on the arms.
+    const bulky=before&&tree&&layers.some(l=>l.pullover)
+    const near=pattern.shirt?layers.filter(l=>!l.waistband):bulky?layers.filter(l=>!l.pullover):layers
+    clearInnerLayers(near,output,cloth.thickness,refined,layerNormals,pattern.shirt||pattern.jacket?tree:null,pattern.jacket)
     if(before){
       links??=neighbours(pattern,edges,refined)
-      const inner=layers.map(drawnTree),fold=margin=>inner.length&&clearFolds(output,(split??=parting()).of,refined,links,inner,margin)
+      split??=parting()
+      const inner=layers.map(drawnTree)
+      // A fastener on the shirt beneath the pullover can still be the
+      // outermost point on a shoulder. Include all the tops in that check.
+      const knit=bulky?{skin:tree,over:split.over,sleeves:inner.filter((_,i)=>layers[i].top||layers[i].pullover)}:null
+      const fold=(margin,reach)=>inner.length&&clearFolds(output,split.of,refined,links,inner,margin,knit,reach)
       fold(.0035+cloth.thickness)
       easePush(before,output,links)
       // A narrow crest can come through again once the slope is rounded off.
+      // Only check close by once the sleeve has made room for the knit.
       before.set(output)
-      fold(.0035)
-      easePush(before,output,links,8)
+      fold(.0035,knit ? .012 : undefined)
+      easePush(before,output,links,knit?undefined:8)
+      if(knit){
+        support??={positions:output.slice(),indices:refined}
+        support.positions.set(output)
+        if(coverKnit(drawnTree(support),output,links,knit,collar,.0035+cloth.thickness))
+          easePush(support.positions,output,links,8)
+      }
       before.set(output)
       // One front lies over the other. Lift a lapel off its own front only, or
       // the lower one would come out through the upper.
-      split??=parting()
       const leaf=v=>collar[v]&&links.rim[links.of[v]],down=new Set()
       for(const [i,faces] of (split.halves??=halves(split.inner.trunk)).entries())
         if(faces.length)clearTurned(output,split.over,v=>half(v)===i,drawnTree({positions:output,indices:faces}),.0022,leaf,down)
       easeCollar(before,output,links,collar,{down,over:split.over})
       easePush(before,output,links,8)
+      if(knit){
+        before.set(output)
+        // The knit is the source of the lift. Only a different layer can
+        // stop it, or a rolled edge would trap the coat inside its lining.
+        const barriers=inner.filter((_,i)=>!layers[i].pullover)
+        if(limitLift(last.from[0],output,tree,barriers))easePush(before,output,links,4)
+      }
     }
     tuck=tucked;open=null
     finish(tucked)

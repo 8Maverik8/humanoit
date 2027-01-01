@@ -4,6 +4,7 @@ import {streamSitting} from './sitting-stream.js'
 import {garmentKey,rememberBackend,pulloverKey,rememberOptimizer,solvedOptimizer} from '../clothing/cloth-host.js'
 import * as versions from 'virtual:dynamic-version'
 import {prepareSweater,previewSweater} from './preview-sweater.js'
+import {previewContactPlan,previewContactPass} from './preview-layer-contact.js'
 import {isPullover,usesPulloverGrid} from '../clothing/definitions.js'
 import {faceReference,refitPreviewFace} from './preview-face.js'
 import {loadPreview,savePreview,loadPatternBase,patternBaseKey,previewBodyKey,previewHairKey,faceKey} from './preview-store.js'
@@ -72,7 +73,10 @@ async function prepare(input,{rawKey,identity,patternKey,fps,count,stride,keys})
     catch(error){console.warn('Dynamic preview read failed',error)}
   }
   const bodyCached=!!loop
-  if(!loop&&patternKey&&!input.rebuild){
+  // A cached upper surface already contains its correction against the
+  // previous pattern. Rebuild from the uncorrected solve when it depends
+  // on that pattern, instead of feeding the correction back into itself.
+  if(!loop&&patternKey&&!input.rebuild&&!previewContactPlan(input.items).dependsOnPattern){
     try{loop=await loadPatternBase(pulloverKey(patternKey,pullover),keys,input.items)}
     catch(error){console.warn('Could not restore pattern attachments',error)}
     if(loop){
@@ -220,9 +224,9 @@ async function bakeBody(input,fps,stride,keys,identity){
       }
       return results
     }
-    const knits=knitLoop()
+    const contact=previewContactPass(input,layouts,fps/stride),knits=knitLoop()
     const [pattern,knit]=await Promise.all([
-      previewCloth(input,samples,layouts,value=>{garment=value;progress()},knits).then(stats=>{
+      previewCloth(input,samples,layouts,value=>{garment=value;progress()},knits,contact).then(stats=>{
         garment=1
         if(hasPatterns)progress()
         return stats

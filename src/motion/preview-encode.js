@@ -1,6 +1,6 @@
 import {knitLength} from './preview-layout.js'
 
-function describe({id,mesh}){
+function describe({id,mesh,contactRest}){
   const {geometry:g,renderOrder,castShadow}=mesh
   const attributes={}
   for(const [name,a] of Object.entries(g.attributes)){
@@ -16,6 +16,7 @@ function describe({id,mesh}){
   const tearIds=mesh.knitShell?.tearRuns?.filter(r=>r.pattern).map(r=>r.id)
   return {id,renderOrder,castShadow,attributes,dyed,index:g.index.array,groups:g.groups,waleIndices,
     ...(g.userData?.shoulderJoins?{shoulderJoins:g.userData.shoulderJoins}:{}),
+    ...(contactRest?{contactRest}:{}),
     ...(mesh.userData?.preSettled?{preSettled:true}:{}),
     ...(tearIds?.length?{tearIds}:{}),
     regions:mesh.material.map(m=>m.name),count:g.attributes.position.count}
@@ -40,17 +41,17 @@ function captureFeet(frame){
 // changing channels. Everything else is shared for a given mesh layout.
 export function encodePreview(){
   let patch,layout,sources,width
-  function changed({mesh,id},i){
+  function changed({mesh,id,contactRest},i){
     const {geometry:g}=mesh,s=sources[i]
-    return s.geometry!==g||id!==layout.meshes[i].id||s.index!==g.index||s.version!==g.index.version||
+    return contactRest!==s.contactRest||s.geometry!==g||id!==layout.meshes[i].id||s.index!==g.index||s.version!==g.index.version||
       s.waleIndices!==g.userData?.waleIndices
   }
   return (frame,meshes,motion)=>{
     const {head,refinement:r}=frame
     if(!layout||patch!==r||sources.length!==meshes.length||meshes.some(changed)){
       patch=r
-      sources=meshes.map(({mesh:{geometry:g}})=>({
-        geometry:g,index:g.index,version:g.index.version,waleIndices:g.userData?.waleIndices
+      sources=meshes.map(({mesh:{geometry:g},contactRest})=>({
+        contactRest,geometry:g,index:g.index,version:g.index.version,waleIndices:g.userData?.waleIndices
       }))
       layout=structuredClone({mask:r?.mask,weights:r?.weights.slice(0,r.base),meshes:meshes.map(describe)})
       width=knitLength(layout)

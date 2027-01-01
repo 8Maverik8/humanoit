@@ -3,9 +3,10 @@ import {poseFromFit} from '../head/index.js'
 import {loadRoutine} from './routines.js'
 import {animateIdentity} from './frame.js'
 import {createDynamics} from '../dynamics/engine.js'
-import {createLayer} from '../clothing/layers.js'
+import {createLayer,garmentStack} from '../clothing/layers.js'
 import {prepareContacts} from '../clothing/contact.js'
 import {encodePreview} from './preview-encode.js'
+import {previewContactPlan} from './preview-layer-contact.js'
 
 export async function bake({body,model,state,items,template,fit,cuff,db,start,end,fps,warm,overlap}){
   const clip=await loadRoutine(template,undefined,db.raw)
@@ -24,23 +25,26 @@ export async function bake({body,model,state,items,template,fit,cuff,db,start,en
 
   // Waistband anchors supply pressure during the body solve. Free vertices
   // will be replaced by NeDO after all sections are joined.
-  const garments=items.slice().reverse()
+  const garments=items.slice().reverse(),{deferred}=previewContactPlan(items)
   // Run in order including the preceding settle and overlap samples.
-  const first=start-warm-overlap
+  const first=start-warm-overlap,motion={contactFps:fps}
   for(let i=first;i<end;i++){
     const t=i/fps
     const tools={...prepareContacts({items},layerFor,model),cuff,contactTime:(i-first)*1000/fps}
     const frame=sim.step(actor.forDynamics(i<0?length+t:t),state.dynamics,tools,t)
-    const layers=[],meshes=[]
+    motion.contactFrame=i
+    const {layers,registry,register}=garmentStack(motion),meshes=[]
     for(const item of garments){
       let g=instances.get(item.id)
       if(!g){
         g=createLayer(body,item,frame,layers.length,()=>model)
         instances.set(item.id,g)
       }
-      g.update(frame,item,i===first?0:1/fps,'',layers)
-      if(g.cloth)layers.push(g.cloth)
-      for(const mesh of g.group.children)meshes.push({mesh,id:item.id})
+      const later=deferred.has(item.id)
+      g.update(frame,item,i===first?0:1/fps,'',layers,null,null,later?undefined:registry)
+      register(g,item)
+      const contactRest=later?g.contactRest:undefined
+      for(const mesh of g.group.children)meshes.push({mesh,id:item.id,contactRest})
     }
     self.postMessage({step:true})
     if(i<start-overlap)continue

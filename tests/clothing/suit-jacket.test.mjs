@@ -17,7 +17,7 @@ import {layerTree} from '../../src/clothing/cloth-contact.js'
 import {commands} from '../../src/automation/outfit-protocol.js'
 import {sewnPreset} from '../../src/clothing/sewn-presets.js'
 import {weld} from '../../src/clothing/pattern-weld.js'
-import {clearCovered,clearFolds,clearTurned,easeCollar,easePush,fitSleeveEnd,jacketCanvas,partTrees,placketMargin,pressUnder,sleeveEnds} from '../../src/clothing/loose-cover.js'
+import {clearCovered,clearFolds,clearTurned,coverKnit,easeCollar,easePush,fitSleeveEnd,jacketCanvas,limitLift,partTrees,placketMargin,pressUnder,sleeveEnds} from '../../src/clothing/loose-cover.js'
 import {crossingEdges,crossings,distance,longerArm,lowerArms,openings,sizes,wearer} from './sewn-stand.mjs'
 
 const cut=(body,frame,options)=>normalizePattern(draftJacket(body,frame,options),'custom',true)
@@ -462,6 +462,72 @@ test('a crease of the trousers does not come through the back of the jacket',()=
   const q=coat.positions.slice()
   clearFolds(q,sides.fill(2),coat.indices,{of,edges:coat.edges},[layerTree(trousers)],.003)
   assert.deepEqual(q,coat.positions)
+})
+
+test('a rolled pullover lifts the sleeve and both sides of the lapel, without reaching the far arm',()=>{
+  const sheet=(z,reverse=false)=>layerTree({
+    positions:Float32Array.of(-.1,-.1,z,.1,-.1,z,0,.1,z),
+    indices:reverse?Uint32Array.of(0,2,1):Uint32Array.of(0,1,2)
+  })
+  const inner=sheet(.016),trousers=sheet(.028),arm=sheet(.043)
+  const links={of:Uint32Array.of(0,1,2),edges:Uint32Array.of(0,1,1,2,2,0)}
+  const points=Float32Array.of(-.005,-.005,0,.005,-.005,0,0,.005,0)
+  const knit={over:new Uint8Array(3),sleeves:[inner],skin:sheet(-.01)}
+  const check=(side,indices,expected)=>{
+    const p=points.slice()
+    clearFolds(p,new Uint8Array(3).fill(side),indices,links,[inner,trousers,arm],.003,knit)
+    for(let j=2;j<p.length;j+=3)assert.ok(Math.abs(p[j]-expected)<1e-6)
+  }
+  check(2,links.of,.019)
+  check(3,links.of,.019)
+  check(1,links.of,.031)
+  knit.over.fill(2)
+  check(1,Uint32Array.of(0,2,1),.031)
+  // A raised sleeve sits opposite the ribs with just 12 mm of room.
+  const p=Float32Array.of(0,0,.025,0,0,-.015,0,0,.002)
+  const body=sheet(.022,true),waistband=sheet(.012,true)
+  assert.ok(limitLift(new Float32Array(p.length),p,body,[waistband]))
+  assert.ok(Math.abs(p[2]-.009)<1e-6)
+  assert.deepEqual(p.slice(3),Float32Array.of(0,0,-.015,0,0,.002))
+  // Same direction and back face, but the jacket is moving away from
+  // the shoulder to clear the top of a fastener on the inner garment.
+  const raised=Float32Array.of(0,0,.025)
+  assert.equal(limitLift(new Float32Array(3),raised,sheet(-.01),[waistband]),false)
+  assert.deepEqual(raised,Float32Array.of(0,0,.025))
+})
+
+test('a rib between jacket samples lifts its face but leaves openings and covered folds alone',()=>{
+  const sheet=(z,reverse=false)=>layerTree({
+    positions:Float32Array.of(-.05,-.05,z,.05,-.05,z,0,.05,z),
+    indices:reverse?Uint32Array.of(0,2,1):Uint32Array.of(0,1,2)
+  })
+  const links={of:Uint32Array.of(0,1,2),rim:new Uint8Array(3)}
+  const collar=new Uint8Array(3),coat=sheet(0)
+  const knit={over:new Uint8Array(3),skin:sheet(-.02),
+    sleeves:[{positions:Float32Array.of(-.001,0,.006,.001,0,.003,0,.001,.001)}]}
+  const check=(expected,outer=coat)=>{
+    const p=outer.positions.slice()
+    assert.equal(coverKnit(outer,p,links,knit,collar,.005),expected>0)
+    for(let j=2;j<9;j+=3)assert.ok(Math.abs(p[j]-expected)<1e-6)
+    assert.equal(outer.positions[2],0)
+  }
+  check(.011)
+  knit.sleeves[0].positions=Float32Array.of(0,.001,.001,.001,0,.003,-.001,0,.006)
+  check(.011)
+  for(const mark of [knit.over,links.rim,collar]){
+    mark[0]=1
+    check(0)
+    mark[0]=0
+  }
+  // The knit already lies under an outer panel.
+  const double=(a,b)=>layerTree({positions:Float32Array.of(...a.positions,...b.positions),
+    indices:Uint32Array.of(...a.triangles,...b.triangles.map(i=>i+3))})
+  check(0,double(coat,sheet(.024)))
+  // A sleeve beside the torso must not be pulled across the body.
+  knit.skin=double(sheet(-.01),sheet(.03,true))
+  check(0)
+  knit.skin=sheet(-.01,true)
+  check(0)
 })
 
 test('a sleeve that swings far below the arm still covers the shirt',()=>{

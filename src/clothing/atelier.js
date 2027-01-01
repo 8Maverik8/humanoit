@@ -71,7 +71,7 @@ export function wearGarmentPreset(state,kind,wearer){
   if(!item)return addGarmentPreset(state,kind,wearer)
   if(!item.visible){
     item.visible=true
-    hideUnder(state.wardrobe.items,item,kind)
+    if(!wearer?.stack)hideUnder(state.wardrobe.items,item,kind)
   }
   state.wardrobe.selected=item.id
   showStudio(state.look,kind,findPreset(kind))
@@ -103,7 +103,7 @@ export function addGarmentPreset(state,kind,wearer){
   const w=state.wardrobe??=createWardrobe()
   // Keep the starter pieces as editable alternatives when changing looks.
   const item=addGarment(w,preset.type,preset.sewn?sewnPreset(preset,wearer):{name:preset.name,preset:kind})
-  hideUnder(w.items,item,kind)
+  if(!wearer?.stack)hideUnder(w.items,item,kind)
   showStudio(state.look,kind,preset)
   configure(item,kind)
   if(kind==='lockChain'&&w.items.some(i=>i.type==='tourTee'&&i.visible))item.regions.whole.fit.offset=40

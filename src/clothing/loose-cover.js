@@ -460,8 +460,8 @@ export function clearSkin(p,of,skin,margin,skip){
 }
 // A fold of the trousers can stand up through the body of the coat. The nearest
 // point then lies on its side. Look in from outside the coat for its crest.
-export function clearFolds(p,sides,indices,{of,edges},trees,margin){
-  const n=of.length,reach=.035,face=[0,0,0]
+export function clearFolds(p,sides,indices,{of,edges},trees,margin,knit,reach=.035){
+  const n=of.length,face=[0,0,0]
   let normal=new Float32Array(3*n)
   for(let k=0;k<indices.length;k+=3){
     const [a,b,c]=[3*indices[k],3*indices[k+1],3*indices[k+2]]
@@ -478,17 +478,83 @@ export function clearFolds(p,sides,indices,{of,edges},trees,margin){
     }
     normal=next
   }
-  for(let i=0;i<n;i++)if(sides[i]===1){
+  for(let i=0;i<n;i++)if(sides[i]===1||knit){
     const k=3*i,m=3*of[i],l=Math.hypot(normal[m],normal[m+1],normal[m+2])
     if(!l)continue
-    const [x,y,z]=[normal[m]/l*reach,normal[m+1]/l*reach,normal[m+2]/l*reach]
-    for(const tree of trees){
-      const hit=tree.sweep(p[k]+x,p[k+1]+y,p[k+2]+z,-x,-y,-z,0)
-      if(hit===1)continue
-      const d=1-hit+margin/reach
-      p[k]+=x*d;p[k+1]+=y*d;p[k+2]+=z*d
+    let x=normal[m]/l*reach,y=normal[m+1]/l*reach,z=normal[m+2]/l*reach
+    // The cloth normal reverses over the roll of a lapel. The doubled knit
+    // underneath must lift both the front and its facing away from the chest.
+    if(knit?.over[i]&&knit.skin.closest(p[k],p[k+1],p[k+2],.1)){
+      const {nx,ny,nz}=knit.skin
+      x=nx*reach;y=ny*reach;z=nz*reach
+    }
+    // Sleeves cover pullovers, never trousers. Look the same distance
+    // through the stack so a second layer cannot extend the probe to the arm.
+    // For knit, include crests just inside the jacket. Otherwise a point
+    // that clears by a fraction of a millimetre gets no margin at all.
+    const scale=knit?1+margin/reach:1
+    let lift=0
+    for(const tree of sides[i]===1?trees:knit.sleeves){
+      const hit=tree.sweep(p[k]+x,p[k+1]+y,p[k+2]+z,-x*scale,-y*scale,-z*scale,0)
+      if(hit<1)lift=Math.max(lift,knit?(1-hit)*scale:1-hit+margin/reach)
+    }
+    p[k]+=x*lift;p[k+1]+=y*lift;p[k+2]+=z*lift
+  }
+}
+
+// A fine rib can pass between the samples of a coarser coat, especially
+// in a crease at the armhole. Check from the inside too. Read the same
+// coat for every sample, then lift the three corners of the supporting face.
+export function coverKnit(coat,p,{of,rim},{skin,over,sleeves},collar,margin){
+  const lift=new Float32Array(of.length),t=coat.triangles
+  const free=i=>over[i]||collar[i]||rim[of[i]]
+  let changed=false
+  for(const {positions:q} of sleeves)for(let k=0;k<q.length;k+=3){
+    if(!coat.closest(q[k],q[k+1],q[k+2],.018))continue
+    const gap=gapOf(coat),d=gap+margin
+    if(d<=0||beside(coat,gap)>.004**2)continue
+    const {face,dx,dy,dz,nx,ny,nz}=coat
+    if(free(t[face])||free(t[face+1])||free(t[face+2]))continue
+    const x=q[k]-dx,y=q[k+1]-dy,z=q[k+2]-dz
+    // Ignore the far wall of the sleeve, and knit already covered by
+    // another panel. Leave space between the sleeve and the ribs.
+    if(!skin.closest(x,y,z,.12)||nx*skin.nx+ny*skin.ny+nz*skin.nz<0)continue
+    if(coat.sweep(q[k],q[k+1],q[k+2],.11*skin.nx,.11*skin.ny,.11*skin.nz,0,null,'edge')<1)continue
+    if(skin.sweep(x,y,z,.065*nx,.065*ny,.065*nz,0)<1)continue
+    for(let j=face;j<face+3;j++){
+      const i=t[j],a=3*i
+      if(lift[i]>=d)continue
+      lift[i]=d;changed=true
+      p[a]=coat.positions[a]+d*nx
+      p[a+1]=coat.positions[a+1]+d*ny
+      p[a+2]=coat.positions[a+2]+d*nz
     }
   }
+  return changed
+}
+
+// Even a smooth outward lift can cross the narrow gap between an arm
+// and the ribs. A sleeve can also run into a waistband before it reaches
+// the hip. Stop just short of the first surface along the actual move.
+export function limitLift(before,p,skin,barriers){
+  let changed=false
+  for(let k=0;k<p.length;k+=3){
+    const x=p[k]-before[k],y=p[k+1]-before[k+1],z=p[k+2]-before[k+2]
+    const distance=Math.hypot(x,y,z)
+    if(distance<.0001)continue
+    const scale=1+.004/distance
+    const sweep=tree=>tree.sweep(before[k],before[k+1],before[k+2],x*scale,y*scale,z*scale,.003)*scale
+    let hit=sweep(skin),block=1
+    for(const tree of barriers)block=Math.min(block,sweep(tree))
+    // A snap has an underside. On the way out from the shoulder, cross
+    // it to clear the top of the snap. Only stop on approach to the body.
+    if(block<hit&&block<1&&skin.closest(p[k],p[k+1],p[k+2],.12)&&
+      x*skin.nx+y*skin.ny+z*skin.nz<=0)hit=block
+    if(hit>=1)continue
+    p[k]=before[k]+x*hit;p[k+1]=before[k+1]+y*hit;p[k+2]=before[k+2]+z*hit
+    changed=true
+  }
+  return changed
 }
 // Lift the coat off whatever still stands out below it.
 export function clearCovered(p,of,trees,margin,skip,half){

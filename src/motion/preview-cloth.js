@@ -33,11 +33,13 @@ export async function patternReference({body,model,items,rebuild},{pattern,item}
 
 // The section workers supply moving attachments. Only after their overlaps
 // have been blended can we integrate one continuous garment trajectory.
-export async function previewCloth({body,items,model,rebuild},samples,layouts,progress,knitReady){
-  const parts=[],bottoms=new Set(),shells=new Set()
+export async function previewCloth({body,items,model,rebuild},samples,layouts,progress,knitReady,contact){
+  const parts=[],bottoms=new Set(),shells=new Set(),pullovers=new Set(),tops=new Set()
   const frames=samples.map(s=>s.positions[0].subarray(0,body.anchor.length))
   let layer=0
   for(const item of items.slice().reverse()){
+    if(isPullover(item.type))pullovers.add(item.id)
+    if(isTop(item))tops.add(item.id)
     if(item.pattern){
       // A free sleeve has no pins to transport it from the fitting pose.
       // Arrange around the actual arms before NeDO takes its rest lengths.
@@ -64,7 +66,13 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
     // Match preview-section's collision layers, including footwear and fitted shells.
     layer++
   }
-  if(!parts.length)return
+  if(!parts.length){
+    if(contact){
+      await knitReady
+      samples.forEach((s,k)=>contact(s,k)?.())
+    }
+    return
+  }
   const fitted=parts.filter(p=>!p.pattern.pleats&&p.pattern.pins.length)
   const share=fitted.length ? .2 : 0
   for(const [i,part] of fitted.entries()){
@@ -85,12 +93,13 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
   }
   // The independent solves can overlap. A coat must see the final positions
   // of any pullover under it, regardless of which service finished first.
-  if(knitReady&&coats.some(coat=>items.some(i=>coat.under.has(i.id)&&isPullover(i.type))))await knitReady
+  if(contact||coats.some(coat=>[...pullovers].some(id=>coat.under.has(id))))await knitReady
   for(let k=0;k<samples.length;k++){
-    const s=samples[k],layers=[]
+    const s=samples[k],layers=[],settle=contact?.(s,k)
     const tree=bodyColliders(body,{positions:frames[k]})[0].tree
     let skin
-    for(const {cloth,display,read,pattern,under} of parts){
+    for(const {cloth,display,read,pattern,under,slots} of parts){
+      settle?.(slots[s.id])
       read(k,cloth.positions)
       measurePattern(cloth,pattern.positions)
       if(pattern.shirt||pattern.jacket){
@@ -98,11 +107,13 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
         // particle list. Include them in the same tuck as the still view.
         const fitted=[]
         layouts[s.id].meshes.forEach(({id,index},j)=>{
-          if(under.has(id))fitted.push({positions:s.positions[6+j],indices:index,thickness:.002,waistband:bottoms.has(id)})
+          if(under.has(id))fitted.push({positions:s.positions[6+j],indices:index,thickness:.002,
+            waistband:bottoms.has(id),top:tops.has(id),pullover:pullovers.has(id)})
         })
         skin??=bodyParts(body,{positions:frames[k],triangles:body.triangles})
         display.sync(tree,layers.concat(fitted),skin)
       }else display.sync(tree,layers)
+      if(settle)s.positions[6+slots[s.id]].set(display.attrs.position)
       layers.push(cloth)
     }
     // A jacket still moves the shirt below it. Store every layer at the end.
@@ -112,6 +123,7 @@ export async function previewCloth({body,items,model,rebuild},samples,layouts,pr
       s.positions[6+slot].set(display.attrs.position)
       s.strain[slot].set(display.attrs.strain)
     }
+    settle?.()
   }
   // Report one bake. It only came from the cache if every part did.
   const [stats]=runs
