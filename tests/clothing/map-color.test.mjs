@@ -17,15 +17,18 @@ const decodeSRGB=c=>c/255<=.04045?c/255/12.92:((c/255+.055)/1.055)**2.4
 const encodeSRGB=v=>255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)
 
 // A part in millimetres of UV, which is a rectangle over u0..u1 and v0..v1.
-const quad=(u0,v0,u1,v1)=>{
+const quad=(u0,v0,u1,v1,region='piece',size=1)=>{
   const uv=[u0,v0,u1,v0,u1,v1,u0,v1].map(x=>x*1000)
-  return {positions:[0,0,0,1,0,0,1,1,0,0,1,0],uv,indices:[0,1,2,0,2,3]}
+  return {region,positions:[0,0,0,size,0,0,size,size,0,0,size,0],uv,indices:[0,1,2,0,2,3]}
 }
 let serial=0
 const dataURI=name=>'data:image/png;base64,'+btoa(name)
-function garment(uri,parts,material={}){
-  return {regions:{whole:{material:{color:'#ffffff',colorMap:uri,rotation:0,mapScale:1,...material}}},
-    ...parts&&{geometry:{parts}}}
+// Every mesh region takes the material of the whole garment unless one is given.
+function garment(uri,parts,material={},own={}){
+  const whole={color:'#ffffff',colorMap:uri,rotation:0,mapScale:1,...material}
+  const regions={whole:{material:whole}}
+  for(const {region} of parts??[])regions[region]={material:{...whole,...own[region]}}
+  return {regions,...parts&&{geometry:{parts}}}
 }
 // The bytes of a map are its name, which picks the drawn pixels.
 function host(images={}){
@@ -41,9 +44,9 @@ function host(images={}){
 }
 const storedURI=()=>'asset:'+(++serial).toString(16).padStart(64,'0')
 const settle=()=>new Promise(resolve=>setTimeout(resolve,20))
-async function colorOf(pixels,parts,material){
+async function colorOf(pixels,parts,material,own){
   const name='map'+(++serial),io=host({[name]:pixels})
-  const item=garment(dataURI(name),parts,material)
+  const item=garment(dataURI(name),parts,material,own)
   assert.equal(mapColor(item,()=>{},io),undefined)
   await settle()
   return mapColor(item,()=>{},io)
@@ -108,9 +111,110 @@ test('a garment without mesh parts uses the whole image',async()=>{
   assert.equal(await colorOf(pixels,[]),hex(red))
 })
 
-test('transparent texels are skipped',async()=>{
-  const pixels=image(8,8,(x,y)=>y<6?[...red,127]:[...green,128])
-  assert.equal(await colorOf(pixels),hex(green))
+test('transparent texels count as the decoder gives them',async()=>{
+  const pixels=image(8,8,(x,y)=>y<6?[...red,0]:green)
+  assert.equal(await colorOf(pixels),hex(red))
+})
+
+// Red below, green above.
+const halves=image(8,8,(x,y)=>y<4?green:red)
+
+test('the sections of a shoe count beside its extra parts',async()=>{
+  const name='shoe'+(++serial)
+  const pixels=image(64,64,(x,y)=>x<4&&y>=60?green:red)
+  const io=host({[name]:pixels})
+  const item=garment(dataURI(name),[quad(0,0,.02,.02,'tag')])
+  item.geometry.shoe={sections:[[0,10,10,0,-5],[30,40,40,10,-5],[60,10,10,0,-5]]}
+  for(const region of ['upper','lining','sole'])item.regions[region]={material:{...item.regions.whole.material}}
+  mapColor(item,()=>{},io)
+  await settle()
+  assert.equal(mapColor(item,()=>{},io),hex(red))
+})
+
+test('a triangle counts by its size on the garment, not by its UVs',async()=>{
+  const cloth=quad(.5,.2,.5,.2,'cloth',100),trim=quad(0,.5,.5,1,'trim')
+  assert.equal(await colorOf(halves,[cloth,trim]),hex(red))
+})
+
+test('only the regions which name the map are sampled, each with its own turn',async()=>{
+  const small=quad(0,0,.4,.4,'a'),large=quad(0,.6,.4,1,'b',10)
+  assert.equal(await colorOf(halves,[small,large],{},{b:{colorMap:''}}),hex(red))
+  assert.equal(await colorOf(halves,[small,large],{},{b:{colorMap:dataURI('other')}}),hex(red))
+  const columns=image(8,8,x=>x<4?green:red),low=[quad(0,.1,.3,.4,'a')]
+  assert.equal(await colorOf(columns,low,{},{a:{rotation:90}}),hex(red))
+  assert.equal(await colorOf(columns,low,{rotation:90},{a:{rotation:0}}),hex(green))
+  const narrow=[quad(.2,.1,.3,.4,'a')]
+  assert.equal(await colorOf(columns,narrow,{},{a:{mapScale:3}}),hex(red))
+})
+
+test('a map which nothing drawn uses leaves the dye and is not read',async()=>{
+  const io=host(),uri=dataURI('unused')
+  const mesh=garment(uri,[quad(0,0,1,1,'a')],{},{a:{colorMap:''}})
+  const pattern=garment(uri)
+  pattern.pattern={panels:[{id:'front'},{id:'back'}]}
+  const bare={material:{...pattern.regions.whole.material,colorMap:''}}
+  Object.assign(pattern.regions,{front:bare,back:bare})
+  // Jewelry is known by its type, be it from a package or built in.
+  const metal=['accessory','silverRing'].map(type=>({...garment(uri),type}))
+  for(const item of [mesh,pattern,...metal])assert.equal(mapColor(item,()=>{},io),undefined)
+  await settle()
+  assert.equal(io.decodes,0)
+})
+
+test('a pattern garment shows the map which a panel uses',async()=>{
+  const name='panel'+(++serial),io=host({[name]:flat(blue)}),item=garment(dataURI(name))
+  item.pattern={panels:[{id:'front'},{id:'back'}]}
+  // A panel without a region of its own takes the whole garment material.
+  item.regions.front={material:{...item.regions.whole.material,colorMap:''}}
+  mapColor(item,()=>{},io)
+  await settle()
+  assert.equal(mapColor(item,()=>{},io),hex(blue))
+})
+
+// A strip of triangles which together cover the given area.
+const strip=(count,area,v,region)=>{
+  const part={region,positions:[],uv:[],indices:[]}
+  const size=Math.sqrt(2*area/count)
+  for(let i=0;i<count;i++){
+    part.positions.push(0,0,i,size,0,i,0,size,i)
+    part.uv.push(100,v,200,v,100,v+100)
+    part.indices.push(3*i,3*i+1,3*i+2)
+  }
+  return part
+}
+
+test('sampling a part of the triangles keeps the size of every part',async()=>{
+  const red_=strip(12000,2000,100,'many')
+  assert.equal(await colorOf(halves,[red_,strip(1,1000,700,'one')]),hex(red))
+  assert.equal(await colorOf(halves,[strip(12000,1000,100,'many'),strip(1,2000,700,'one')]),hex(green))
+})
+
+test('a triangle over many repeats counts the whole image',async()=>{
+  // The four samples of this triangle all fall on the two red texels.
+  const pixels=image(4,4,(x,y)=>x===1&&y===2||x===2&&y===1?red:blue)
+  const part={region:'a',positions:[0,0,0,1,0,0,0,1,0],uv:[0,0,4000,0,0,4000],indices:[0,1,2]}
+  assert.equal(await colorOf(pixels,[part]),hex(blue))
+})
+
+test('replaced geometry on the same garment is sampled again',async()=>{
+  const name='moved'+(++serial),io=host({[name]:halves})
+  const item=garment(dataURI(name),[quad(0,0,1,.4)])
+  mapColor(item,()=>{},io)
+  await settle()
+  assert.equal(mapColor(item,()=>{},io),hex(red))
+  item.geometry={parts:[quad(0,.6,1,1)]}
+  assert.equal(mapColor(item,()=>{},io),hex(green))
+  assert.equal(io.decodes,1)
+})
+
+test('a changed turn of a region on the same garment is sampled again',async()=>{
+  const name='turned'+(++serial),io=host({[name]:image(8,8,x=>x<4?green:red)})
+  const item=garment(dataURI(name),[quad(0,.1,.3,.4,'a')])
+  mapColor(item,()=>{},io)
+  await settle()
+  assert.equal(mapColor(item,()=>{},io),hex(green))
+  item.regions.a.material.rotation=90
+  assert.equal(mapColor(item,()=>{},io),hex(red))
 })
 
 test('a stored map is read by its hash',async()=>{
@@ -153,14 +257,17 @@ test('an unreadable image is decoded once',async t=>{
   assert.deepEqual([io.decodes,ran],[1,0])
 })
 
-test('a missing stored map is read again later',async()=>{
+test('a missing stored map is read again after the panel is rebuilt',async()=>{
   const uri=storedURI(),io=host({late:flat(green)}),item=garment(uri)
   let ran=0
   const ready=()=>ran++
-  assert.equal(mapColor(item,ready,io),undefined)
-  await settle()
-  assert.equal(ran,0)
+  for(let i=0;i<3;i++){
+    assert.equal(mapColor(item,ready,io),undefined)
+    await settle()
+  }
+  assert.deepEqual([io.reads,ran],[1,0])
   io.stored.set(uri.slice(6),new TextEncoder().encode('late'))
+  keepMapColors([item])
   assert.equal(mapColor(item,ready,io),undefined)
   await settle()
   assert.deepEqual([io.reads,ran,mapColor(item,ready,io)],[2,1,hex(green)])

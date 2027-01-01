@@ -61,7 +61,7 @@ class Element{
   focus(){}
   get childElementCount(){return this.children.length}
   get textContent(){return this.children.map(c=>c.textContent??c).join('')}
-  set textContent(value){this.children=[value]}
+  set textContent(text){this.children=[text]}
   find(label){
     if(this.attrs['aria-label']===label)return this
     return this.children.map(c=>c.find?.(label)).find(Boolean)
@@ -216,7 +216,8 @@ test('a Layers square takes the map color after the read and keeps a plain dye',
   const {clothingPanel}=await import('../../src/clothing/panel.js')
   const wardrobe=createWardrobe()
   const mapped=addGarment(wardrobe,'custom',{name:'Mapped'}),plain=addGarment(wardrobe,'custom',{name:'Plain'})
-  mapped.regions.whole.material.colorMap='data:image/png;base64,AAAA'
+  // A map chosen for the whole garment reaches every region, as the editor does it.
+  for(const {material} of Object.values(mapped.regions))material.colorMap='data:image/png;base64,AAAA'
   mapped.regions.whole.material.color='#ffffff'
   plain.regions.whole.material.color='#5577aa'
   const ctx=editor({wardrobe,look:{shade:'studio'}})

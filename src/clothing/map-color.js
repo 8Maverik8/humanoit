@@ -1,5 +1,7 @@
 // The main color of a garment color map times its dye, for the Layers list.
 import {Color} from 'three'
+import {surfaceFamily} from './definitions.js'
+import {meshParts} from './project-geometry.js'
 import {storedMap} from './stored-maps.js'
 // Read the store directly, as the shader does.
 import {tx} from '../app/project-library.js'
@@ -7,6 +9,8 @@ import {tx} from '../app/project-library.js'
 const linear=Float64Array.from({length:256},(_,i)=>new Color().setRGB(i/255,0,0,'srgb').r)
 // Maps by URI. A dropped entry ignores the read which is still running.
 const maps=new Map()
+// What each garment was last drawn with, and the color which came of it.
+const colors=new WeakMap()
 
 const defaults={
   read:id=>tx('assets','readonly',t=>t.get(id)),
@@ -30,57 +34,88 @@ async function load(uri,entry,io){
   let blob
   if(uri.startsWith('data:'))blob=await (await fetch(uri)).blob()
   else{
-    // A missing map may be stored later, so nothing is remembered.
     const bytes=await Promise.resolve(io.read(uri.slice(6,70))).catch(()=>null)
     if(!bytes){
-      if(maps.get(uri)===entry)maps.delete(uri)
+      // It may be stored later, so a rebuilt panel reads again.
+      entry.missing=true
+      entry.waiting.clear()
       return
     }
     blob=new Blob([bytes],{type:'image/png'})
   }
   const pixels=await io.decode(blob)
-  if(maps.get(uri)!==entry)return
+  if(entry.dropped)return
   entry.pixels=pixels
   for(const ready of entry.waiting)ready()
   entry.waiting.clear()
 }
 
-// Weighted texels in 16 levels a channel. The result is the linear mean of
-// the heaviest bin together with its neighbours.
-function mainColor({data,width,height},geometry,{rotation=0,mapScale=1}){
-  const bins=new Float64Array(4*4096)
-  function add(texel,weight){
-    const o=4*texel
-    if(data[o+3]<128)return
-    const bin=4*((data[o]>>4)*256+(data[o+1]>>4)*16+(data[o+2]>>4))
-    bins[bin]+=weight
-    for(let c=0;c<3;c++)bins[bin+1+c]+=weight*linear[data[o+c]]
-  }
-  const parts=geometry?.parts?.filter(part=>part.indices.length)
-  if(parts?.length){
+// The materials which draw the garment, each with its mesh part if it has one.
+function drawn(item){
+  const parts=item.geometry&&meshParts(item.geometry)?.filter(part=>part.indices.length)
+  if(parts?.length)return parts.map(part=>({part,material:item.regions[part.region]?.material}))
+  const panels=item.pattern?.panels
+  if(panels?.length)return panels.map(({id})=>({material:(item.regions[id]??item.regions.whole).material}))
+  return [{material:item.regions.whole.material}]
+}
+
+// Samples the mesh parts, each weighted by its size on the garment.
+function sampleParts(regions,{width,height},add){
+  const count=regions.reduce((n,{part})=>n+part.indices.length/3,0)
+  const stride=Math.max(1,Math.ceil(count/4000))
+  let everywhere=0
+  for(const {part:{positions:p,uv,indices},material:{rotation=0,mapScale=1}} of regions){
+    const areas=new Float64Array(indices.length/3),solid=[]
+    let total=0,sampled=0
+    for(let t=0;t<areas.length;t++){
+      const a=3*indices[3*t],b=3*indices[3*t+1],c=3*indices[3*t+2]
+      const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2]
+      const i=p[c]-p[a],j=p[c+1]-p[a+1],k=p[c+2]-p[a+2]
+      areas[t]=Math.hypot(y*k-z*j,z*i-x*k,x*j-y*i)/2
+      if(areas[t]>0){solid.push(t);total+=areas[t]}
+    }
+    for(let n=0;n<solid.length;n+=stride)sampled+=areas[solid[n]]
     // The UV transform of the shader. Maps repeat and v runs from the bottom.
     const angle=rotation*Math.PI/180,cos=Math.cos(angle)*mapScale,sin=Math.sin(angle)*mapScale
+    const u=i=>(uv?.[2*i]??p[3*i])*.001,v=i=>(uv?.[2*i+1]??p[3*i+1])*.001
     const sample=(u,v,weight)=>{
       const s=cos*u-sin*v,t=sin*u+cos*v
       const x=Math.min(width-1,Math.floor((s-Math.floor(s))*width))
       const y=Math.min(height-1,Math.floor((1-t+Math.floor(t))*height))
       add(y*width+x,weight)
     }
-    for(const {positions,uv,indices} of parts){
-      const u=i=>(uv?.[2*i]??positions[3*i])*.001,v=i=>(uv?.[2*i+1]??positions[3*i+1])*.001
-      for(let i=0;i<indices.length;i+=3){
-        const a=indices[i],b=indices[i+1],c=indices[i+2]
-        const ax=u(a),ay=v(a),bx=u(b),by=v(b),cx=u(c),cy=v(c)
-        const x=(ax+bx+cx)/3,y=(ay+by+cy)/3
-        // Degenerate UVs still count a little.
-        const weight=Math.abs((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))||1e-12
-        sample(x,y,weight)
-        sample((x+ax)/2,(y+ay)/2,weight)
-        sample((x+bx)/2,(y+by)/2,weight)
-        sample((x+cx)/2,(y+cy)/2,weight)
+    for(let n=0;n<solid.length;n+=stride){
+      const t=solid[n],a=indices[3*t],b=indices[3*t+1],c=indices[3*t+2]
+      const ax=u(a),ay=v(a),bx=u(b),by=v(b),cx=u(c),cy=v(c)
+      const weight=areas[t]*total/sampled
+      // Four points cannot stand for a triangle over many repeats.
+      if(Math.abs((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))/2*mapScale*mapScale>1){
+        everywhere+=weight
+        continue
       }
+      const x=(ax+bx+cx)/3,y=(ay+by+cy)/3
+      sample(x,y,weight/4)
+      sample((x+ax)/2,(y+ay)/2,weight/4)
+      sample((x+bx)/2,(y+by)/2,weight/4)
+      sample((x+cx)/2,(y+cy)/2,weight/4)
     }
-  }else for(let i=0;i<width*height;i++)add(i,1)
+  }
+  if(everywhere)for(let i=0;i<width*height;i++)add(i,everywhere/(width*height))
+}
+
+// Weighted texels in 16 levels a channel. The result is the linear mean of
+// the heaviest bin together with its neighbours.
+function mainColor(pixels,regions){
+  const {data,width,height}=pixels,bins=new Float64Array(4*4096)
+  // The shader ignores the alpha of the map.
+  function add(texel,weight){
+    const o=4*texel
+    const bin=4*((data[o]>>4)*256+(data[o+1]>>4)*16+(data[o+2]>>4))
+    bins[bin]+=weight
+    for(let c=0;c<3;c++)bins[bin+1+c]+=weight*linear[data[o+c]]
+  }
+  if(regions[0].part)sampleParts(regions,pixels,add)
+  else for(let i=0;i<width*height;i++)add(i,1)
   let best=[0,0,0,0]
   for(let bin=0;bin<4096;bin++){
     if(!bins[4*bin])continue
@@ -97,35 +132,51 @@ function mainColor({data,width,height},geometry,{rotation=0,mapScale=1}){
 // Returns '#rrggbb' once the map has been read. Until then it starts one read,
 // returns undefined and calls ready when the pixels arrive.
 export function mapColor(item,ready,io=defaults){
-  const material=item.regions.whole.material,uri=material.colorMap
-  if(!uri||!uri.startsWith('data:')&&!storedMap('colorMap',uri))return
-  let entry=maps.get(uri)
-  if(!entry){
-    const started=entry={waiting:new Set([ready]),colors:new WeakMap()}
-    maps.set(uri,started)
-    // An unreadable image stays in the cache and is not decoded again.
-    load(uri,started,io).catch(error=>{
-      started.failed=true
-      started.waiting.clear()
-      console.warn(error)
-    })
-    return
-  }
-  if(!entry.pixels){
-    if(!entry.failed)entry.waiting.add(ready)
-    return
-  }
   try{
-    // The dye is not part of the key, so a dye drag does not sample again.
-    const owner=item.geometry??item,key=material.rotation+','+material.mapScale
-    let cached=entry.colors.get(owner)
-    if(cached?.key!==key)entry.colors.set(owner,cached={key,rgb:mainColor(entry.pixels,item.geometry,material)})
-    if(cached.rgb)return '#'+new Color(material.color).multiply(new Color().fromArray(cached.rgb)).getHexString()
+    const {color,colorMap:uri}=item.regions.whole.material
+    // Jewelry is drawn as plain metal.
+    if(!uri||surfaceFamily(item)==='jewelry'||!uri.startsWith('data:')&&!storedMap('colorMap',uri))return
+    const regions=drawn(item),inputs=[uri]
+    for(const {material} of regions)inputs.push(material?.colorMap,material?.rotation,material?.mapScale)
+    const used=()=>regions.filter(({material})=>material?.colorMap===uri)
+    // Compared before the map lookup, so a cloned data URI is compared once.
+    let cached=colors.get(item)
+    if(cached&&!cached.entry.dropped&&cached.geometry===item.geometry&&cached.inputs.length===inputs.length&&
+      cached.inputs.every((value,i)=>value===inputs[i]))cached.inputs=inputs
+    else{
+      if(!used().length)return
+      let entry=maps.get(uri)
+      if(!entry){
+        const started=entry={waiting:new Set()}
+        maps.set(uri,started)
+        // An unreadable image stays in the cache and is not decoded again.
+        load(uri,started,io).catch(error=>{
+          started.failed=true
+          started.waiting.clear()
+          console.warn(error)
+        })
+      }
+      colors.set(item,cached={entry,inputs,geometry:item.geometry})
+    }
+    const {entry}=cached
+    if(!entry.pixels){
+      if(!entry.failed&&!entry.missing)entry.waiting.add(ready)
+      return
+    }
+    // The dye is not an input, so a dye drag does not sample again.
+    if(cached.rgb===undefined){
+      cached.rgb=null
+      cached.rgb=mainColor(entry.pixels,used())
+    }
+    if(cached.rgb)return '#'+new Color(color).multiply(new Color().fromArray(cached.rgb)).getHexString()
   }catch(error){console.warn(error)}
 }
 
-// Drops the maps which these garments no longer name.
+// Drops the maps which these garments no longer name, and the missing ones.
 export function keepMapColors(items){
   const named=new Set(items.map(item=>item.regions.whole.material.colorMap))
-  for(const uri of maps.keys())if(!named.has(uri))maps.delete(uri)
+  for(const [uri,entry] of maps)if(entry.missing||!named.has(uri)){
+    entry.dropped=true
+    maps.delete(uri)
+  }
 }
