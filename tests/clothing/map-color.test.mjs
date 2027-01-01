@@ -400,9 +400,9 @@ test('the tone of a map is its main color, sampled as on the garment, with no ch
   assert.equal(await toneOf(flat(red),garment(uri,[quad(0,0,1,1,'a')],{},{a:{colorMap:''}})),null)
 })
 
-test('a map which cannot be decoded has no tone',async t=>{
-  t.mock.method(console,'warn',()=>{})
-  assert.equal(await mapTone(garment(storedURI()),new TextEncoder().encode('broken'),host().decode),null)
+test('a map which cannot be decoded gives no tone but rejects',async()=>{
+  await assert.rejects(mapTone(garment(storedURI()),new TextEncoder().encode('broken'),host().decode),
+    /Unreadable/)
 })
 
 test('a garment with a tone shows its dye and its map is not read',async()=>{

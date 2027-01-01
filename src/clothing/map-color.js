@@ -172,17 +172,12 @@ export function mapColor(item,ready,io=defaults){
 // The main color of the color map of a garment, from its PNG bytes, as '#rrggbb'
 // or null. No channel is 0, so that a black dye stays black.
 export async function mapTone(item,bytes,decode=defaults.decode){
-  try{
-    const uri=item.regions.whole.material.colorMap
-    const used=drawn(item).filter(({material})=>material?.colorMap===uri)
-    if(!used.length)return null
-    const rgb=mainColor(await decode(new Blob([bytes],{type:'image/png'})),used)
-    if(!rgb)return null
-    return '#'+new Color().fromArray(rgb).getHexString().replace(/../g,v=>v==='00'?'01':v)
-  }catch(error){
-    console.warn(error)
-    return null
-  }
+  const uri=item.regions.whole.material.colorMap
+  const used=drawn(item).filter(({material})=>material?.colorMap===uri)
+  if(!used.length)return null
+  const rgb=mainColor(await decode(new Blob([bytes],{type:'image/png'})),used)
+  if(!rgb)return null
+  return '#'+new Color().fromArray(rgb).getHexString().replace(/../g,v=>v==='00'?'01':v)
 }
 
 // Drops the maps which these garments no longer name, and the missing ones.

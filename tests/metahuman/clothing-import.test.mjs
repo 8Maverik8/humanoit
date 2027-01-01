@@ -209,6 +209,20 @@ test('the base color map of the import is decoded for its tone',async t=>{
   assert.deepEqual(dyes(ctx.s.wardrobe.items[0]),Array(3).fill(['#781e28','#781e28']))
 })
 
+test('a map of the import which cannot be decoded leaves the garment white and worn',async t=>{
+  const warned=t.mock.method(console,'warn',()=>{})
+  globalThis.createImageBitmap=async()=>{throw Error('Unreadable')}
+  t.after(()=>{delete globalThis.createImageBitmap})
+  const usual=await add(editor(),[entry('WI_Shirt')])
+  const ctx=editor()
+  const result=await addMetaHumanClothing(ctx,[item('WI_Shirt')],
+    {read:async()=>({garments:[entry('WI_Shirt')]}),deps:{fit}})
+  assert.deepEqual(result.rows,usual.rows)
+  assert.equal(ctx.s.wardrobe.items.length,1)
+  assert.deepEqual(dyes(ctx.s.wardrobe.items[0]),Array(3).fill(['#ffffff',undefined]))
+  assert.deepEqual(warned.mock.calls.map(call=>call.arguments[0].message),['Unreadable'])
+})
+
 test('cloth looks outward whatever its winding, and the rows say what was changed',async()=>{
   const inward=[0,2,1, 0,3,2]
   for(const triangles of [outward,inward]){
