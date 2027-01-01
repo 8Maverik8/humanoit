@@ -4,6 +4,7 @@ import test from 'node:test'
 import {runEditorCommand} from '../../src/automation/editor.js'
 import {normalizeWardrobe,packWardrobe} from '../../src/clothing/wardrobe.js'
 import {garmentPresets} from '../../src/clothing/atelier.js'
+import {dressForm} from '../../scripts/clothing-cards/form.mjs'
 import {meshPattern} from '../../src/clothing/pattern.js'
 import {garmentInput} from '../../src/clothing/nedo.js'
 import sleeves from '../../docs/shirt-sleeves.json' with {type:'json'}
@@ -14,7 +15,9 @@ function editor(t){
   globalThis.document={querySelector:()=>null}
   t.after(()=>{globalThis.document=previous})
   const history=[]
+  const {body,frame}=dressForm()
   const ctx={
+    runtime:{root:body},model:frame,
     s:{engine:'epic',look:{clothing:false}},
     clothing:{hasDraft:()=>false},
     edit(fn,phase,options){

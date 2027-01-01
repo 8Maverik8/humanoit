@@ -105,6 +105,16 @@ export function openPackage(input){
   // in lower case. Other files of the package are found from it.
   const at=/^(\/.*\/)([^/.]+)\.([^/.]+)$/.exec(String(manifest.assetData?.objectPath).toLowerCase())
   const folder=at&&at[2]===at[3]&&roots[0].slice(0,-7).toLowerCase()===at[2]?at[1]:null
-  return {files,read,folder,character:roots[0],name:String(manifest.name??roots[0].slice(0,-7)).slice(0,128),
+  return {files,read,locate:locator(files,folder),folder,character:roots[0],name:String(manifest.name??roots[0].slice(0,-7)).slice(0,128),
     engineVersion:String(details.engineVersion??'').slice(0,32),grooms:details.bContainsGrooms===true,clothing:details.bContainsClothing===true}
+}
+
+// Returns the lookup of the entry of an engine path, /Game/…/Name.Name. folder
+// is that of openPackage, without which nothing is found.
+export function locator(files,folder){
+  const names=new Map(Array.from(files.keys(),name=>[name.toLowerCase(),name]))
+  return path=>{
+    const asset=String(path??'').split('.')[0].toLowerCase()
+    return folder&&asset.startsWith(folder)?names.get(asset.slice(folder.length)+'.uasset'):undefined
+  }
 }

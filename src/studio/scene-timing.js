@@ -72,12 +72,31 @@ export function renderSceneCounters(renderer,fn){
   try{return sceneSpan('render CPU submission (first draw)',fn)}
   finally{traceNote(trace,'renderer counters',{before,after:read()})}
 }
+// Expose a read-only numeric snapshot, not the private editor context.
+// The local editor uses the deployed web build, where window.humanoit is
+// deliberately unavailable. Register after stage creation and unregister
+// on disposal; releasing an old stage must not clear a newer one.
+let shadowStats=null
+export function registerSceneShadowStats(stats){
+  shadowStats=stats
+  return ()=>{if(shadowStats===stats)shadowStats=null}
+}
+function shadowSnapshot(){
+  if(!shadowStats)return null
+  const {hdriShadow:s,width,height,scale}=shadowStats
+  return {shadow:s?{
+    requestedResolution:s.requestedResolution,width:s.width,height:s.height,
+    sources:s.sources,metersPerTexel:[...s.metersPerTexel],playback:s.playback
+  }:null,viewport:{width,height,scale}}
+}
 export const sceneTiming={
+  shadow:shadowSnapshot,
   enable(){enabled=true;return 'Scene timing enabled.'},
   disable(){enabled=false;return 'Scene timing disabled.'},
   clear(){history=[]},
   report(){return JSON.stringify({schemaVersion:1,clock:'performance.now wall-clock milliseconds; nested phases overlap; nextAnimationFrameDelayMs is browser scheduling only; deferred GPU/refinement work is not timed',actions:history},null,2)},
   latest(){return JSON.parse(sceneTiming.report()).actions.at(-1)??null}
 }
-// DevTools access; disabled on every fresh page load. No project setting.
+// DevTools access; timing capture is disabled on every fresh page load.
+// Shadow snapshots are read-only and do not require timing capture.
 if(typeof window!=='undefined')window.humanoitSceneTiming=sceneTiming

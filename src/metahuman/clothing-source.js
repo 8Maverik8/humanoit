@@ -8,6 +8,7 @@ import {readCompressed} from './compressed.js'
 import {readSharedTexture} from './texture.js'
 import {resolveInstance} from './material.js'
 import {createBaker,srgbByte,linearByte,bakeLimits} from './material-bake.js'
+import {locator} from './package.js'
 
 export const clothingLimits={vertices:40000,triangles:80000,influences:12,joints:1024,mesh:128*2**20,
   // Unpacked bytes of the textures which are read for one item of clothing.
@@ -271,12 +272,7 @@ const referred=(asset,found,at)=>{
 // The files of an opened package by the paths which assets refer to. read is
 // how an entry is taken from the package.
 function packageFiles(pkg,{decompress,hash},read){
-  const names=new Map(Array.from(pkg.files.keys(),name=>[name.toLowerCase(),name]))
-  // The entry of an engine path, /Game/…/Name.Name, when the package has it.
-  const locate=path=>{
-    const at=String(path??'').split('.')[0].toLowerCase()
-    return at.startsWith(pkg.folder)?names.get(at.slice(pkg.folder.length)+'.uasset'):undefined
-  }
+  const locate=locator(pkg.files,pkg.folder)
   const open=entry=>readPackage(read(entry),{links:true})
 
   // Visits root and every package which it leads to. follow gets the classes of

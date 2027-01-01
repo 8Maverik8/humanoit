@@ -106,3 +106,11 @@
 .companion-folders{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
 .mcp-pair .hint{overflow-wrap:anywhere}
 .mcp-pair [role=alert]{color:var(--strong)}
+.oodle-package{font-size:12px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.oodle-heading,.oodle-actions{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.oodle-heading .hint{margin:0;text-align:right;max-width:65%}
+.oodle-package .package-ready{color:#b0c89b}
+.oodle-package a{color:inherit}
+.oodle-actions{justify-content:flex-end}
+.oodle-actions [hidden]{display:none}
+.oodle-package code,.oodle-package li .hint{display:block;overflow-wrap:anywhere}

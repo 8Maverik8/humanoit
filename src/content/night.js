@@ -1,6 +1,8 @@
 // Stable garment types and preset IDs. Recipes remain separate from the private
 // character mesh, so the same collection can be fitted on each installation.
 const piece=(type,name,slot,id=type)=>({id,type,name,slot})
+// The fitted piece whose place a sewn preset takes.
+export const sewnLayers={dressShirt:'laceTie',suitJacket:'motoJacket'}
 export const nightPresets=[
   piece('motoJacket','Onyx moto jacket','coat'),
   piece('knitCrew','Slouch knit','top'),

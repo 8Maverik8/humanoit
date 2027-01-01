@@ -6029,5 +6029,14 @@
   "Enter a VRM author.": "Masukkan nama pembuat VRM.",
   "Unsupported VRM version.": "Versi VRM tidak didukung.",
   "This VRM avatar includes rig data from Epic’s template, even with a reduced skeleton.": "Avatar VRM ini menyertakan data rig dari templat Epic, bahkan dengan kerangka yang disederhanakan.",
-  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Avatar VRM ini mempertahankan konvensi sendi dari templat Epic, bahkan dengan kerangka yang disederhanakan."
+  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Avatar VRM ini mempertahankan konvensi sendi dari templat Epic, bahkan dengan kerangka yang disederhanakan.",
+  "Tops": "Atasan",
+  "Bottoms": "Bawahan",
+  "Dresses": "Gaun",
+  "Shoes": "Sepatu",
+  "Accessories": "Aksesori",
+  "Stay in Library": "Tetap di Pustaka",
+  "Dress shirt": "Kemeja formal",
+  "Two-button suit jacket": "Jas dua kancing",
+  "Shift-click to layer over existing garments": "Tekan Shift sambil mengeklik untuk melapisi pakaian yang dikenakan"
 }

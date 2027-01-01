@@ -3,8 +3,8 @@ import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {providerConfig} from './api-keys.mjs'
+import {imageRequest} from './nano-banana.mjs'
 
-const gemini='https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'
 const tripo='https://openapi.tripo3d.ai/v3'
 const requests={generate:19e6,scan:68e6,poll:512}
 const taskId=id=>typeof id==='string'&&/^[\w-]{6,120}$/.test(id)
@@ -129,11 +129,8 @@ export function createWizardService(env,dir,fetcher=fetch){
     parts.push({text:prompt})
     return once(input,signal,async submit=>{
       submit()
-      const result=await request(fetcher,'Gemini',gemini,{
-        method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},
-        body:JSON.stringify({contents:[{role:'user',parts}],
-          generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio,imageSize}}})
-      },64e6)
+      const {url,init}=imageRequest({key,parts,aspectRatio,imageSize})
+      const result=await request(fetcher,'Gemini',url,{...init,signal},64e6)
       const pic=result.candidates?.[0]?.content?.parts?.find(p=>p?.inlineData&&!p.thought)?.inlineData
       check(pic&&typeof pic.data==='string','Nano Banana returned no image. Review the references and prompt.')
       const image='data:'+pic.mimeType+';base64,'+pic.data

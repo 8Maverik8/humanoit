@@ -22,6 +22,7 @@ const {previewDecoder}=await import('../../src/motion/preview-decode.js')
 const {openPreview}=await import('../../src/motion/preview-cache.js')
 const {createToeRelax,manualSprings}=await import('../../src/extremities/relax.js')
 const {footLift}=await import('../../src/app/foot-lift.js')
+const {createExternalPressurePreview,withoutExternalPressure}=await import('../../src/dynamics/external-pressure.js')
 const {createDynamics}=await import('../../src/dynamics/engine.js')
 hooks.deregister()
 
@@ -204,22 +205,38 @@ test('toe springs turn the skin matrices of the joints they bend',()=>{
   for(let j=0;j<m;j++)close(own,j,vector(expected,j),toed[j])
 })
 
-test('a foot lift hands the source matrices to the clothing preview',t=>{
+for(const psi of [0,5])test('a foot lift hands the source matrices to the clothing preview at '+psi+' psi',t=>{
   const set=character(),{body,model}=set
   const source=posed(set,[['calf_l',-.15],['foot_l',.1]])
-  const saved={raf:globalThis.requestAnimationFrame,media:globalThis.matchMedia}
-  let next,surface
+  const preview=createExternalPressurePreview(body,model)
+  const pressureSurface=frame=>preview(frame,psi,()=>1)
+  const saved={raf:globalThis.requestAnimationFrame,cancel:globalThis.cancelAnimationFrame,media:globalThis.matchMedia}
+  let next,surface,shown
   globalThis.requestAnimationFrame=fn=>{next=fn;return 1}
+  globalThis.cancelAnimationFrame=()=>{}
   globalThis.matchMedia=()=>({matches:true})
-  t.after(()=>{globalThis.requestAnimationFrame=saved.raf;globalThis.matchMedia=saved.media})
-  footLift({body,s:{digits:{},look:{}},stage:{model:source,update(){}},clothing:{previewSurface:s=>surface=s},
-    motion:{},crop:'feet',refresh(){},error(e){throw e}}).toggle('left')
+  t.after(()=>{
+    globalThis.requestAnimationFrame=saved.raf
+    globalThis.cancelAnimationFrame=saved.cancel
+    globalThis.matchMedia=saved.media
+  })
+  const stage={model:pressureSurface(source),update:frame=>shown=frame}
+  const lift=footLift({body,s:{digits:{},look:{}},stage,dynamics:{pressureSurface},clothing:{previewSurface:s=>surface=s},
+    motion:{},crop:'feet',refresh(){},error(e){throw e}})
+  lift.toggle('left')
   next(performance.now()+16)
   const frame=surface.frame
+  assert.equal(withoutExternalPressure(shown),frame)
+  assert.equal(shown.externalPressure?.psi??0,psi)
+  assert.equal(frame.externalPressure,undefined)
+  assert.deepEqual(surface.base,source.positions)
   assert.equal(frame.posed,source)
   assert.equal(frame.skinMatrices,null)
   assert.ok(vector(frame.joints,body.jointNames.indexOf('foot_l')).distanceTo(vector(source.joints,body.jointNames.indexOf('foot_l')))>.02)
   follows(set,frame)
+  lift.cancel()
+  assert.equal(withoutExternalPressure(shown),source)
+  assert.equal(shown.externalPressure?.psi??0,psi)
 })
 
 // Two triangles sharing one mesh edge across a UV seam, in metres.

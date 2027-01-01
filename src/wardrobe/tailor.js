@@ -274,6 +274,18 @@ function relaxShape(piece){
     }
   }
 }
+function trouserContact(vertices,legs,pelvis){
+  const waist={boneStart:pelvis[0],boneEnd:pelvis[1],minT:-.35,maxT:1.25}
+  const thighs=legs.map(([boneStart,boneEnd],i)=>({boneStart,boneEnd,other:legs[1-i][0],maxT:.85}))
+  const active=Uint8Array.from(vertices,v=>v.y>=.56)
+  const bindings=vertices.map((v,i)=>{
+    if(!active[i])return
+    if(v.y>.91&&pelvis.every(id=>id>=0))return waist
+    if(abs(v.x)>=.025)return thighs[v.x>0?0:1]
+  })
+  return {active,bindings,gap:.004,reach:.045,passes:4}
+}
+
 export function createTailored(body,outer){
   const name=outer?'Studio warm-up jacket':'Tapered track trousers'
   const mat=textile(name,10,outer?16:20)
@@ -282,6 +294,7 @@ export function createTailored(body,outer){
   mat.polygonOffset=true
   mat.polygonOffsetUnits=-4
   const legs=['l','r'].map(side=>['thigh_','calf_','foot_'].map(name=>3*body.jointNames.indexOf(name+side)))
+  const pelvis=['pelvis','spine_02'].map(name=>3*body.jointNames.indexOf(name))
   const outward=creaseNormals(body,outer)
   function bent(p,[a,b,c]){
     const dx=p[a]-p[b],dy=p[a+1]-p[b+1],dz=p[a+2]-p[b+2]
@@ -291,11 +304,12 @@ export function createTailored(body,outer){
   }
   mat.map=panelTexture(outer)
   let piece,mesh,length,fit,shape
-  function update(m,look,safety){
+  function update(m,look,safety,coat,contact,registry){
     const next=outer?0:clamp(.5+(look.bottomLength||0)/200)*2-1
     if(!piece||next!==length){
       if(mesh)release(mesh,false)
       piece=cut(body,outer,next)
+      if(!outer)piece.contact=trouserContact(piece.vertices,legs,pelvis)
       mesh=draw(name,piece.geometry,mat)
       length=next;fit=undefined
     }
@@ -312,7 +326,10 @@ export function createTailored(body,outer){
     // The head can move next to a cuff or a knee. Compare the actual
     // post-contact inputs, including normals and bend, before reusing a
     // fit. A color change still repaints without touching geometry.
-    const previous=m.facePlayback?piece.previous:null
+    const track=!m.preview&&(m.facePlayback||contact&&registry)
+    const sameLayers=contact?registry?.matches(piece.lower):!piece.lower
+    const sameJoints=outer||!contact||piece.joints?.length===m.joints.length&&m.joints.every((v,i)=>v===piece.joints[i])
+    const previous=track&&sameLayers&&sameJoints?piece.previous:null
     let same=!!previous&&piece.bend===bend
     piece.bend=bend
     const clearance=smooth(103,117,m.tapes.hips.cm)
@@ -339,12 +356,15 @@ export function createTailored(body,outer){
       color.needsUpdate=true
       return mesh
     }
-    if(m.facePlayback){
+    if(track){
+      piece.lower=contact?registry?.snapshot():null
+      piece.joints=contact&&!outer?m.joints.slice():null
       if(previous)previous.set(piece.work)
       else piece.previous=piece.work.slice()
     }else piece.previous=null
     position.array.set(piece.work)
     relaxShape(piece)
+    contact?.(mesh,piece.normal,piece.topo,piece.contact)
     finish(piece.geometry)
     return mesh
   }

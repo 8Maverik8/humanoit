@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import {library} from './digit-store.mjs'
 import {captureHands} from '../../src/extremities/hand-presets.js'
 import {captureFeet} from '../../src/extremities/foot-presets.js'
-import {saveHands,listHands,renameHands,deleteHands} from '../../src/platform/hand-library.js'
-import {saveFeet,listFeet} from '../../src/platform/foot-library.js'
+import {validateHands} from '../../src/extremities/hand-presets.js'
+import {validateFeet} from '../../src/extremities/foot-presets.js'
+import {digitLibrary} from '../../src/platform/digit-library.js'
+
+// Without a Projects folder the presets stay in the browser.
+const {save:saveHands,list:listHands,rename:renameHands,remove:deleteHands}=digitLibrary('hand',validateHands,()=>null)
+const {save:saveFeet,list:listFeet}=digitLibrary('foot',validateFeet,()=>null)
 
 test('hand recipes coexist with feet, keep separate identities and reject stale or malformed writes',async t=>{
   const data=library(t)

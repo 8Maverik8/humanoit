@@ -128,7 +128,31 @@ Companion installs to `~/Humanoit/PrivateAssets/Companion/Imported` and `~/Human
 
 ## Editable MetaHuman files
 
-Use **Import file** with an authorized, uncompressed [MetaHuman character package](metahuman-import.md) up to 256 MB. The editor reads your file locally. It does not install a package or a decoder. Keep the original and converted project outside the checkout.
+Use **Import file** with an authorized [MetaHuman character package](metahuman-import.md). The limit is 1 GiB when your browser reports at least 8 GB of device memory, otherwise 256 MB. The editor reads your file on this computer. It does not install a package. Compressed packages need the [Oodle library](#oodle-library). Keep the original and converted project outside the checkout.
+
+## Oodle library
+
+MetaHuman `.mhpkg` packages can hold data compressed with Oodle. Humanoit does not include Oodle. It uses the copy from your Unreal Engine installation. Only import a copy you are authorized to use locally with Humanoit. Check the terms for your engine version and any additional library terms before choosing the file. Epic Games has not reviewed or endorsed this feature. Packages without compressed data need no library.
+
+Compressed packages have been opened with Epic's Oodle library 2.9.10 from Unreal Engine 5.8 on macOS with Apple silicon. Automated tests use a synthetic stand-in, on Windows too. Epic's library has not been tried on Windows, Linux or an Intel Mac.
+
+Humanoit loads these three builds of Oodle 2.9.10, from `Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/<platform>/native/` in the Unreal Engine 5.9 source. All three were also found at this path, with the listed size and SHA-256, in an installation of Unreal Engine 5.8 on a Mac. Other engine versions are not checked.
+
+| Computer | File |
+| --- | --- |
+| Mac, Apple silicon or Intel | `osx-arm64/native/liboo2core.dylib` |
+| Windows x64 | `win-x64/native/oo2core.dll` |
+| Linux x64 | `linux-x64/native/liboo2core.so` |
+
+To add the file, open **Settings → Integrations → Packages**, find **Oodle library** and click **Choose file**. Pick the file from your Unreal Engine folder, then import the package again. With Companion, click **Allow** there first. Humanoit keeps a copy as `~/Humanoit/PrivateAssets/Oodle/humanoit-oodle` (inside `HUMANOIT_HOME` if set). Only the exact file listed for your computer is accepted, and nothing is downloaded or searched for. The SHA-256 in [pins.json](../services/metahuman-decoder/pins.json) is checked again before every use. A damaged file reads as not added and can be chosen again.
+
+Unpacking needs a connected [Companion](companion.md#first-use). A development server started with `npm run dev:petite`, `npm run dev:character` or `npm run dev:backend` does it itself. `npm run dev` and `npm run preview:web` need Companion.
+
+If a message says that the Python tools are missing, add them with the character tools setup. The install command sets them up only when character files are missing. Open a second terminal in the release folder which Companion prints when it starts and run `node services/character-tools/setup.mjs --install`. After an update from the editor, use the folder beside it which is named in “Humanoit Companion updated to …”. Use the Node.js which Companion uses. Its path is in the restart command which Companion prints. With a development server, run the same command in your checkout. If you set `HUMANOIT_HOME`, set it in that terminal too. Then choose **Check again** or import the package again.
+
+If the test run of the library fails, choose **Check again**. If it fails again, report the message and your type of computer. Packages without compressed data still open.
+
+The editor sends compressed blocks to Companion on this computer, or to the development server, and receives bytes. Companion does this only for a connection which you gave the [permission](companion.md#permissions). Companion loads a private copy of the checked file in a short Python process, which it stops after 30 seconds. On macOS and Linux the process also ends by itself after 35 seconds, so it does not outlive a Companion or dev server which was killed. Windows has no such limit: there a hung process stays until you end it. The process keeps a crash of the library away from Companion. It is not a sandbox. Python comes from Companion's character tools.
 
 ## File inventory
 
@@ -229,7 +253,7 @@ Choose **Evan** in the starter gallery for a broader male build, an editable fac
 
 [Open the Anime starter](editor.md#start-with-anime) to use an editable fit, gesture, illustrated face and complete outfit. The two Anime cards are available with the standard character installation. Opening the complete Anime starter on the website downloads Shadow Blonde on first use. Reopening a saved project keeps its own hairstyle.
 
-In **Clothing → Library**, pick a complete look from the [After Hours collection](../src/content/night.js) or add individual garments, shoes and accessories. Wearing a look replaces the clothing stack in a single undoable edit. The Onyx moto jacket is a separate outer layer that fits over the Black long sleeve. Six distinct looks share the existing tights and shoes where appropriate. Select Heather’s Slouch knit and adjust **Front tuck** to wear the alternate tuck. New Petite projects still start in Sand. Their IDs, labels and starter outfit live in [the starter catalog](../src/content/starter.js). The editor fits the recipes to the separately installed character. Optional stocking maps keep their own installation and terms.
+In **Clothing → Library**, pick a complete look from the [After Hours collection](../src/content/night.js) or add individual garments, shoes and accessories. Wearing a look replaces the clothing stack in a single undoable edit. Quick clicks are applied in order, then **Outfit** opens for adjustments. Turn on **Stay in Library** to keep browsing after each choice. This setting lasts for the current editor session. Clicking a garment you already wear selects its layer and keeps your edits. Remove the dress shirt first to cut it to a changed body. Putting on an imported garment with **Replace Studio base** set hides the built-in pieces of that place, and putting on such a piece hides the imported garment. The Onyx moto jacket is a separate outer layer that fits over the Black long sleeve. Six distinct looks share the existing tights and shoes where appropriate. Select Heather’s Slouch knit and adjust **Front tuck** to wear the alternate tuck. New Petite projects still start in Sand. Their IDs, labels and starter outfit live in [the starter catalog](../src/content/starter.js). The editor fits the recipes to the separately installed character. Optional stocking maps keep their own installation and terms.
 
 Hover over an After Hours card or use **Tab** to see a second view. Moving away restores the three-quarter view. The editor prepares the fit and materials while you browse. Only a click or keyboard activation changes the outfit. A new item may show **Fitting…** while the editor fits it to your current body and pose. Automatic cloth settling runs separately.
 
@@ -237,13 +261,13 @@ Under **Add garment**, narrow the pieces by wearer (**All**, **Women** or **Men*
 
 The [card renderer](../scripts/clothing-cards/render.mjs) photographs the editable patterns on a synthetic dress form with the included materials. It runs without a character or private swatches. From the repository root with Chrome installed, run `node scripts/clothing-cards/render.mjs` for the collection or append IDs such as `boots look-1` for individual cards. Set `CARD_OUTPUT` to a separate directory when reviewing a change.
 
-In **Hands → Shape → Hand identity**, apply Tapered almond to either hand or both. **Include finger pose** also transfers the finger bends, spread and roll. The wrist, arms, lighting and global complexion stay with the current project. **Save current** stores a reusable hand or pair in the browser on this site.
+In **Hands → Shape → Hand identity**, apply Tapered almond to either hand or both. **Include finger pose** also transfers the finger bends, spread and roll. The wrist, arms, lighting and global complexion stay with the current project. **Save current** stores a reusable hand or pair in the [Projects folder](library.md), or in the browser on this site without one.
 
 **Open crossed hands study** opens a separate Petite draft with the paired gesture, camera and lighting. Choose a standard view to leave the close-up. The example uses the optional Soft Porcelain skin. The hand controls and nails also work with procedural skin.
 
 In **Feet → Shape → Foot identity**, choose a side or both feet and apply Defined instep, Soft Porcelain, Forefoot contact or Footsie 2. Turn off **Include toe pose** to retain the current toe bends and spread. The preset leaves the character’s stance, body, global skin and accessories intact. The foot profile named Soft Porcelain works without the optional skin package. The matching full-body skin is a separate choice in Style → Skin.
 
-**Save current** stores the selected foot or the asymmetric pair in this browser for reuse across projects on the same site. The editor generates thumbnails locally using the installed character. Applying a preset copies its settings into the character, so renaming or deleting the library entry leaves existing projects unchanged.
+**Save current** stores the selected foot or the asymmetric pair in the [Projects folder](library.md) for reuse across its projects. Without a folder it stays in this browser, for projects on the same site. The editor generates thumbnails locally using the installed character. Applying a preset copies its settings into the character, so renaming or deleting the library entry leaves existing projects unchanged.
 
 **Style → Skin → Library → Soft Porcelain** downloads three maps totaling 16.9 MB. Both relief choices reuse these maps. If the download fails, choose Procedural and select the skin again to retry. A material bake needs the selected maps.
 
@@ -253,7 +277,7 @@ Open **Clothing → Library → New accessory**. The grid shows the full circumf
 
 - **Band** adds a continuous ring at the height you click. Use Undo to remove the initial band for an open cuff.
 - **Path** connects points in order. Finish with **End path** or **Close loop**. Stroke width controls the width in the flat pattern. Thickness controls the depth of the metal in millimeters.
-- **Save to library** creates a local package or adds the design to an existing one and increments its version. Choose a card to wear it, then adjust fit, rotation and finish. **Save variation to library** makes an independent design with the edited settings.
+- **Save to library** creates a local package or adds the design to an existing one and increments its version. Choose a card to wear it. Adjust the fit, rotation and finish in **Outfit**. **Save variation to library** makes an independent design with the edited settings.
 
 Open **Settings → Integrations → Packages → Accessory packages** to export a collection as `.accessories.json`, import another collection, update it with a higher version, or remove it. Local installations live in this browser on this site. Export a copy before clearing browser storage. The included **Silver jewelry v1** collection can be hidden and restored. The four earlier template IDs still open. Worn pieces carry the design and its original defaults in projects and garment files. Updating or removing a collection leaves them intact.
 

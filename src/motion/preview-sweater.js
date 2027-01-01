@@ -15,6 +15,9 @@ export async function prepareSweater({body,model,rebuild},item,progress){
     if(!piece.rest.needed)return
     const job=piece.bakeInput()
     const {positions}=await solveDrape(job.input,undefined,progress,rebuild)
+    // Match previewOutfit when an automatic settle arrives in the worker.
+    // The final layer pass must still distinguish an artist's saved bake.
+    if(!Object.hasOwn(item,'authoredDrape'))item.authoredDrape=item.drape
     item.drape=packDrape(job,positions)
   }finally{piece.dispose()}
 }

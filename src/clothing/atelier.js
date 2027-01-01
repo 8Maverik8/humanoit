@@ -1,7 +1,7 @@
 import {nightDesigns} from './night.js'
-import {includedAccessories,conflicts,garmentSlot} from './definitions.js'
+import {includedAccessories,conflicts,displaces,layerSlot,layerType} from './definitions.js'
 import {starter} from '../content/starter.js'
-import {addGarment,createGarment,createWardrobe,editRegion,moveGarment,setFabric} from './wardrobe.js'
+import {addGarment,createGarment,createWardrobe,editRegion,moveGarment,placeNewLayer,setFabric} from './wardrobe.js'
 import {sewnPreset,sewnRegions} from './sewn-presets.js'
 import {applySheerKnit} from './stocking-material.js'
 import {dyeNightTights} from './night-hosiery.js'
@@ -35,9 +35,6 @@ export function addAccessory(state,preset){
   state.look.shade='studio'
   return item
 }
-const outsideIn=['eyes','hat','neck','collar','belt','ribbon','coat','feet','dress','top','bottom','base','stocking']
-const depthOf=type=>outsideIn.indexOf(garmentSlot(type)??type)
-
 const alternatives={
   sweater:['sandTop','dressShirt'],pleats:['sandShorts'],
   // Fitted coats are cut close to the skin and leave no room for loose cloth.
@@ -45,9 +42,59 @@ const alternatives={
   sandTop:['sandTop','sweater','jacket','dressShirt'],sandShorts:['sandShorts','skirt']
 }
 
-// A sewn preset layers and conflicts like the fitted garment it resembles.
-const sewnAs=item=>item.type==='custom'?findPreset(item.preset)?.sewn:undefined
-const layerType=item=>sewnAs(item)??item.type
+function hideUnder(items,item,kind){
+  for(const other of items){
+    const name=layerType(other)===other.type?other.type:other.preset
+    if(other!==item&&(alternatives[kind]?.includes(name)||conflicts(layerType(item),layerType(other))||displaces(item,other)))
+      other.visible=false
+  }
+}
+
+function showStudio(look,kind,preset){
+  look.clothing=true
+  look.shade='studio'
+  if(kind==='tights')look.stockings=0
+  if(kind==='pleats'||preset.slot==='bottom'||preset.slot==='dress')look.skirt=false
+}
+
+// The layer a Library card stands for: a visible one first, else the outermost.
+export function wornPreset(wardrobe,kind){
+  const preset=findPreset(kind)
+  if(!preset)return
+  const worn=wardrobe?.items.filter(i=>i.type===preset.type&&findPreset(i.preset??i.type)?.id===preset.id)??[]
+  return worn.find(i=>i.visible)??worn[0]
+}
+
+// Wearing a piece again keeps its layer, edits and place in the stack.
+export function wearGarmentPreset(state,kind,wearer){
+  const item=wornPreset(state.wardrobe,kind)
+  if(!item)return addGarmentPreset(state,kind,wearer)
+  if(!item.visible){
+    item.visible=true
+    if(!wearer?.stack)hideUnder(state.wardrobe.items,item,kind)
+  }
+  state.wardrobe.selected=item.id
+  showStudio(state.look,kind,findPreset(kind))
+  return item
+}
+
+export function addClassicTrousers(s,pattern){
+  const wardrobe=s.wardrobe??=createWardrobe()
+  const current=wardrobe.items.find(i=>i.visible&&i.baseCoverage==='bottom')
+  const material=current?.regions.suiting?.material??current?.regions.whole?.material??
+    {shader:'fineWoven',color:'#38383a',roughness:.81}
+  const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
+  const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
+  // Keep the waistband under both the shirt and its outer jacket.
+  const top=wardrobe.items.findLastIndex(i=>i.visible&&(i.pattern?.shirt||i.pattern?.jacket))
+  if(top>0)moveGarment(wardrobe,added.id,top)
+  // The starter shorts and fitted bottoms use a slot instead of baseCoverage.
+  for(const item of wardrobe.items){
+    if(item!==added&&item.visible&&(item.baseCoverage==='bottom'||layerSlot(item)==='bottom'))item.visible=false
+  }
+  s.look.skirt=false
+  return added
+}
 
 export function addGarmentPreset(state,kind,wearer){
   const preset=findPreset(kind)
@@ -56,24 +103,12 @@ export function addGarmentPreset(state,kind,wearer){
   const w=state.wardrobe??=createWardrobe()
   // Keep the starter pieces as editable alternatives when changing looks.
   const item=addGarment(w,preset.type,preset.sewn?sewnPreset(preset,wearer):{name:preset.name,preset:kind})
-  for(const other of w.items){
-    if(other!==item&&(alternatives[kind]?.includes(sewnAs(other)?other.preset:other.type)||conflicts(layerType(item),layerType(other))))other.visible=false
-  }
-  state.look.clothing=true
-  state.look.shade='studio'
+  if(!wearer?.stack)hideUnder(w.items,item,kind)
+  showStudio(state.look,kind,preset)
   configure(item,kind)
   if(kind==='lockChain'&&w.items.some(i=>i.type==='tourTee'&&i.visible))item.regions.whole.fit.offset=40
   if(kind==='crossChain'&&w.items.some(i=>i.type==='laceTie'&&i.visible))Object.assign(item.regions.whole.fit,{offset:0,fine:true})
-  if(kind==='tights')state.look.stockings=0
-  if(kind==='pleats'||preset.slot==='bottom'||preset.slot==='dress')state.look.skirt=false
-  // Insert beneath outer pieces even if tights are added last. Never
-  // reorder layers the user already arranged.
-  const depth=depthOf(layerType(item))
-  const index=w.items.findLastIndex(i=>{
-    const layer=depthOf(layerType(i))
-    return layer>=0&&layer<depth
-  })
-  if(index>0)moveGarment(w,item.id,index)
+  placeNewLayer(w,item)
   return item
 }
 

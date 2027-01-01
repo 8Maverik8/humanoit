@@ -1,3 +1,5 @@
+import {downloadOutput} from './download.js'
+import {work} from '../platform/web/productivity.js'
 import {projectInputLimit} from '../platform/project-file.js'
 import {reflectionStatusLabel} from './reflection-status.js'
 import {sceneSpan,sceneTimingFailure} from '../studio/scene-timing.js'
@@ -50,7 +52,7 @@ import {editorSession} from '../automation/session.js'
 import {projectWorkspace,previousWorkspace,readWorkspaceProject} from './projects.js'
 import {rememberTabWorkspace,tabSavedProject,workspaceFileTarget} from './workspace-identity.js'
 import {bindDialogs} from './dialogs.js'
-import {h,span,button,$,readFile,download,slug} from './ui.js'
+import {h,span,button,$,readFile,slug} from './ui.js'
 import {preference} from './preferences.js'
 import {capture,thumbnail} from './photo.js'
 import {workshop} from '../accessories/workshop.js'
@@ -174,13 +176,15 @@ const ctx={
       ctx.clothing.previewSurface(ctx.bodyPreview)
     }
     const simulate=!dragging&&(ctx.dynamics.active()||preview.clothing!==false&&ctx.dynamics.hasGarments())
-    const shown=simulate&&!ctx.motion.active?sceneSpan('Cloth/dynamics update',()=>ctx.dynamics.update(m,0,true)):m
+    const shown=simulate&&!ctx.motion.active?sceneSpan('Cloth/dynamics update',()=>ctx.dynamics.update(m,0,true)):ctx.dynamics.pressureSurface(m)
     if(!ctx.footLift.active||!dragging)ctx.stage.update(shown,preview,fit)
     if(ctx.footLift.active)ctx.footLift.update(shown,dragging)
     ctx.motion?.refresh()
   },
   remember(snapshot){
     if(!snapshot)return
+    const feature=({Body:'body',Feet:'body',Hands:'body',Face:'face',Eyes:'face',Hair:'hair',Clothing:'clothing',Pose:'pose',Animation:'animation'})[ctx.tab]
+    work('edit',feature||'other')
     ctx.undo.push(snapshot)
     if(ctx.undo.length>90)ctx.undo.shift()
     ctx.redo.length=0
@@ -237,7 +241,7 @@ const ctx={
         if(!ctx.bodyPreview||first){
           const displayed=ctx.stage.figure.geometry.attributes.position.array
           const region=options.torso??(options.definition?'muscleDefinition':null)
-          if(region){
+          if(region&&!ctx.dynamics.pressureActive()){
             const start=ctx.pending.s.detail[region]
             const render=options.torso?torsoPreview(ctx.body,ctx.model,displayed,region,start):
               definitionPreview(ctx.body,ctx.model,displayed,start)
@@ -327,7 +331,7 @@ const ctx={
     const resume=ctx.motion.dynamic&&!ctx.motion.clothing&&!continuing&&!newProject?ctx.motion.time:null
     if(!continuing)ctx.motion.stop(false)
     ctx.clothing.clear()
-    ctx.dynamics.clear()
+    ctx.dynamics.clear({keepPressure:!newProject&&ctx.s?.engine===state.engine})
     const changeEngine=ctx.s?.engine!==state.engine||!ctx.stage
     // Viewpoints belong to saved files. Undoing a tweak or replacing a map
     // should leave the live camera where the artist put it.
@@ -439,7 +443,10 @@ const ctx={
   },
   travel(dir){
     const from=dir<0?ctx.undo:ctx.redo,to=dir<0?ctx.redo:ctx.undo
-    if(!from.length||ctx.loading)return
+    if(ctx.loading)return
+    // The first Library fit can still be in flight before any edit exists.
+    if(dir<0)ctx.clothing.cancelPendingWear()
+    if(!from.length)return
     return ctx.task(dir<0?'Undoing…':'Redoing…',async()=>{
       const next=from.at(-1)
       if(!ctx.clothing.confirmReplace(next.s.wardrobe))return
@@ -490,7 +497,9 @@ const ctx={
       // garments too, before the temporary publication layers replace them.
       const cloth=ctx.clothing.previewSnapshot()
       const thumb=await ctx.motion.still(()=>thumbnail(ctx))
+      const edited=ctx.files.dirty()
       const savedId=await saveProject(snapshot,thumb,id,fork,cloth)
+      if(!id||edited)work(id?'saved':edited?'createdEdited':'created','',savedId)
       if(asNew&&ctx.origin.file){
         ctx.saved=await listProjects()
         ctx.collection='saved';ctx.query=''
@@ -533,10 +542,11 @@ const ctx={
       ctx.notify('Removed saved copy')
     })
   },
-  async downloadProject(state=ctx.snapshot(true)){
+  async downloadProject(other){
+    const state=other??ctx.snapshot(true)
     if(!await confirmHairExport(state.look?.groom,undefined,state.attachments?.groom?.id).catch(e=>{ctx.error(e);return false}))return false
     const notice=characterNotice(ctx.runtime.root,state,'project')
-    return ctx.task('Packing project…',async()=>download(await bundle(state),projectFilename(state),'application/zip',{covered:!!notice,kind:notice}))
+    return ctx.task('Packing project…',async()=>downloadOutput(other?null:ctx,'project',await bundle(state),projectFilename(state),'application/zip',{covered:!!notice,kind:notice}))
   },
   async importDocument(file){
     return ctx.task('Importing '+file.name+'…',async()=>{
@@ -588,10 +598,10 @@ const ctx={
       await ctx.replace(s,{fit:false,keep:true})
     })
   },
-  capture(){return ctx.task('Capturing…',async()=>download(await capture(ctx),slug(ctx.s.name)+'.png','image/png',{covered:false}))},
+  capture(){return ctx.task('Capturing…',async()=>downloadOutput(ctx,'image',await capture(ctx),slug(ctx.s.name)+'.png','image/png',{covered:false}))},
   characterSheet(){return ctx.task('Drawing character sheet…',async()=>{
     const {characterSheet}=await import('./character-sheet.js')
-    download(await characterSheet(ctx),slug(ctx.s.name)+'-sheet.png','image/png',{covered:false})
+    await downloadOutput(ctx,'image',await characterSheet(ctx),slug(ctx.s.name)+'-sheet.png','image/png',{covered:false})
   })},
   compare(id){
     if(id&&ctx.dom.references.active)ctx.dom.references.close()
@@ -834,8 +844,16 @@ const ctx={
     return ctx.task('Resetting '+label+'…',async()=>{
       const current=ctx.snapshot()
       const state=all?clone(base):restoreTab(clone(current),base,tab,ctx.sub,ctx.body.head)
-      if(JSON.stringify(current)===JSON.stringify(state))return ctx.notify(label+' already matches the '+ctx.resetLabel)
+      const resetPressure=all||tab==='Dynamics'
+      if(JSON.stringify(current)===JSON.stringify(state)){
+        if(resetPressure&&ctx.dynamics.resetPressure()){
+          ctx.panel(true)
+          return ctx.notify('External pressure reset')
+        }
+        return ctx.notify(label+' already matches the '+ctx.resetLabel)
+      }
       if(!await ctx.replace(state,{id:ctx.saveId,fit:false,keep:true,restore:true,resetFace:all||tab==='Face'}))return
+      if(resetPressure&&ctx.dynamics.resetPressure())ctx.panel(true)
       ctx.notify(label+' restored to '+ctx.resetLabel+' · Undo to bring back edits')
     })
   }
@@ -1083,6 +1101,7 @@ export async function start(choice,previousEntry=history.state){
     ctx.files.mark(recovered?ctx.origin.state:ctx.s)
     if(recovered)ctx.files.recovery.resume(recovered)
     if(copy)ctx.files.recovery.keepCopy(recover,{...copy,name:copy.name+' recovered'})
+    if(!warning&&(ctx.origin.file||ctx.saveId))work('opened')
     if(!warning&&(choice||requestedFile||converting))ctx.files.remember()
     ctx.events()
     if(warning&&(choice||requestedFile||workspace?.draft||workspace?.file)&&!custom)ctx.files.show(true)

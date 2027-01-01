@@ -1,3 +1,4 @@
+import {downloadOutput} from './download.js'
 import {assetTerms} from './asset-terms.js'
 import {showAbout} from './about.js'
 import {settingsDialog} from './settings/dialog.js'
@@ -7,7 +8,7 @@ import {projectInputLimit} from '../platform/project-file.js'
 import {hairstyleLimit} from '../platform/hairstyles.js'
 import {isRigged,rigSupport,animationOptions} from '../rig/schema.js'
 import {textureSupport} from '../studio/face-capabilities.js'
-import {$,all,div,h,span,attr,icon,button,tool,select,info,titleRow,download,slug,readFile} from './ui.js'
+import {$,all,div,h,span,attr,icon,button,tool,select,info,titleRow,slug,readFile} from './ui.js'
 import {engines,faceSettings} from './models.js'
 import {stateFor} from './runtime.js'
 import {savedEngine} from './studio-presets.js'
@@ -192,7 +193,7 @@ export function bindDialogs(ctx){
   const downloadFace=()=>{
     try{
       const {head,look,name}=ctx.s
-      download(faceJSON(faceDocument(head,look,name)),slug(name)+'.face.json','application/json')
+      downloadOutput(ctx,'face',faceJSON(faceDocument(head,look,name)),slug(name)+'.face.json','application/json')
     }catch(e){ctx.notify(e.message,true)}
   }
   ctx.faceFiles=()=>{

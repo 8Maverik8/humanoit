@@ -36,7 +36,7 @@ function setup(options={}){
   const history=[],messages=[]
   const ctx={
     stage:{camera,model,renderer:{domElement:canvas},figure:{group:{position},portrait:{face}},orbit:{enabled:true}},
-    model,body:{head:{picker}},s:{look:{faceFidelity:true}},
+    model,body:{head:{picker},triangles:new Uint32Array([0,1,2])},s:{look:{faceFidelity:true}},
     dom:{references,finder:{}},motion:{},view:{stop(){}},
     notify:message=>messages.push(message),error:e=>{throw e},
     edit(write){history.push(structuredClone(ctx.s));write(ctx.s)}

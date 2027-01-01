@@ -1,3 +1,4 @@
+import {work,projectKey} from '../platform/web/productivity.js'
 import {createExportConsent} from '../epic/export-terms.js'
 import {characterNotice} from '../character/export-source.js'
 import {exportGroom,hairExportConsent} from '../hair-studio/export-terms.js'
@@ -12,6 +13,22 @@ export function pendingExportTerms(ctx,kind){
   const hair=hairExportConsent(exportGroom(ctx.s.look,studio,kind),studio?.asset,studio?.assetId)
   if(hair&&!hair.accepted())terms.push(hair)
   return terms
+}
+
+// These paths bypass exportAsset. Report only a completed handoff.
+export async function downloadOutput(ctx,format,...args){
+  const key=projectKey(ctx?.origin)
+  try{
+    const ok=await download(...args)
+    if(ok){
+      if(format==='image')work('image')
+      else work('export',format,key)
+    }
+    return ok
+  }catch(e){
+    if(e?.name!=='AbortError')work('exportFailed')
+    throw e
+  }
 }
 
 export async function download(data,name,type='application/octet-stream',{kind,covered=/\.(?:glb|gltf|vrm|obj|zip|face|body|mhb|mha|uhmotion)$/i.test(name)||type==='application/zip'}={}){

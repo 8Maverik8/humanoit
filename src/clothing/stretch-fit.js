@@ -29,8 +29,8 @@ export function cutPanels(body,ref,item,parts=stretchCuts[item.type]){
 
 // Small hard fittings and jewellery can lie closer than a fabric panel.
 // Keep the same separation for construction, worker refit and direct edits.
-export function project(tree,p,contacts,clearance=.002){
-  const radius=.032,limit=contacts?Infinity:radius
+export function project(tree,p,contacts,clearance=.002,outward){
+  const radius=.032,limit=contacts?Infinity:outward?.04:radius
   let out,folds
   for(let i=0;i<p.length;i+=3){
     const x=p[i],y=p[i+1],z=p[i+2]
@@ -44,6 +44,7 @@ export function project(tree,p,contacts,clearance=.002){
       contacts[i]=tree.face;contacts[i+1]=tree.u;contacts[i+2]=tree.v
     }
     const gap=tree.dx*tree.nx+tree.dy*tree.ny+tree.dz*tree.nz
+    if(outward)skinDirection(outward,i,tree,gap)
     if(gap>=clearance)continue
     const d=clearance-gap
     const far=tree.dx*tree.dx+tree.dy*tree.dy+tree.dz*tree.dz>=radius*radius
@@ -59,7 +60,24 @@ export function project(tree,p,contacts,clearance=.002){
     out[i]+=tree.nx*d;out[i+1]+=tree.ny*d;out[i+2]+=tree.nz*d
   }
   folds?.apply(tree,p,out,clearance,contacts)
-  if(out)p.set(out)
+  if(out){
+    // Deep folds can move several neighbouring points to a new triangle.
+    if(outward)for(let i=0;i<p.length;i+=3){
+      if(p[i]===out[i]&&p[i+1]===out[i+1]&&p[i+2]===out[i+2])continue
+      if(tree.closest(out[i],out[i+1],out[i+2],.04,null))skinDirection(outward,i,tree)
+    }
+    p.set(out)
+  }
+}
+
+// Folded hems may face the wearer. Direct the covering layer away from
+// the supporting skin, keeping the garment normals on unsupported spans.
+export function skinDirection({directions:out,distances},i,tree,gap=tree.dx*tree.nx+tree.dy*tree.ny+tree.dz*tree.nz){
+  const {dx,dy,dz}=tree,length=Math.sqrt(dx*dx+dy*dy+dz*dz)
+  distances[i/3]=Math.min(.04,length)
+  if(gap>0&&length<=.04&&length>1e-6){
+    out[i]=dx/length;out[i+1]=dy/length;out[i+2]=dz/length
+  }
 }
 
 // A change of relief leaves the panel topology, seams and materials

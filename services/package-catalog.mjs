@@ -2,8 +2,10 @@ import {libraryProtocol,libraryRoute,libraryStatusRoute,contentItems} from './co
 // Fixed publisher inputs. The library also accepts a manifest ID, resolved
 // only against allowlisted Humanoit objects. No client-supplied URLs or paths.
 import {characterRoutes,requiredKeys} from './character-catalog.mjs'
+import {decoderApi,decoderRoutes} from './decoder-catalog.mjs'
 import {anatomyArchive} from './anatomy-source.mjs'
 import files from './pack-files.json' with {type:'json'}
+import oodle from './metahuman-decoder/pins.json' with {type:'json'}
 
 const unreal='https://www.unrealengine.com/eula/unrealengine'
 const epic={publisher:'Epic Games',terms:unreal,license:'Unreal Engine EULA · 5.9'}
@@ -25,6 +27,16 @@ export const groups={
   stockings:{title:'Stocking detail',publisher:'Sakura Rabbit',license:'Rights review pending',
     use:'Fold, weave and tear maps. Only use locally converted files from a source you have permission to use.'}
 }
+// The one file which the user brings from their own Unreal Engine. It is not a
+// package of ours: it is in neither groups nor managed, so nothing lists it as
+// installed or downloads it.
+export const oodleLibrary=Object.freeze({
+  publisher:epic.publisher,license:'Unreal Engine EULA',terms:'./licenses/Unreal-Engine.txt',
+  revision:oodle.version,
+  source:'Engine/Source/Programs/Shared/EpicGames.Oodle/'+oodle.version+'/runtimes in your Unreal Engine installation',
+  files:Object.freeze(Object.fromEntries(Object.entries(oodle.inputs)
+    .map(([platform,{path,bytes,sha256}])=>[platform,Object.freeze({path,bytes,sha256})])))
+})
 // Verify size and digest together, including supported earlier versions.
 export function fileVersions(record){
   return [record,record.legacy,record.original,...(record.previous??[])].filter(Boolean)
@@ -80,6 +92,8 @@ export const packageRoutes=new Map([
 export function supportsPackageRoute(path,service){
   if(path===modelRoute('lowerLeg')||path===fileRoute(conversions.lowerLeg.key))return service?.lowerLeg===true
   if(path===libraryRoute||path===libraryStatusRoute)return service?.library===libraryProtocol
+  // Not a package route: these have a request body and their own checks.
+  if(decoderRoutes.has(path))return service?.decoder===decoderApi
   return packageRoutes.has(path)
 }
 

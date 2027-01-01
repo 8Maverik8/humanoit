@@ -20,7 +20,9 @@ registerHooks({load(url,ctx,next){
 }})
 const {garmentLibrary}=await import('../../src/clothing/panel.js')
 const {accessoryEditor}=await import('../../src/clothing/accessory-editor.js')
-const {garmentPresets}=await import('../../src/clothing/atelier.js')
+const {garmentPresets,wearGarmentPreset}=await import('../../src/clothing/atelier.js')
+const {prepareLibrary}=await import('../../src/clothing/library-prepare.js')
+const {clothingWorkspace}=await import('../../src/clothing/workspace.js')
 const {garmentSlot,includedAccessories}=await import('../../src/clothing/definitions.js')
 
 let created=[],focused=null,connected=true
@@ -30,8 +32,9 @@ class Element{
   constructor(tag){this.tag=tag}
   get isConnected(){return connected}
   get childElementCount(){return this.children.length}
-  listeners=[]
-  addEventListener(type,listen,capture){this.listeners.push({type,listen,capture})}
+  addEventListener(){}
+  removeAttribute(key){delete this.attrs[key]}
+  querySelector(tag){return this.all().find(n=>n.tag===tag)}
   get lastChild(){return this.children.at(-1)}
   select(){}
   append(...nodes){this.children.push(...nodes)}
@@ -66,7 +69,7 @@ test.beforeEach(()=>{
 })
 
 const context=()=>({s:{wardrobe:createWardrobe(),look:{shade:'studio'}},open:new Map(),
-  clothing:{prepareCard:pick=>pick},error(){}})
+  clothing:{prepareCard:pick=>pick,showWorn(){}},watch(fn){fn()},error(){}})
 // A body with its tapes but no head landmarks, so only some cards are disabled.
 const dressed=()=>({...context(),runtime:{root:{}},
   model:{positions:[],tapes:{waist:{samples:[0],cm:70},hips:{cm:90}}}})
@@ -143,7 +146,7 @@ test('Show more adds twelve cards and focuses the first new one which works',()=
   assert.ok(next.length>13)
   first.forEach((card,i)=>assert.equal(next[i],card))
   assert.equal(next[12].disabled,true)
-  assert.equal(focused.node,next[13])
+  assert.equal(focused.node,next.slice(12).find(card=>!card.disabled))
   assert.deepEqual(focused.options,{preventScroll:true})
   everything(page)
   assert.equal(more(page).hidden,true)
@@ -248,42 +251,155 @@ test('a whole set can be added under every filter',()=>{
   }
   const ctx=context()
   ctx.edit=apply=>apply(ctx.s)
-  ctx.clothing.showOutfit=()=>{}
   buttons(garmentLibrary(ctx),'Add all four')[0].onclick()
   assert.deepEqual(ctx.s.wardrobe.items.map(i=>i.name).sort(),includedAccessories.designs.map(d=>d.name).sort())
 })
 
-// Capture listeners of the grid run before the card's own handler.
-function dispatch(page,type,props){
-  const event={type,...props,defaultPrevented:false,stopped:false,
-    preventDefault(){this.defaultPrevented=true},stopPropagation(){this.stopped=true}}
-  for(const l of page.grid().listeners)if(l.type===type&&(type!=='click'||l.capture))l.listen(event)
-  return event
+// The grid with the real waiting line behind its cards.
+function live(t,ctx=dressed()){
+  Object.assign(ctx,{tab:'Clothing',sub:'Library',pending:null,edit:apply=>apply(ctx.s)})
+  const library=prepareLibrary(ctx)
+  t.after(library.clear)
+  ctx.clothing.prepareCard=library.connect
+  return ctx
 }
-function click(page,card,detail){
-  if(!dispatch(page,'click',{detail}).stopped)card.onclick()
-}
+const press=(card,detail=1,shiftKey=false)=>card.onclick({detail,shiftKey})
 // A button clicks itself on Enter unless the keydown is prevented.
-function enter(page,card,repeat){
-  if(!dispatch(page,'keydown',{key:'Enter',repeat}).defaultPrevented)click(page,card,0)
+function enter(card,repeat){
+  let prevented=false
+  card.onkeydown?.({key:'Enter',repeat,preventDefault(){prevented=true}})
+  if(!prevented)press(card,0)
 }
+// One more ring than the first twelve, so the last one needs Show more.
+const rings=n=>pack('rings','My rings',...Array.from({length:n},(_,i)=>ring('ring'+i,'Ring '+i)))
+const busy=card=>card.getAttribute('aria-busy')
+const worn=ctx=>ctx.s.wardrobe.items.map(i=>i.name).sort()
 
-test('the second click of a double click and a held Enter do not reach a card',()=>{
-  const ctx=dressed()
-  let worn=0
-  ctx.edit=()=>worn++
+test('the second click of a double click and a held Enter do not wear a new tile',t=>{
+  packages.active=[rings(13)]
+  const ctx=live(t)
   const page=garmentLibrary(ctx)
-  const card=cards(page).find(c=>!c.disabled)
-  click(page,card,2)
-  click(page,card,3)
-  enter(page,card,true)
-  assert.equal(worn,0)
-  click(page,card,1)
-  enter(page,card,false)
+  category(page,'Jewelry')
+  more(page).onclick()
+  const card=cards(page)[12]
+  press(card,2)
+  press(card,3)
+  enter(card,true)
+  assert.equal(ctx.s.wardrobe.items.length,0)
+  press(card)
+  assert.equal(ctx.s.wardrobe.items.length,1)
+  enter(card,false)
   // Space and assistive technology click without a count.
-  click(page,card,0)
-  assert.equal(worn,3)
-  assert.equal(dispatch(page,'keydown',{key:'Tab',repeat:true}).defaultPrevented,false)
+  press(card,0)
+  assert.equal(ctx.s.wardrobe.items.length,3)
+})
+
+test('a waiting tile filtered away and back keeps its mark and is worn once',async t=>{
+  packages.active=[rings(1)]
+  const ctx=live(t)
+  ctx.pending={}
+  const page=garmentLibrary(ctx)
+  category(page,'Jewelry')
+  const [card]=cards(page)
+  const work=press(card)
+  category(page,'Shoes')
+  category(page,'Jewelry')
+  assert.equal(cards(page)[0],card)
+  assert.equal(busy(card),'true')
+  press(card)
+  ctx.pending=null
+  await work
+  assert.deepEqual(worn(ctx),['Ring 0'])
+  assert.equal(busy(card),undefined)
+})
+
+test('a waiting tile beyond the first twelve takes its mark to a rebuilt page',async t=>{
+  packages.active=[rings(13)]
+  const ctx=live(t)
+  ctx.pending={}
+  const first=garmentLibrary(ctx)
+  category(first,'Jewelry')
+  more(first).onclick()
+  const work=press(cards(first)[12])
+
+  // The kept count creates the tile again.
+  const kept=cards(garmentLibrary(ctx))[12]
+  assert.equal(busy(kept),'true')
+  press(kept)
+
+  // Here Show more creates it, after a filter reset the count.
+  category(first,'Shoes')
+  category(first,'Jewelry')
+  const page=garmentLibrary(ctx)
+  assert.equal(shown(page).length,12)
+  more(page).onclick()
+  const added=cards(page)[12]
+  assert.equal(busy(added),'true')
+  press(added)
+
+  ctx.pending=null
+  await work
+  assert.deepEqual(worn(ctx),['Ring 12'])
+  assert.equal(busy(added),undefined)
+})
+
+for(const stay of [false,true])test('two new tiles in line with Stay in Library '+(stay?'on':'off'),async t=>{
+  packages.active=[rings(14)]
+  const ctx=dressed()
+  let opened=0
+  const during=[]
+  Object.assign(ctx,{tab:'Clothing',sub:'Library',tabs:{},pending:{},keepClothingLibraryOpen:stay,
+    inspector:{select(){}},refresh(){},panel(){opened++},
+    edit(apply){
+      during.push(ctx.sub)
+      apply(ctx.s)
+    }})
+  ctx.clothing=clothingWorkspace(ctx)
+  const page=garmentLibrary(ctx)
+  wearer(page,'Men')
+  category(page,'Jewelry')
+  more(page).onclick()
+  const work=press(cards(page)[12])
+  press(cards(page)[13])
+  ctx.pending=null
+  await work
+  assert.deepEqual(during,['Library','Library'])
+  assert.deepEqual(worn(ctx),['Ring 12','Ring 13'])
+  assert.deepEqual([ctx.sub,opened],stay?['Library',0]:['Outfit',1])
+
+  ctx.sub='Library'
+  const back=garmentLibrary(ctx)
+  assert.deepEqual(chosen(back),['Men'])
+  assert.equal(back.find('Garment category').value,'Jewelry')
+  assert.equal(shown(back).length,14)
+})
+
+test('Shift-click on a tile added by Show more layers over what is worn',async t=>{
+  const original=globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame=paint=>setTimeout(paint,0)
+  t.after(()=>{globalThis.requestAnimationFrame=original})
+  const tee=pieces.find(p=>p.id==='longTee')
+  for(const shiftKey of [false,true]){
+    const ctx=live(t)
+    // A moving preview and a busy renderer leave nothing to fit in advance.
+    Object.assign(ctx,{motion:{active:true},stage:{renderer:{getRenderTarget:()=>({})}}})
+    const under=wearGarmentPreset(ctx.s,'sandTop')
+    const page=garmentLibrary(ctx)
+    assert.ok(!shown(page).includes('Add '+tee.name))
+    more(page).onclick()
+    await press(page.find('Add '+tee.name),1,shiftKey)
+    assert.equal(ctx.s.wardrobe.items.length,2)
+    assert.equal(under.visible!==false,shiftKey)
+  }
+})
+
+test('the suit jacket stands under Tops for Women and for Men',()=>{
+  const page=garmentLibrary(context())
+  category(page,'Tops')
+  for(const who of ['Women','Men']){
+    wearer(page,who)
+    assert.ok(everything(page).includes('Add Two-button suit jacket'),who)
+  }
 })
 
 test('a saved accessory is on show when the page is rebuilt',()=>{

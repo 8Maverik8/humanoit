@@ -141,7 +141,7 @@ export function seamNormals(skin,normals){
 }
 
 // Exports without the worn mesh. Every other kind is blocked, a later one too.
-const bodyOnly=new Set(['csv','maps','faceMaps','faceCurves','bodyState','faceState','templates'])
+export const bodyOnly=new Set(['csv','maps','faceMaps','faceCurves','bodyState','faceState','templates'])
 // Only visible layers contribute a mesh to the model.
 export function skinExportBlock(items,kind){
   if(bodyOnly.has(kind)||!items?.some(item=>item.visible!==false&&item.geometry?.skin))return
