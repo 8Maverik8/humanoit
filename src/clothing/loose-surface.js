@@ -1,8 +1,12 @@
 import {buttonMesh,placeButtons} from './pattern-buttons.js'
 import {layerTree} from './cloth-contact.js'
+import {clearCovered,clearFolds,clearSkin,clearTurned,easeCollar,easePush,fitSleeveEnd,jacketCanvas,
+  neighbours,partTrees,placketMargin,pressUnder,refinedParts,sleeveEnds} from './loose-cover.js'
 import {weld} from './pattern-weld.js'
+import {shoulderJoins} from './jacket-shading.js'
 
 const surfaces=new WeakMap()
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i])
 
 // Make independent shading normals on opposite sides of a fold. Union
 // triangle corners around each vertex through their non-crease edges only.
@@ -51,6 +55,20 @@ function splitFolds(triangles,count,creases,mid){
   return {indices,copies}
 }
 
+// The triangles of the lapels past the roll line, and the edges around them.
+function facing({groups,indices,turned}){
+  const faces=[],edges=new Map()
+  for(const {id,start,count} of groups)if(id.startsWith('front'))for(let k=start;k<start+count;k+=3){
+    if(!(turned[indices[k]]&&turned[indices[k+1]]&&turned[indices[k+2]]))continue
+    faces.push(k/3)
+    for(let j=0;j<3;j++){
+      const a=indices[k+j],b=indices[k+(j+1)%3],key=Math.min(a,b)+','+Math.max(a,b)
+      edges.has(key)?edges.delete(key):edges.set(key,[a,b])
+    }
+  }
+  return {faces,edges:[...edges.values()]}
+}
+
 // The simulation mesh is intentionally coarser than skin. A long edge can
 // connect two nonpenetrating samples through a convex body. Refine the
 // display surface once and limit the added sample against the same collider.
@@ -72,7 +90,11 @@ export function displayMesh(cloth,pattern){
     refined.set([a,ab,ca,b,bc,ab,c,ca,bc,ab,bc,ca],4*k)
   }
   const shared=base+edges.length/2
-  const folds=splitFolds(refined,shared,pattern.creases,(i,j)=>ids.get(Math.min(i,j)*base+Math.max(i,j)))
+  const lapels=pattern.turned?facing(pattern):null
+  const folds=splitFolds(refined,shared,lapels?.edges??pattern.creases,(i,j)=>ids.get(Math.min(i,j)*base+Math.max(i,j)))
+  // The facing of a lapel has its own right side. Draw it towards the light.
+  if(lapels)for(const t of lapels.faces)for(let k=12*t;k<12*t+12;k+=3)
+    [folds.indices[k+1],folds.indices[k+2]]=[folds.indices[k+2],folds.indices[k+1]]
   // Buttons are appended after every cloth vertex and stay out of the
   // collision shell and the solver.
   const sewn=shared+folds.copies.length,buttons=pattern.buttons?.length?buttonMesh(pattern.buttons,sewn):null
@@ -112,26 +134,209 @@ export function displayMesh(cloth,pattern){
   }
   for(const key of ['strain','damage','contact'])attrs[key]=new Float32Array(count)
 
-  const shell={positions:output,indices:refined}
+  const shell={positions:output,indices:refined},coverId={}
   const layerNormals=new Float32Array(output.length)
-  let cached,dirty,torso,side
+  let cached,dirty,torso,side,links,split,open,tuck,collar,cuffs,placket,ends,sewnTo,held,last,canvas
   function collisionTree(){
     if(!cached)cached=layerTree(shell)
     else if(dirty)cached.refit()
     dirty=false
     return cached
   }
-  function sync(tree,layers=[],parts=null){
+  function sync(tree,layers=[],parts=null,pose){
     dirty=true
-    sample(positions,3,output)
+    const source=pattern.armRoom||pattern.jacket?joined():positions
+    if(tree&&pattern.jacket){
+      links??=neighbours(pattern,edges,refined)
+      canvas??=jacketCanvas(pattern,links)
+      canvas(source,cloth.pinned)
+    }
+    sample(source,3,output)
     for(const key of ['strain','damage','contact'])sample(cloth[key],1,attrs[key])
     if(tree)clearBody(tree,parts)
     const waistbands=pattern.shirt&&tree?layers.filter(layer=>layer.waistband):[]
     const tucked=waistbands.length?tuckInto(waistbands,output,torso??=torsoFaces(),parts?.trunk??tree):null
-    clearInnerLayers(pattern.shirt?layers.filter(l=>!l.waistband):layers,output,cloth.thickness,refined,layerNormals,pattern.shirt?tree:null)
-    expand(rendered,3)
-    if(buttons)placeButtons(pattern.buttons,output,rendered.subarray(3*sewn),cloth.thickness,tucked)
+    const before=pattern.jacket&&layers.length?output.slice():null
+    if(before){
+      const opaque=cloth.opaque!==false
+      const shirts=layers.filter(l=>surfaces.get(l)?.settle)
+      const from=[before,...layers.map(l=>surfaces.get(l)?.loose()??l.positions)]
+      const thickness=[cloth.thickness,...layers.map(l=>l.thickness)]
+      // Duplicate coats successively press the same shirt. Keep each
+      // result with the coat that produced it. Only the live editor has
+      // a versioned skin snapshot. Playback still requires the last owner.
+      const key=l=>surfaces.get(l)??l
+      const current=pose?last?.pose===pose&&last.version===pose.version&&
+        layers.every((l,i)=>last.order.get(key(l))?.index===i):
+        !last?.pose&&shirts.every(l=>surfaces.get(l).settled(coverId))
+      if(current&&last?.output&&last.opaque===opaque&&same(thickness,last.thickness)&&
+        from.every((p,i)=>same(p,last.from[i]))){
+        for(const l of shirts)surfaces.get(l).settle(null,null,last.order?.get(key(l)).shirt)
+        output.set(last.output)
+        return finish(null)
+      }
+      last={opaque,thickness,from:from.map(p=>p.slice()),pose,version:pose?.version,
+        order:pose&&new WeakMap(layers.map((l,index)=>[key(l),{index}]))}
+      layers=layers.filter(l=>!shirts.includes(l))
+      if(shirts.length){
+        split??=parting()
+        links??=neighbours(pattern,edges,refined)
+        ends??=sleeveEnds(links,split.of.map((on,i)=>on===2?half(i):0))
+        for(const shirt of shirts){
+          const inner=surfaces.get(shirt),bands=inner.wrists(),gap=Math.max(.003,shirt.thickness+cloth.thickness)+.001
+          ends.forEach((sleeve,i)=>fitSleeveEnd(output,sleeve,inner.loose(),bands[i],gap))
+        }
+        before.set(output)
+        clearSkin(output,split.of,parts??{trunk:tree},.0058,collars())
+        easePush(before,output,links,8)
+      }
+      for(const l of shirts){
+        const inner=surfaces.get(l)
+        const shirt=inner.settle({coverId,opaque,pose,inner:partTrees(split.inner),sheets:partTrees(split.sheets)},parts??{trunk:tree})
+        if(pose)last.order.get(inner).shirt=shirt
+        clearCovered(output,split.of,inner.trees(),Math.max(.002,l.thickness+cloth.thickness)+.0008,collars(),half)
+      }
+    }
+    clearInnerLayers(pattern.shirt?layers.filter(l=>!l.waistband):layers,output,cloth.thickness,refined,layerNormals,pattern.shirt||pattern.jacket?tree:null,pattern.jacket)
+    if(before){
+      links??=neighbours(pattern,edges,refined)
+      const inner=layers.map(drawnTree),fold=margin=>inner.length&&clearFolds(output,(split??=parting()).of,refined,links,inner,margin)
+      fold(.0035+cloth.thickness)
+      easePush(before,output,links)
+      // A narrow crest can come through again once the slope is rounded off.
+      before.set(output)
+      fold(.0035)
+      easePush(before,output,links,8)
+      before.set(output)
+      // One front lies over the other. Lift a lapel off its own front only, or
+      // the lower one would come out through the upper.
+      split??=parting()
+      const leaf=v=>collar[v]&&links.rim[links.of[v]],down=new Set()
+      for(const [i,faces] of (split.halves??=halves(split.inner.trunk)).entries())
+        if(faces.length)clearTurned(output,split.over,v=>half(v)===i,drawnTree({positions:output,indices:faces}),.0022,leaf,down)
+      easeCollar(before,output,links,collar,{down,over:split.over})
+      easePush(before,output,links,8)
+    }
+    tuck=tucked;open=null
+    finish(tucked)
+    if(before)last.output=output.slice()
   }
+  // Saved seams can differ in the last bit. Join them exactly, or a pale
+  // layer below glints through a dark one.
+  function joined(){
+    sewnTo??=weld(pattern).groups.filter(ids=>ids.length>1)
+    const p=positions.slice()
+    for(const [first,...rest] of sewnTo)for(const i of rest)p.copyWithin(3*i,3*first,3*first+3)
+    return p
+  }
+  function finish(hidden){
+    expand(rendered,3)
+    if(buttons)placeButtons(pattern.buttons,output,rendered.subarray(3*sewn),cloth.thickness,hidden)
+  }
+  // Drawn faces and vertices of the trunk and the arms. Faces turned over the
+  // front of a jacket do not cover anything.
+  const collars=()=>collar??=sample(Float32Array.from(pattern.panelIds,id=>Number(/^collar/.test(pattern.groups[id].id))),1,new Float32Array(count))
+  function parting(){
+    side??=sides()
+    return refinedParts(shell,base,edges,side,pattern.turned,collars())
+  }
+  const panel=i=>pattern.groups[pattern.panelIds[i<base?i:edges[2*(i-base)]]].id
+  const half=i=>/Left(?:-|$)/.test(panel(i))?1:/Right(?:-|$)/.test(panel(i))?2:0
+  // A cuff and its join to the sleeve stay round under the jacket. Include
+  // the duplicates along its sewn seam, even across the two pattern pieces.
+  function wrists(){
+    if(ends)return ends
+    links??=neighbours(pattern,edges,refined)
+    cuffs=new Uint8Array(shared)
+    placket=placketMargin(pattern,links,edges)
+    for(let i=0;i<shared;i++)if(/^cuff/.test(panel(i)))cuffs[links.of[i]]=half(i)
+    for(let i=0;i<shared;i++)cuffs[i]=cuffs[links.of[i]]
+    return ends=sleeveEnds(links,cuffs)
+  }
+  // The faces below a turned collar, and below the left and the right lapel.
+  function halves({indices}){
+    const list=[[],[],[]]
+    for(let k=0;k<indices.length;k+=3){
+      const face=indices.subarray(k,k+3),h=half(face[0])
+      list[0].push(...face);if(h)list[h].push(...face)
+    }
+    return list.map(l=>Uint32Array.from(l))
+  }
+  // Lie flat under a coat. Start from the free shape each time it moves.
+  function settle(cover,skin,saved){
+    if(open)output.set(open)
+    else{
+      open=output.slice()
+      if(held&&!same(open,held.open))held=null
+    }
+    // A settling stack asks again on every frame. Keep the last answer.
+    const coat=cover?.sheets.trunk.positions
+    if(saved)held=saved
+    if(!cover||!cover.pose&&held&&held.coverId===cover.coverId&&held.opaque===cover.opaque&&
+      held.thickness===cloth.thickness&&same(coat,held.coat)){
+      output.set(held.output)
+      dirty=true
+      finish(saved?i=>tuck?.(i)||held.under[i]:held.hidden)
+      return surface.onSettle?.()
+    }
+    split??=parting()
+    const under=pressUnder(output,split.of,cover,skin,cloth.thickness,links,collars(),cuffs,placket)
+    dirty=true
+    const before=tuck
+    held={open,coverId:cover.coverId,opaque:cover.opaque,thickness:cloth.thickness,coat:coat.slice(),
+      output:output.slice(),hidden:i=>before?.(i)||under[i],under}
+    finish(held.hidden)
+    surface.onSettle?.()
+    return held
+  }
+  // The faces to draw. Leave out cloth that lies on the skin below a coat.
+  function showing(out){
+    out.set(surface.indices)
+    if(!open||!held?.opaque)return out
+    for(let k=0;k<refined.length;k+=3)
+      if(held.under[refined[k]]===2&&held.under[refined[k+1]]===2&&held.under[refined[k+2]]===2)out[k+1]=out[k+2]=out[k]
+    return out
+  }
+  // Playback has one index for all of its frames. Draw the same cloth in to
+  // the spine and the arm bones there, except where a visible face needs it.
+  // Its folds would otherwise span the armpit, where a coat lifts away.
+  function hide(body,joints){
+    if(!open||!held?.opaque)return
+    const joint=name=>Array.from({length:3},(_,i)=>joints[3*body.jointNames.indexOf(name)+i])
+    const arm=side=>['upperarm','lowerarm','hand'].map(name=>joint(name+side))
+    const bones={trunk:[joint('pelvis'),joint('neck_01')],left:arm('_l'),right:arm('_r')}
+    const keep=new Uint8Array(shared)
+    for(let k=0;k<refined.length;k+=3){
+      const t=refined.subarray(k,k+3)
+      if(t.some(i=>held.under[i]!==2))for(const i of t)keep[i]=1
+    }
+    const at=(i,line,from)=>{
+      const spans=line.slice(1).map((b,j)=>Math.hypot(...b.map((v,c)=>v-line[j][c]))),whole=spans.reduce((a,b)=>a+b,0)
+      if(!whole||spans.includes(0))return
+      let near=Infinity,along=0,start=0
+      spans.forEach((length,j)=>{
+        const a=line[j],b=line[j+1]
+        let t=0
+        for(let c=0;c<3;c++)t+=(output[3*i+c]-a[c])*(b[c]-a[c])/length**2
+        t=Math.min(1,Math.max(0,t))
+        const d=Math.hypot(...a.map((v,c)=>output[3*i+c]-v-t*(b[c]-v)))
+        if(d<near){near=d;along=start+t*length}
+        start+=length
+      })
+      // The armhole hangs below the shoulder. Gather that part at the joint.
+      let rest=whole*Math.max(0,(along/whole-from)/(1-from)),j=0
+      while(j<spans.length-1&&rest>spans[j])rest-=spans[j++]
+      for(let c=0;c<3;c++)output[3*i+c]=line[j][c]+rest/spans[j]*(line[j+1][c]-line[j][c])
+    }
+    const to=(i,p)=>Math.hypot(...p.map((v,c)=>output[3*i+c]-v))
+    for(let i=0;i<shared;i++)if(!keep[i]){
+      if(split.of[i]===3)at(i,to(i,bones.left[0])<to(i,bones.right[0])?bones.left:bones.right,.4)
+      else if(split.of[i]===2)at(i,half(i)===2?bones.right:bones.left,.4)
+      else at(i,bones.trunk,0)
+    }
+    expand(rendered,3)
+  }
+  const trees=()=>({...partTrees(split.all),cuffs}),loose=()=>open??output
   function torsoFaces(){
     const faces=[],tops=[]
     for(const {id,start,count} of pattern.groups)if(/^(front|back|placket)/.test(id)){
@@ -144,7 +349,7 @@ export function displayMesh(cloth,pattern){
   }
   // 1 for the trunk, 2 for a sleeve and 3 for a point sewn to both.
   function sides(){
-    const of=Uint8Array.from(pattern.panelIds,id=>/^(sleeve|cuff)/.test(pattern.groups[id].id)?2:1)
+    const of=Uint8Array.from(pattern.panelIds,id=>/^(sleeve|cuff|underSleeve)/.test(pattern.groups[id].id)?2:1)
     for(const ids of weld(pattern).groups){
       const all=ids.reduce((sum,i)=>sum|of[i],0)
       for(const i of ids)of[i]=all
@@ -183,7 +388,12 @@ export function displayMesh(cloth,pattern){
     }
   }
   const grain=pattern.grain?sample(pattern.grain,3):null
-  const surface={attrs,uv,grain,indices:append(folds.indices),topology:append(refined),sync,collisionTree}
+  const surface={attrs,uv,grain,indices:append(folds.indices),topology:append(refined),sync,collisionTree,loose,
+    ...(pattern.shirt&&{settle,trees,wrists,showing,hide,settled:id=>held?.coverId===id})}
+  if(pattern.jacket){
+    links=neighbours(pattern,edges,refined)
+    surface.shoulderJoins=shoulderJoins(pattern,edges,links.of)
+  }
   surfaces.set(cloth,surface)
   return surface
 }
@@ -201,7 +411,7 @@ function drawnTree(layer){
 // that only cross its plane outside the garment.
 // A shirt also clears a fitted piece underneath. Those panels can
 // fold back on themselves, so only accept a face turned away from the skin.
-function clearInnerLayers(layers,positions,thickness,indices,near,skin){
+function clearInnerLayers(layers,positions,thickness,indices,near,skin,hangs){
   for(const layer of layers){
     const surface=layer.outward?surfaces.get(layer):null
     if(!surface&&(!skin||!layer.indices?.length))continue
@@ -219,9 +429,11 @@ function clearInnerLayers(layers,positions,thickness,indices,near,skin){
         if(lateral>margin*margin||gap>margin+.006)break
         near[k]=nx;near[k+1]=ny;near[k+2]=nz
         if(gap>margin-.00001)break
-        const depth=margin-gap
+        // Hanging cloth goes straight out over a waistband that leans away
+        // from the body. Following its slope would pile it up on the edge.
+        const level=hangs&&Math.abs(ny)<.5,depth=(margin-gap)/(level?1-ny*ny:1)
         positions[k]+=nx*depth
-        positions[k+1]+=ny*depth
+        if(!level)positions[k+1]+=ny*depth
         positions[k+2]+=nz*depth
       }
     }

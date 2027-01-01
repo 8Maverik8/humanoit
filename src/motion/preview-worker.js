@@ -199,8 +199,8 @@ async function bakeBody(input,fps,stride,keys,identity){
   try{
     const sections=await Promise.all(Array.from({length:parts},(_,i)=>section(i)))
     const {samples,layouts}=joinSections(sections,overlap)
-    // Both solvers read the stitched skin. The pattern scene owns only its
-    // own slots, never the sweater slots. Wait for both before hair contact.
+    // The solvers can start together. Wait for the fitted knit before
+    // projecting a jacket over it, then use the whole outfit for hair.
     let cpu=0,garment=0
     const progress=()=>{
       const fraction=hasPatterns&&sweaters.length?(cpu+garment)/2:hasPatterns?garment:cpu
@@ -220,13 +220,14 @@ async function bakeBody(input,fps,stride,keys,identity){
       }
       return results
     }
+    const knits=knitLoop()
     const [pattern,knit]=await Promise.all([
-      previewCloth(input,samples,layouts,value=>{garment=value;progress()}).then(stats=>{
+      previewCloth(input,samples,layouts,value=>{garment=value;progress()},knits).then(stats=>{
         garment=1
         if(hasPatterns)progress()
         return stats
       }),
-      knitLoop()
+      knits
     ])
     let stats=pattern
     if(knit.length){

@@ -337,6 +337,15 @@ export function clothingWorkspace(ctx){
     // A band can change the thigh collider without changing any rig
     // rotations. Track authored pressure inputs, not transient recovery.
     const bands=fittedBandKeys(ctx.s.wardrobe)
+    // Take hidden pieces off first. A shirt gets its own shape back in the
+    // same update that hides the jacket or replaces its cut in place.
+    for(const item of items){
+      const r=records.get(item.id)
+      if(!r?.instance.group.visible)continue
+      if(item.visible&&(!r.instance.coversShirt||item.pattern?.jacket))continue
+      r.instance.stopInteraction?.()
+      r.instance.group.visible=false
+    }
     for(let i=items.length-1;i>=0;i--){
       const item=items[i]
       let r=records.get(item.id)
@@ -346,10 +355,7 @@ export function clothingWorkspace(ctx){
         if(r)r.instance.group.visible=false
         continue
       }
-      if(!item.visible){
-        if(r?.instance.group.visible){r.instance.stopInteraction?.();r.instance.group.visible=false}
-        continue
-      }
+      if(!item.visible)continue
       if(depth>=0&&i>depth&&r?.instance.group.visible){
         if(r.instance.cloth)layers.push(r.instance.cloth)
         continue

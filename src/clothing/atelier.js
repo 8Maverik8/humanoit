@@ -1,7 +1,7 @@
 import {nightDesigns} from './night.js'
-import {includedAccessories,conflicts,displaces,layerType} from './definitions.js'
+import {includedAccessories,conflicts,displaces,layerSlot,layerType} from './definitions.js'
 import {starter} from '../content/starter.js'
-import {addGarment,createGarment,createWardrobe,editRegion,placeNewLayer,setFabric} from './wardrobe.js'
+import {addGarment,createGarment,createWardrobe,editRegion,moveGarment,placeNewLayer,setFabric} from './wardrobe.js'
 import {sewnPreset,sewnRegions} from './sewn-presets.js'
 import {applySheerKnit} from './stocking-material.js'
 import {dyeNightTights} from './night-hosiery.js'
@@ -76,6 +76,24 @@ export function wearGarmentPreset(state,kind,wearer){
   state.wardrobe.selected=item.id
   showStudio(state.look,kind,findPreset(kind))
   return item
+}
+
+export function addClassicTrousers(s,pattern){
+  const wardrobe=s.wardrobe??=createWardrobe()
+  const current=wardrobe.items.find(i=>i.visible&&i.baseCoverage==='bottom')
+  const material=current?.regions.suiting?.material??current?.regions.whole?.material??
+    {shader:'fineWoven',color:'#38383a',roughness:.81}
+  const physical={weight:260,bend:62,warp:94,weft:90,shear:70,damping:43}
+  const added=addGarment(wardrobe,'custom',{name:'Classic trousers',baseCoverage:'bottom',pattern,regions:{whole:{material,physical}}})
+  // Keep the waistband under both the shirt and its outer jacket.
+  const top=wardrobe.items.findLastIndex(i=>i.visible&&(i.pattern?.shirt||i.pattern?.jacket))
+  if(top>0)moveGarment(wardrobe,added.id,top)
+  // The starter shorts and fitted bottoms use a slot instead of baseCoverage.
+  for(const item of wardrobe.items){
+    if(item!==added&&item.visible&&(item.baseCoverage==='bottom'||layerSlot(item)==='bottom'))item.visible=false
+  }
+  s.look.skirt=false
+  return added
 }
 
 export function addGarmentPreset(state,kind,wearer){

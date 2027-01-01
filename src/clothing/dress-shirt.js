@@ -4,11 +4,11 @@ import {arcSamples,edgeLength,sampleEdge} from './pattern.js'
 import {shirtSettings} from './shirt-settings.js'
 
 // All drafting dimensions are millimetres.
-const clamp=(x,l,h)=>Math.max(l,Math.min(x,h))
-const mix=(a,b,t)=>a+(b-a)*t
-const ramp=(a,b,y)=>clamp((y-a)/(b-a),0,1)
-const smooth=t=>t*t*(3-2*t)
-const round=x=>Math.round(x*10)/10
+export const clamp=(x,l,h)=>Math.max(l,Math.min(x,h))
+export const mix=(a,b,t)=>a+(b-a)*t
+export const ramp=(a,b,y)=>clamp((y-a)/(b-a),0,1)
+export const smooth=t=>t*t*(3-2*t)
+export const round=x=>Math.round(x*10)/10
 
 // Convex girth of the points close to a plane through c with normal n.
 function girth(points,c,n,reach,thick=9){
@@ -98,8 +98,8 @@ export function measureShirt(body,frame){
 
 const placket=17,gap=8,stand=[30,37],cuffHeight=66,forward=28
 // Depth of the shoulder line, from the side of the neck to its tip.
-const ridgeAt=(m,x)=>mix(m.ridge.z,m.edge.z,ramp(m.ridge.x,m.edge.x,Math.abs(x)))
-function dimensions(m,s){
+export const ridgeAt=(m,x)=>mix(m.ridge.z,m.edge.z,ramp(m.ridge.x,m.edge.x,Math.abs(x)))
+export function dimensions(m,s){
   const k=m.scale,N=m.collar+s.collarEase
   const neckX=N*.175,top=m.top+m.slope*(m.ridge.x-neckX),ridge=ridgeAt(m,neckX)
   // The back neckline runs to the nape. Then find how far down the front
@@ -126,11 +126,11 @@ function dimensions(m,s){
 const middle=(placket-gap)/(2*placket)
 const neckline=[['placket',0,middle,1],['frontLeft',8],['yoke',4],['yoke',5],['yoke',6],['yoke',7],
   ['frontRight',8,1,0],['placket',0,0,middle]]
-const dropAt=(d,m,x)=>m.slope*Math.max(0,Math.abs(x)-d.neckX)
+export const dropAt=(d,m,x)=>m.slope*Math.max(0,Math.abs(x)-d.neckX)
 
 // Pair two sewing chains by distance along them. Curved spans are converted
 // through their arc length, and split wherever either side changes edge.
-function sewChains(panels,seams,a,b,extra){
+export function sewChains(panels,seams,a,b,extra){
   const read=chain=>{
     let total=0
     const parts=chain.map(([id,edge,start=0,end=1])=>{
@@ -322,12 +322,11 @@ function bodyRelief({positions:p},m){
   }
 }
 
-// Convert the flat pattern to a shirt that is already closed around the
-// unposed body. The solver keeps this arrangement as its rest shape, so
-// the chest, shoulders and collar need their real volume before draping.
-export function shirtLayout(pattern,body,frame,fit,sections){
-  const s=pattern.shirt,m=measureShirt(body,frame),d=dimensions(m,s),{k}=d
-  const rest={...frame,positions:frame.restPositions??frame.positions,joints:frame.restJoints??frame.joints}
+// The closed cloth around the unposed torso, addressed by draft position.
+// With joined, front and back meet along the whole shoulder line, for a seam
+// that is not covered by a yoke.
+export function torsoBlock(m,d,body,rest,fit,sections,over=6,joined=false){
+  const {k}=d
   const spacious=1+.01*(fit.ease??0),clearance=(fit.offset??3)-3
   const {at}=sections(body,rest,m.waistY*.001,.004)
   const cache=new Map()
@@ -406,7 +405,7 @@ export function shirtLayout(pattern,body,frame,fit,sections){
     const middle=1-smooth(ramp(d.neckX*.85,d.neckX*1.9,Math.abs(x)))
     if(middle){
       const reach=back?d.backNeck:d.frontNeck,end=back?{y:d.top,z:d.nape}:d.pit
-      const a=clamp(total/reach,0,1),b=ramp(reach,F,total)
+      const a=clamp((joined?along:total)/reach,0,1),b=ramp(reach,F,total)
       const flat={y:mix(d.top,end.y,a),z:mix(ridgeAt(m,0),end.z,a)}
       if(b){flat.y=mix(end.y,m.chestY,b);flat.z=mix(end.z,p.z,Math.sin(b*Math.PI/2)**.9)}
       out.y=mix(out.y,flat.y,middle);out.z=mix(out.z,flat.z,middle)
@@ -414,10 +413,20 @@ export function shirtLayout(pattern,body,frame,fit,sections){
     p.copy(out)
     // Shoulder blades and chest can stand proud of that curve. Ease the
     // cloth over them, leaving the neckline and the shoulder ridge alone.
-    const need=sign*(relief(p.x,p.y,back)-p.z)+6*k,t=ramp(.06,.22,f)*(1-middle*(1-ramp(1,1.35,total/(back?d.backNeck:d.frontNeck))))
+    const need=sign*(relief(p.x,p.y,back)-p.z)+over*k,t=ramp(.06,.22,f)*(1-middle*(1-ramp(1,1.35,total/(back?d.backNeck:d.frontNeck))))
     if(need>-6*k)p.z+=sign*t*(need>6*k?need:(need+6*k)**2/(24*k))
     return p
   }
+  return {torso,width}
+}
+
+// Convert the flat pattern to a shirt that is already closed around the
+// unposed body. The solver keeps this arrangement as its rest shape, so
+// the chest, shoulders and collar need their real volume before draping.
+export function shirtLayout(pattern,body,frame,fit,sections){
+  const s=pattern.shirt,m=measureShirt(body,frame),d=dimensions(m,s),{k}=d
+  const rest={...frame,positions:frame.restPositions??frame.positions,joints:frame.restJoints??frame.joints}
+  const {torso}=torsoBlock(m,d,body,rest,fit,sections)
   // Neckline, in the direction of the collar stand.
   const find=id=>pattern.panels.find(p=>p.id===id)
   const line=[]
@@ -590,7 +599,7 @@ export function shirtLayout(pattern,body,frame,fit,sections){
 // Seated, the front of the shirt reaches the crease at the top of the legs
 // and turns onto them. Follow each column of the cloth down to that point,
 // then lay the rest of its length forward along the lap.
-function layOnLap(body,rest,frame,d,m){
+export function layOnLap(body,rest,frame,d,m){
   const k=m.scale,read=name=>new Vector3().fromArray(frame.joints,3*body.jointNames.indexOf(name))
   const forward=new Vector3()
   for(const side of ['_l','_r'])forward.add(read('calf'+side).sub(read('thigh'+side)).normalize().multiplyScalar(.5))
@@ -659,7 +668,7 @@ function layOnLap(body,rest,frame,d,m){
 // are left to the sleeves, which follow their own joints. What the skin does
 // beyond that, above all at a raised or lowered shoulder, moves the cloth
 // over it by the same amount.
-function torsoPose(body,rest,frame,m){
+export function torsoPose(body,rest,frame,m){
   const read=(f,name)=>new Vector3().fromArray(f.joints,3*body.jointNames.indexOf(name))
   const has=name=>body.jointNames.includes(name)
   const basis=(f,left,right,from,to)=>{
@@ -820,7 +829,7 @@ function partSleeves(mesh,body,frame){
     for(let k=0;k<3;k++){c[k]/=c[3];c[4+k]/=length}
   }
   const p=mesh.positions,{map,groups}=weld(mesh)
-  const isArm=i=>/^(sleeve|cuff)/.test(mesh.groups[mesh.panelIds[i]].id)
+  const isArm=i=>/^(sleeve|cuff|underSleeve)/.test(mesh.groups[mesh.panelIds[i]].id)
   const nearest=(points,i)=>{
     let best=(.09*scale)**2,hit=null
     for(const c of points){

@@ -96,7 +96,7 @@ export function prepareLibrary(ctx){
       try{apply()}catch(error){ctx.error(error)}
     }
   }
-  function connect(card,recipe,key=card){
+  function connect(card,recipe,key=card,profileOnly=false){
     const apply=card.onclick
     // Filters and failed edits can rebuild a card while it waits. Keep
     // the original action, but move its indicator to the replacement.
@@ -108,7 +108,6 @@ export function prepareLibrary(ctx){
     }
     let timer,prepare
     if(recipe){
-      const profile=profileView(card)
       prepare=()=>{
         const items=recipe().items.filter(item=>item.visible)
         const fresh=unprepared(items,ctx.s.wardrobe?.items)
@@ -126,9 +125,15 @@ export function prepareLibrary(ctx){
         }
         return Promise.all([fitting,shaders])
       }
+    }
+    // Sewn pieces have a second photograph too. Their pattern depends on
+    // the wearer's measurements, so draft them only on an explicit click.
+    if(recipe||profileOnly){
+      const profile=profileView(card)
       const warm=()=>{
         clearTimeout(timer)
         profile.show()
+        if(!prepare)return
         timer=setTimeout(()=>{
           if(queue.length||!card.isConnected||!open()||ctx.loading)return
           try{prepare().catch(()=>{})}catch{}

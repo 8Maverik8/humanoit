@@ -53,6 +53,7 @@ export async function sittingSection(input){
       if(g.cloth)layers.push(g.cloth)
       for(const mesh of g.group.children)meshes.push({mesh,id:item.id})
     }
+    for(const g of instances.values())g.preparePlayback?.(frame.joints)
     return {frame,meshes}
   }
   // Bind the skirt to a consistent lap, even when starting at a heel lift.

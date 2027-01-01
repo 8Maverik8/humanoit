@@ -60,6 +60,7 @@ test('starter IDs and the independently versioned Humanoit library stay consiste
   const ids=new Set(starter.garments.map(g=>g.id))
   assert.ok(ids.has('motoJacket'))
   assert.ok(ids.has('dressShirt'))
+  assert.ok(ids.has('suitJacket'))
   assert.equal(ids.size,starter.garments.length)
   assert.deepEqual(starter.bodies[0].outfit,['sandShorts','sandTop'])
   for(const body of starter.bodies){
