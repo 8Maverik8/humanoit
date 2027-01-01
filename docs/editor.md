@@ -129,7 +129,7 @@ On a character using the installed character package, open **Hands → Shape →
 4. In **Hand surface**, enable **Detailed skin** and adjust knuckle contours, tendon response, veins and local warmth. Check the result in Full, then turn the hand and flex the fingers to distinguish silhouette changes from reflections.
 5. After changing the pose or free edge, use **Hands → Measure → Check nail overlap**. This checks raised plates against one another and the character's skin, excluding each plate's own finger. It reports intersections in the current pose and leaves the geometry unchanged.
 
-**Save current** in the hand library stores a reusable identity on this site. Use **Save project** to keep the arms, camera, light rig and complexion with the hands. Choose Soft Porcelain in **Style → Skin → Library** to download the skin.
+**Save current** in the hand library stores a reusable identity in the [Projects folder](library.md), or on this site without one. Use **Save project** to keep the arms, camera, light rig and complexion with the hands. Choose Soft Porcelain in **Style → Skin → Library** to download the skin.
 
 ## Check a pose for contact
 
@@ -197,6 +197,8 @@ To match a photo, work on the fringe separately or keep a style in your projects
 3. Open **Animation → Library**, play **Idle**, then pause. Choose **Keep this frame** to save the pose with the character. During a preview, <kbd>Space</kbd> toggles playback and <kbd>Esc</kbd> restores the previous pose.
 
 To make a clip from a sentence, see [Make a motion from a prompt](prompted-motion.md).
+
+To keep the current layers when adding a garment, hold <kbd>Shift</kbd> and click its Library card. Try a **Foldover sweater** over the **Sand** top. Check the fit in **Outfit** as bulky pieces may still overlap when the arms move.
 
 **Dynamic** plays a five-second standing loop. Humanoit caches the preview in this browser. Click again to resume it or <kbd>Shift</kbd>-click to compute a fresh loop. Changing the dye can reuse a bake. A change to the fit or baked shading can require a new one.
 
@@ -286,3 +288,10 @@ Import local photographs or HDR/EXR panoramas, adjust lighting and camera calibr
 ## Optional synthetic viewport comparison
 
 Open the editor URL with `?syntheticComparison=1` (or append `&syntheticComparison=1` to existing parameters). The **Synthetic comparison** button opens an opt-in split view with a deterministic color treatment, not a quality enhancement. Select **Compare**, adjust the strength or Original/Treated split, and optionally follow settled viewport changes. Camera or pose changes immediately discard the old comparison; **Original** or Esc stops it. Removing the query parameter restores the normal editor. The feature only reads pixels from the current viewport canvas; it does not alter the project, textures, render pipeline or exports.
+
+
+## Experimental external pressure
+
+In **Dynamics → Probe**, enabling **Show probe** reveals **Probe transparency**. 0% is solid, 100% is hidden; the probe still indents the surface. Transparency is visual-only.
+
+Open **Dynamics → Pressure** and enable external pressure, then adjust 0–20 PSI. This session-only preview blends estimated tissue thickness and existing regional softness using skinning weights. A saturating pressure-to-strain curve moves skin inward along normals, limited to 25 mm. The readout shows peak and mean indentation. Pressure persists across editor tabs, body and pose edits, and live or cached animation. Disable it on the Pressure page, or temporarily suspend it with the Dynamics checkbox. Reset Dynamics, Reset all, or opening a different project clears the preview. It is applied to the current posed surface after the normal solve or cache decode, never to the authored geometry or animation bake. Clothing and other attachments are not simulated under this additional load. This is not a collision solver or a calibrated tissue model: it does not know the shape of internal bones or preserve tissue volume. Real pressure behavior and clothing contact are not validated by this experiment.

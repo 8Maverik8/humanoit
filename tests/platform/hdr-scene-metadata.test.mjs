@@ -109,6 +109,8 @@ test('standalone HDR seeds scene, project bundle overrides defaults on reopen, e
   // are rewritten on normal edits or project save.
   state.look.sceneBackground.brightness=112
   state.look.sceneBackground.pitch=-8
+  state.look.sceneBackground.hdriShadowQuality='low'
+  state.look.sceneBackground.hdriShadowResolution=2048
   state.camera.fov=45
   await setBackground(ctx,{mode:'panorama',id:fresh.id,rotation:12})
   assert.equal(state.look.sceneBackground.brightness,112);assert.equal(state.camera.fov,45)
@@ -120,6 +122,8 @@ test('standalone HDR seeds scene, project bundle overrides defaults on reopen, e
   await restoreBackground(ctx)
   assert.equal(ctx.s.look.sceneBackground.brightness,112)
   assert.equal(ctx.s.look.sceneBackground.pitch,-8)
+  assert.equal(ctx.s.look.sceneBackground.hdriShadowQuality,'low')
+  assert.equal(ctx.s.look.sceneBackground.hdriShadowResolution,2048)
   assert.equal(ctx.s.look.light,'none');assert.equal(ctx.s.look.keyPower,143)
   assert.equal(ctx.s.look.sceneRigPreset,'softbox')
   const switchCtx={...ctx,s:structuredClone(ctx.s)}
@@ -157,6 +161,8 @@ test('standalone HDR seeds scene, project bundle overrides defaults on reopen, e
   const exported=await exportCalibratedHdr(ctx)
   assert.equal(exported.name,'road.calibrated.hdr')
   assert.equal(readEmbeddedHdrScene(exported.bytes).settings.brightness,112)
+  assert.equal(readEmbeddedHdrScene(exported.bytes).settings.hdriShadowResolution,2048)
+  assert.equal(readEmbeddedHdrScene(exported.bytes).settings.hdriShadowQuality,'low')
   assert.equal(readEmbeddedHdrScene(exported.bytes).fov,45)
   assert.equal(readEmbeddedHdrScene(exported.bytes).metadata.title,record.metadata.title)
   assert.deepEqual(await getAsset(fresh.id),originalBytes)
@@ -177,6 +183,8 @@ test('standalone HDR seeds scene, project bundle overrides defaults on reopen, e
   const embedded=readEmbeddedHdrScene(libraryScene.bytes)
   assert.equal(embedded.version,1);assert.equal(embedded.metadata.title,'Road at sunset')
   assert.equal(embedded.settings.brightness,112)
+  assert.equal(embedded.settings.hdriShadowQuality,'low')
+  assert.equal(embedded.settings.hdriShadowResolution,2048)
   assert.equal(embedded.fov,45)
   assert.equal(embedded.settings.environmentResolution,undefined)
   assert.ok((await listBackgrounds()).some(row=>row.id===libraryScene.asset.id))

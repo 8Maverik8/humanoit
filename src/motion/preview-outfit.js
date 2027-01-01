@@ -1,3 +1,5 @@
+import {opaqueJacket} from '../clothing/jacket-settings.js'
+
 // The live preview and stored motion must agree on which cuts can touch
 // the portrait. Imported geometry may include a hood or a mask.
 export const usesPortrait=items=>items.some(item=>['custom','sunveil','glasses','beanie','projectGarment'].includes(item.type))
@@ -17,6 +19,8 @@ export function motionOutfit(items,template){
     const stocking=item.type==='stocking'
     if(!item.regions||item.type==='sunveil'||streamed&&!stocking)return item
     const {name,region,regions,drape,authoredDrape,...cut}=item
+    // Only opaque coats let the playback mesh hide the covered shirt.
+    if(item.pattern?.jacket)cut.opaque=opaqueJacket(item)
     // These knobs govern future pulls. Retain damageBake, even for a
     // partial run, because its vertex mask is captured in the layout.
     if(stocking)delete cut.damageProfile

@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {request} from 'node:http'
-import {mkdtemp,readFile,rm,stat} from 'node:fs/promises'
+import {mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createCompanion} from '../../companion/server.mjs'
 import {pairing} from '../../companion/pairing.mjs'
+import {metahumanDecoder} from '../../services/metahuman-decoder.mjs'
+import {decoderRoute,decompressRoute} from '../../services/decoder-catalog.mjs'
 
 const editor='https://example.test',preview='http://127.0.0.1:5850'
 const nonce=randomUUID()
@@ -81,6 +83,64 @@ test('preflight is limited to known editor methods and headers',async t=>{
   assert.equal((await preflight({'access-control-request-method':'GET'})).status,403)
   assert.equal((await preflight({'access-control-request-headers':'x-humanoit-approval'})).status,403)
   assert.equal((await send('/v1/approve',options,'OPTIONS')).status,404)
+})
+
+test('the decoder routes need an approved and permitted editor and name no files',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'companion-oodle-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  await writeFile(join(dir,'humanoit-oodle'),'not a library')
+  const decoder=metahumanDecoder({folder:dir,temp:dir,platform:'darwin',arch:'arm64',python:async()=>assert.fail()})
+  const {send,pair,challenge,approve,local}=await fixture(t,(req,res)=>decoder(req,res,()=>res.writeHead(404).end()))
+  const type={'content-type':'application/octet-stream'}
+  assert.equal((await send(decoderRoute)).status,401)
+  assert.equal((await send(decompressRoute,type,'POST','HMD1')).status,401)
+  const preflight=await send(decompressRoute,{'access-control-request-method':'POST',
+    'access-control-request-headers':'authorization, content-type'},'OPTIONS')
+  assert.equal(preflight.status,204)
+  const auth=await pair(await challenge())
+  assert.equal((await send(decoderRoute,auth)).status,403)
+  const {request:asked}=await (await send('/v1/permission',{...auth,'x-humanoit':'decoder'},'POST')).json()
+  const html=await (await fetch(local+'/allow?request='+asked)).text()
+  assert.equal((await approve(html.match(/'X-Humanoit-Approval':'([\w-]+)'/)[1])).status,204)
+  for(const headers of [{origin:editor+'.other'},{origin:'null'}]){
+    assert.equal((await send(decoderRoute,{...auth,...headers})).status,403)
+    assert.equal((await send(decompressRoute,{...auth,...type,...headers},'POST','HMD1')).status,403)
+  }
+  assert.equal((await send(decoderRoute,{...auth,origin:preview})).status,401)
+  assert.equal((await fetch(local+decoderRoute,{headers:auth})).status,403)
+  const aliased=await new Promise((resolve,reject)=>request(local+decoderRoute,{headers:{origin:editor,...auth,host:'aliased.test'}},
+    res=>{res.resume();resolve(res.statusCode)}).on('error',reject).end())
+  assert.equal(aliased,403)
+  const answer=await send(decoderRoute,auth)
+  assert.equal(answer.headers.get('access-control-allow-origin'),editor)
+  assert.equal(await answer.text(),'{"available":false,"reason":"library"}')
+  const invalid=await send(decompressRoute,{...auth,...type},'POST','HMD1')
+  assert.equal(invalid.status,400)
+  assert.equal(await invalid.text(),'{"error":"Invalid decompression request."}')
+})
+
+test('the library route takes a file only from an approved and permitted editor',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'companion-library-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const folder=join(dir,'Oodle'),library='/api/metahuman/library'
+  const decoder=metahumanDecoder({folder,platform:'darwin',arch:'arm64',python:async()=>assert.fail()})
+  const {send,pair,challenge,approve,local}=await fixture(t,(req,res)=>decoder(req,res,()=>res.writeHead(404).end()))
+  const type={'content-type':'application/octet-stream'}
+  assert.equal((await send(library,type,'POST','file')).status,401)
+  const preflight=await send(library,{'access-control-request-method':'POST',
+    'access-control-request-headers':'authorization, content-type'},'OPTIONS')
+  assert.equal(preflight.status,204)
+  const auth=await pair(await challenge())
+  assert.equal((await send(library,{...auth,...type},'POST','file')).status,403)
+  const {request:asked}=await (await send('/v1/permission',{...auth,'x-humanoit':'decoder'},'POST')).json()
+  const html=await (await fetch(local+'/allow?request='+asked)).text()
+  assert.equal((await approve(html.match(/'X-Humanoit-Approval':'([\w-]+)'/)[1])).status,204)
+  assert.equal((await send(library,{...auth,...type,origin:editor+'.other'},'POST','file')).status,403)
+  // The request reaches the service, which takes only the pinned file.
+  const answer=await send(library,{...auth,...type},'POST','not the library')
+  assert.equal(answer.status,422)
+  assert.equal(answer.headers.get('access-control-allow-origin'),editor)
+  await assert.rejects(stat(folder),{code:'ENOENT'})
 })
 
 test('one-use approval binds a revocable token to exactly one editor',async t=>{

@@ -6,6 +6,7 @@ import {createDynamics} from '../dynamics/engine.js'
 import {createLayer,garmentStack} from '../clothing/layers.js'
 import {prepareContacts} from '../clothing/contact.js'
 import {encodePreview} from './preview-encode.js'
+import {previewContactPlan} from './preview-layer-contact.js'
 
 export async function bake({body,model,state,items,template,fit,cuff,db,start,end,fps,warm,overlap}){
   const clip=await loadRoutine(template,undefined,db.raw)
@@ -24,7 +25,7 @@ export async function bake({body,model,state,items,template,fit,cuff,db,start,en
 
   // Waistband anchors supply pressure during the body solve. Free vertices
   // will be replaced by NeDO after all sections are joined.
-  const garments=items.slice().reverse()
+  const garments=items.slice().reverse(),{deferred}=previewContactPlan(items)
   // Run in order including the preceding settle and overlap samples.
   const first=start-warm-overlap,motion={contactFps:fps}
   for(let i=first;i<end;i++){
@@ -39,9 +40,11 @@ export async function bake({body,model,state,items,template,fit,cuff,db,start,en
         g=createLayer(body,item,frame,layers.length,()=>model)
         instances.set(item.id,g)
       }
-      g.update(frame,item,i===first?0:1/fps,'',layers,null,null,registry)
+      const later=deferred.has(item.id)
+      g.update(frame,item,i===first?0:1/fps,'',layers,null,null,later?undefined:registry)
       register(g,item)
-      for(const mesh of g.group.children)meshes.push({mesh,id:item.id})
+      const contactRest=later?g.contactRest:undefined
+      for(const mesh of g.group.children)meshes.push({mesh,id:item.id,contactRest})
     }
     self.postMessage({step:true})
     if(i<start-overlap)continue

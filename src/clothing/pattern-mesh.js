@@ -4,6 +4,8 @@ import {pleatedMesh} from './pattern-pleats.js'
 import {gatherSeams} from './pattern-gathers.js'
 import {joinSleeves} from './pattern-sleeve.js'
 import {finishTrousers} from './trousers.js'
+import {jacketClearance,jacketFolds} from './suit-jacket.js'
+import {stitchedEdges} from './topstitch.js'
 import {bindButtons} from './pattern-buttons.js'
 import {armClearance,finishShirt} from './dress-shirt.js'
 import {seamTable} from './pattern-weld.js'
@@ -261,7 +263,9 @@ export function meshPattern(pattern,options={}){
   const {refs,pairs,gathers}=boundaries(pattern),arrange=arrangement(pattern,options)
   const draft=[]
   const tackPoints=[...(pattern.tacks??[]).flatMap(({a,b})=>[a,b]),...pattern.buttons??[]],vertices=new Map()
-  const topstitch=pattern.shirt?[]:null
+  const topstitch=pattern.shirt||pattern.jacket?[]:null
+  const folds=pattern.jacket&&options.frame?.joints&&options.body?jacketFolds(pattern,options.body,options.frame):null,turned=[]
+  if(folds)tackPoints.push(...folds.marks)
   const pinnedElastic=new Set()
   const positions=[],rest=[],uv=[],indices=[],pins=new Set(),elastic=[],groups=[],panelIds=[]
   for(const [index,panel] of pattern.panels.entries()){
@@ -301,18 +305,22 @@ export function meshPattern(pattern,options={}){
     const p0=project(points[0]),p1=project({x:points[0].x,y:points[0].y+1})
     const metres=Math.hypot(p1.u-p0.u,p1.v-p0.v)
     const hems=skirt?hemBins(points,boundary):null
-    // Follow the two turned edges of the placket and cuffs in the flat
-    // pattern. Grain rotation and a moving sleeve must not move the thread.
-    const trim=topstitch&&panel.points.length===4&&['placket','cuffLeft','cuffRight'].includes(panel.id)
-    const first=panel.id==='placket'?1:0
-    const inset=(pt,i)=>{
-      const a=panel.points[i],b=panel.points[(i+1)%4]
-      return Math.abs(cross(a,b,pt))/Math.max(.001,Math.hypot(b.x-a.x,b.y-a.y))
+    // Follow the turned edges of a placket, cuff or lapel in the flat pattern.
+    // Grain rotation and a moving sleeve must not move the thread.
+    const trim=topstitch&&stitchedEdges(pattern,panel),turnedEdges=[]
+    for(const i of trim??[]){
+      const marks=[...edges.find(e=>e.edge===i).marks].sort(([a],[b])=>a-b).map(([,id])=>points[id-offset])
+      for(let k=1;k<marks.length;k++)turnedEdges.push([marks[k-1],marks[k]])
     }
+    const inset=pt=>Math.sqrt(Math.min(...turnedEdges.map(([a,b])=>{
+      const x=b.x-a.x,y=b.y-a.y,t=Math.max(0,Math.min(1,((pt.x-a.x)*x+(pt.y-a.y)*y)/(x*x+y*y||1)))
+      return (pt.x-a.x-t*x)**2+(pt.y-a.y-t*y)**2
+    })))
     for(const pt of points){
-      if(topstitch)topstitch.push(trim ? .001*Math.min(inset(pt,first),inset(pt,first+2)):1)
+      if(topstitch)topstitch.push(trim ? .001*inset(pt):1)
       const {x,y,z,u,v}=project(pt)
       positions.push(x,y,z);rest.push(u,v);panelIds.push(index)
+      if(folds)turned.push(folds.turned(panel,pt))
       if(skirt){
         let hem=pt.y
         for(const j of hems(pt.x)){
@@ -353,6 +361,12 @@ export function meshPattern(pattern,options={}){
     if(positions!==frame.positions){frame={...frame,positions};mesh.armRoom=true}
     finishShirt(mesh,{body,frame})
   }
-  mesh.anchors=attachAnchors(mesh,body,frame)
+  if(pattern.jacket&&frame?.joints&&body){
+    frame={...frame,positions:jacketClearance(body,frame)}
+    mesh.jacket=mesh.armRoom=true
+    mesh.turned=Uint8Array.from(turned)
+    finishShirt(mesh,{body,frame})
+  }
+  mesh.anchors=attachAnchors(mesh,body,frame,options.frame)
   return mesh
 }

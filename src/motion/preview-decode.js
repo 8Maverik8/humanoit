@@ -8,6 +8,7 @@ import {layerLightTrack} from '../clothing/layer-light.js'
 import {validFan} from './preview-fan.js'
 import {knitLength,samePreviewLayout} from './preview-layout.js'
 import {seamNormals} from '../clothing/own-skin.js'
+import {shadeShoulders} from '../clothing/jacket-shading.js'
 
 function mix(out,a,b,t){
   if(!t){out.set(a);return}
@@ -147,13 +148,14 @@ export function previewDecoder(body,samples,layouts,stride,track,first=0,items){
       if(knit)mix(knit,a.knit,boundary.knit,t)
     }
     out.bounds=layout.meshes.map((_,j)=>envelope(a.positions[j+6],last.positions[j+6],t))
-    out.shading=layout.meshes.map(({index,count,id},j)=>{
+    out.shading=layout.meshes.map(({index,count,id,shoulderJoins},j)=>{
       const dst=take(count*3)
       if(hidden?.includes(id)){
         ;(out.deferred??=[]).push(j)
         return dst
       }
       normals(positions[j+6],index,dst)
+      shadeShoulders(dst,shoulderJoins)
       const skin=items?.find(item=>item.id===id)?.geometry?.skin
       if(skin)seamNormals(skin,dst)
       return dst

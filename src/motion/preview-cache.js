@@ -2,12 +2,14 @@ import {Box3,Sphere} from 'three'
 import {normals} from '../math/mesh.js'
 import {previewSurfaceMesh} from '../clothing/preview-geometry.js'
 import {BufferAttribute,BufferGeometry,Group,Mesh,DynamicDrawUsage} from 'three'
+import {stitchedPanel} from '../clothing/topstitch.js'
 import {createGarmentMaterial,updateGarmentMaterial} from '../clothing/shader.js'
 import {nightDesigns} from '../clothing/night.js'
 import {bindTears} from '../clothing/tear-render.js'
 import {damageRun} from '../clothing/knit-damage.js'
 import {createPatch} from '../dynamics/refine.js'
 import {seamNormals} from '../clothing/own-skin.js'
+import {shadeShoulders} from '../clothing/jacket-shading.js'
 
 const byteChannels=['contact','supportA','supportB','fan','layerShadow']
 
@@ -16,6 +18,7 @@ function garmentGroup(items,descriptions){
   for(const desc of descriptions){
     const item=items.find(i=>i.id===desc.id)
     const g=new BufferGeometry()
+    if(desc.shoulderJoins)g.userData.shoulderJoins=desc.shoulderJoins
     g.setIndex(new BufferAttribute(desc.index,1))
     for(const {start,count,materialIndex} of desc.groups)g.addGroup(start,count,materialIndex)
     for(const [key,a] of Object.entries(desc.attributes))g.setAttribute(key,new BufferAttribute(a.array,a.itemSize))
@@ -23,7 +26,7 @@ function garmentGroup(items,descriptions){
     if(desc.waleIndices)for(const key of ['waleStrain','knitMagnitude'])
       g.setAttribute(key,new BufferAttribute(new Float32Array(desc.count),1).setUsage(DynamicDrawUsage))
     const materials=desc.regions.map(region=>createGarmentMaterial((item.regions[region]??item.regions.whole).material,
-      {region,type:item.type,topstitch:!!item.pattern?.shirt&&['placket','cuffLeft','cuffRight'].includes(region),pleated:!!desc.attributes.pleatGrain,legOpacity:item.regions.leg?.material.opacity}))
+      {region,type:item.type,topstitch:stitchedPanel(item.pattern,region),pleated:!!desc.attributes.pleatGrain,legOpacity:item.regions.leg?.material.opacity}))
     const mesh=new Mesh(g,materials)
     if(desc.tearIds&&item.damageBake){
       const active=new Set(desc.tearIds)
@@ -190,6 +193,7 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
         Object.defineProperty(a.normal,'array',{configurable:true,enumerable:true,
           get(){
             normals(a.position.array,g.index.array,data)
+            shadeShoulders(data,g.userData.shoulderJoins)
             const skin=items.find(i=>i.id===mesh.userData.previewGarmentId)?.geometry?.skin
             if(skin)seamNormals(skin,data)
             this.array=data

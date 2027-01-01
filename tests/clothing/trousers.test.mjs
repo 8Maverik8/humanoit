@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {draftTrousers,measureTrousers,shoeClearance,trouserFits} from '../../src/clothing/trousers.js'
 import {normalizePattern,meshPattern,edgeLength} from '../../src/clothing/pattern.js'
 import {createGarment,packWardrobe,normalizeWardrobe} from '../../src/clothing/wardrobe.js'
+import {addClassicTrousers,addGarmentPreset} from '../../src/clothing/atelier.js'
 import {weld} from '../../src/clothing/pattern-weld.js'
 
 // Synthetic wearer, millimetres. No avatar tables or private geometry.
@@ -40,6 +41,17 @@ function mannequin(scale=1){
   const frame={positions:p,restPositions:p.slice(),joints,restJoints:joints,stature:180*scale,tapes:{waist}}
   return {body:{jointNames},frame}
 }
+
+test('drafted trousers replace starter shorts and earlier trousers without removing hosiery',()=>{
+  const {body,frame}=mannequin(),s={look:{}}
+  const tights=addGarmentPreset(s,'tights'),shorts=addGarmentPreset(s,'sandShorts')
+  const first=addClassicTrousers(s,draftTrousers(body,frame))
+  assert.deepEqual([shorts.visible,tights.visible,first.visible],[false,true,true])
+  const second=addClassicTrousers(s,draftTrousers(body,frame))
+  assert.deepEqual([shorts.visible,tights.visible,first.visible,second.visible],[false,true,false,true])
+  assert.equal(s.wardrobe.selected,second.id)
+  assert.equal(s.wardrobe.items.length,4)
+})
 
 test('trouser sizing comes from the wearer and survives pose edits',()=>{
   const {body,frame}=mannequin(),short=mannequin(.85)

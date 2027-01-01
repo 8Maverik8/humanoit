@@ -152,7 +152,8 @@ export function clothingMask({garment,fitted,model,headVertices,poses}){
           if(!(seen>0))continue
           // Cloth cannot be hit by its own ray, so it covers from the skin on.
           if(clothTree.raycastFirst(cast(p,view,0),DoubleSide)||bodyTree.raycastFirst(cast(p,view,1e-4),DoubleSide))continue
-          if(poke??=pokes()){net[f]-=seen;continue}
+          poke??=pokes()
+          if(poke){net[f]-=seen;continue}
           back.copy(view).negate()
           const lining=clothTree.raycastFirst(cast(p,back,1e-5),DoubleSide,0,depth)
           if(lining&&clothNormal(lining.faceIndex,n).dot(view)>0){net[f]-=seen;continue}

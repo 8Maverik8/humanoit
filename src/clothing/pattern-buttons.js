@@ -54,7 +54,10 @@ export function bindButtons(pattern,mesh,vertices){
       // The change of position per metre up the panel, weighted by area.
       if(Math.abs(area)>1e-12)faces.push([i,j,l,-d*Math.sign(area),a*Math.sign(area)])
     }
-    return {index,radius:(b.size??11)*.0005,faces}
+    const flush=pattern.jacket&&/^(sleeve|underSleeve)(Left|Right)(-|$)/.test(b.panel)
+    const front=pattern.jacket&&/^front(Left|Right)(-|$)/.test(b.panel)
+    const support=front?[...new Set(faces.flatMap(f=>f.slice(0,3)))]:null
+    return {index,radius:(b.size??11)*.0005,faces,...(flush&&{flush:true}),...(support&&{support})}
   })
   const start=indices.length
   // Display groups count four faces per physical triangle.
@@ -72,7 +75,7 @@ export function buttonMesh(buttons,offset){
 
 export function placeButtons(buttons,p,out,thickness,hidden){
   let k=0
-  for(const {index,radius:full,faces} of buttons){
+  for(const {index,radius:full,faces,flush,support} of buttons){
     const radius=hidden?.(index)?0:full
     let nx=0,ny=0,nz=0,ux=0,uy=0,uz=0
     for(const [i,j,l,s,t] of faces){
@@ -87,7 +90,18 @@ export function placeButtons(buttons,p,out,thickness,hidden){
     const u=Math.hypot(ux,uy,uz)||1
     ux/=u;uy/=u;uz/=u
     const rx=uy*nz-uz*ny,ry=uz*nx-ux*nz,rz=ux*ny-uy*nx
-    const lift=radius&&thickness/2+shank*.001,q=template.points
+    // Decorative cuff buttons have no buttonhole or thread shank. Seat
+    // their back edge in the cloth so the curved sleeve meets the rim.
+    let lift=radius&&(flush?-.05*radius:thickness/2+shank*.001)
+    // A closed front pulls the tack into a dimple when the wearer bends.
+    // Set the rigid button on the cloth around the tack. Stop each spoke
+    // at the rim and ignore any other fold lying over this one.
+    if(radius&&support)for(const i of support){
+      const x=p[3*i]-p[3*index],y=p[3*i+1]-p[3*index+1],z=p[3*i+2]-p[3*index+2]
+      const rise=(x*nx+y*ny+z*nz)*radius/Math.max(radius,Math.hypot(x,y,z))
+      lift=Math.max(lift,Math.min(radius*.5,rise+thickness*.5))
+    }
+    const q=template.points
     for(let i=0;i<q.length;i+=3){
       const x=q[i]*radius,y=q[i+1]*radius,z=q[i+2]*radius+lift
       out[k++]=p[3*index]+x*rx+y*ux+z*nx

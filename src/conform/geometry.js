@@ -214,6 +214,13 @@ export function readGLB(bytes,{scan=false}={}){
   const uv=!scan&&prim.attributes.TEXCOORD_0!=null?values(prim.attributes.TEXCOORD_0,2):new Float32Array(0)
   const triangles=prim.indices!=null?values(prim.indices,1,'index'):Uint32Array.from({length:positions.length/3},(_,i)=>i)
   valid(triangles.length%3===0,'Incomplete triangle in GLB.')
+  // Baking a reflection into the positions also reverses the front face.
+  // Skinned positions above follow the joints instead of the mesh matrix.
+  if(!sets.length&&m.determinant()<0)for(let j=0;j<triangles.length;j+=3){
+    const b=triangles[j+1]
+    triangles[j+1]=triangles[j+2]
+    triangles[j+2]=b
+  }
   const tex=scan?new Int32Array(0):uv.length?Int32Array.from(triangles):new Int32Array(triangles.length).fill(-1)
   const joints=new Map()
   if(skin)for(const j of skin.joints){

@@ -4,6 +4,7 @@ import {link,lstat,mkdir,open,readdir,rename,unlink,writeFile} from 'node:fs/pro
 import {join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {humanoitPaths} from './humanoit-home.mjs'
+import {libraryRoute} from './library.mjs'
 import {unzipSync} from 'fflate'
 
 import {validateGlb,validAsset,valid,validate,thumbnail,limit,projectArchiveLimit,extensions,problem,conflict} from '../src/platform/project-file.js'
@@ -165,13 +166,16 @@ async function save(dir,file,expected,bytes,revisions){
 
 export function projectMiddleware(dir=humanoitPaths().projects){
   const revisions=projectRevisions(dir)
+  const library=libraryRoute(dir,!process.env.HUMANOIT_PROJECTS&&dir===humanoitPaths().projects)
   return async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
     const json=(value,status=200)=>{
+      // Text first: a value which cannot be written must fail before the headers.
+      const body=JSON.stringify(value)
       res.writeHead(status,{'Content-Type':'application/json'})
-      res.end(JSON.stringify(value))
+      res.end(body)
     }
     try{
       const {host,origin}=req.headers
@@ -191,6 +195,8 @@ export function projectMiddleware(dir=humanoitPaths().projects){
         res.setHeader('Content-Type',preview?'image/jpeg':'application/octet-stream')
         return res.end(result)
       }
+      // It answers its own errors: a missing disk must not read as a missing project.
+      if(url.pathname==='/library')return json(await library(req,url.searchParams))
       if(url.pathname!=='/')throw problem(404,'Unknown project request.')
       const listing=req.method==='GET'&&file===null&&!preview
       const exporting=req.method==='POST'&&file?.toLowerCase().endsWith('.glb')&&validAsset(file)

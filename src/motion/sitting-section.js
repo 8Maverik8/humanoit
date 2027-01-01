@@ -37,7 +37,8 @@ export async function sittingSection(input){
   let motion
   function dress(time,reset){
     const pose=sample(time,reset)
-    const tools=cached?null:{...state.controls,...prepareContacts({items},layerFor,model),cuff,contactTime:time*1000}
+    const tools=cached?null:{...state.controls,...prepareContacts({items},layerFor,model),cuff,contactTime:time*1000,
+      fixedContactLayout:!!take}
     // The captured feet already contain their own support and pressure.
     // The standing stance pass would put them back on the floor.
     if(reset)sim.reset()
@@ -55,6 +56,7 @@ export async function sittingSection(input){
       register(g,item)
       for(const mesh of g.group.children)meshes.push({mesh,id:item.id})
     }
+    for(const g of instances.values())g.preparePlayback?.(frame.joints)
     return {frame,meshes}
   }
   // Bind the skirt to a consistent lap, even when starting at a heel lift.

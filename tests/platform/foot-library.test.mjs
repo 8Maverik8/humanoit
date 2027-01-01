@@ -1,8 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {library} from './digit-store.mjs'
-import {captureFeet} from '../../src/extremities/foot-presets.js'
-import {saveFeet,listFeet,renameFeet,deleteFeet} from '../../src/platform/foot-library.js'
+import {captureFeet,validateFeet} from '../../src/extremities/foot-presets.js'
+import {digitLibrary} from '../../src/platform/digit-library.js'
+
+// Without a Projects folder the presets stay in the browser.
+const {save:saveFeet,list:listFeet,rename:renameFeet,remove:deleteFeet}=digitLibrary('foot',validateFeet,()=>null)
 
 const sample=()=>captureFeet({engine:'epic',digits:{left:{bigtoeLength:5},right:{bigtoeLength:-5}},look:{}})
 

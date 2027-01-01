@@ -144,7 +144,7 @@ export function createFloor(renderer,scene,{closeUp=false,key}={}) {
   floor.rotation.x=-Math.PI/2;floor.position.y=closeUp?0:-.0015;floor.renderOrder=-2;scene.add(floor)
   const offset=floor.position.y
   const bounds=new T.Box3(),temp=new T.Box3()
-  function refresh(geometry,group,preview) {
+  function refresh(geometry,group,preview,photoGroundLevel) {
     caster.geometry=geometry
     const shoes=group?footwear(group,preview):[]
     while(sourceScene.children.length>shoes.length+1)sourceScene.remove(sourceScene.children.at(-1))
@@ -163,6 +163,9 @@ export function createFloor(renderer,scene,{closeUp=false,key}={}) {
       bounds.union(temp.setFromBufferAttribute(shoe.attributes.position))
       ground=Math.min(ground,bounds.min.y-Math.max(0,geometry.boundingBox.min.y))
     }
+    // The photographic ground is explicitly calibrated by the user. The
+    // independent contact mask must receive and attenuate at that same Y.
+    if(Number.isFinite(photoGroundLevel))ground=photoGroundLevel
     // Move only the contact plane and its projection, never the rig.
     floor.position.y=ground+offset
     sourceScene.position.y=-ground

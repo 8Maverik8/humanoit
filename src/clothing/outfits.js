@@ -1,4 +1,4 @@
-import {isTop,conflicts,garmentSlot} from './definitions.js'
+import {isTop,conflicts,displaces,garmentSlot} from './definitions.js'
 import {normalizeWardrobe} from './wardrobe.js'
 
 // The outfit owns only the editable clothing stack. Preserve the character,
@@ -15,7 +15,7 @@ export function changeTop(wardrobe,id){
   const top=wardrobe.items.find(i=>i.id===id)
   if(!top||!isTop(top))throw Error('Select a tailored top.')
   for(const item of wardrobe.items){
-    if(garmentSlot(item.type)===garmentSlot(top.type)||conflicts(top.type,item.type))item.visible=item===top
+    if(garmentSlot(item.type)===garmentSlot(top.type)||conflicts(top.type,item.type)||displaces(top,item))item.visible=item===top
   }
   wardrobe.selected=top.id
 }

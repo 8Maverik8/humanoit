@@ -43,9 +43,96 @@ function weld(target,work,edges){
   return representative
 }
 
+// Closest-skin directions can turn sharply across an arm crease. Relax
+// the measured vectors on the same side of the cut before constraining
+// them. Do not average a pin, a free edge or the far side of a fold.
+function relaxContact(work,d,strength){
+  const {edges,first,links,representative}=work
+  const next=work.relaxed??=new Float64Array(d.length)
+  next.fill(0)
+  for(let pass=0;pass<3;pass++){
+    for(let i=0;i<strength.length;i++){
+      if(representative[i]!==i||strength[i]<=0)continue
+      const a=3*i
+      let x=0,y=0,z=0,weight=0
+      for(let k=first[i];k>=0;k=links[k]){
+        const j=representative[edges[k^1]],b=3*j
+        if(strength[j]<=0||d[a]*d[b]+d[a+1]*d[b+1]+d[a+2]*d[b+2]<0)continue
+        x+=d[b];y+=d[b+1];z+=d[b+2];weight++
+      }
+      next[a]=weight?.5*(d[a]+x/weight):d[a]
+      next[a+1]=weight?.5*(d[a+1]+y/weight):d[a+1]
+      next[a+2]=weight?.5*(d[a+2]+z/weight):d[a+2]
+    }
+    d.set(next)
+  }
+}
+
+function squaredDistance(p,i,j){
+  const a=3*i,b=3*j,x=p[a]-p[b],y=p[a+1]-p[b+1],z=p[a+2]-p[b+2]
+  return x*x+y*y+z*z
+}
+
+// A long thin triangle can invert with almost no change in edge length.
+// Record the projection of the apex onto its longest edge in this pose.
+// Constrain relative motion across the altitude, so a fold can still lift
+// together instead of forcing the whole seam back to its original fit.
+function thinFaces(p,t,work){
+  if(work.thin?.length!==t.length){
+    work.thin=new Uint32Array(t.length)
+    work.projection=new Float32Array(t.length/3)
+    work.budget=new Float32Array(t.length/3)
+  }
+  const {thin,projection,budget,representative}=work
+  let count=0
+  for(let k=0;k<t.length;k+=3){
+    let a=t[k],b=t[k+1],c=t[k+2]
+    let ab=squaredDistance(p,a,b),bc=squaredDistance(p,b,c),ac=squaredDistance(p,a,c)
+    if(bc>ab&&bc>=ac){
+      const old=a,length=ab
+      a=b;b=c;c=old;ab=bc;bc=ac;ac=length
+    }else if(ac>ab){
+      const old=b,length=ab
+      b=c;c=old;ab=ac;ac=length
+    }
+    if(ab<1e-18)continue
+    const u=(ab+ac-bc)/(2*ab),height=Math.max(0,ac-u*u*ab)
+    if(height>.35*ab)continue
+    projection[count]=u
+    budget[count]=.2*height
+    thin[count*3]=representative[a]
+    thin[count*3+1]=representative[b]
+    thin[count*3+2]=representative[c]
+    count++
+  }
+  return count
+}
+
+function protectFolds(work,count){
+  const {thin,projection,budget,strength,displacement:d}=work
+  let changed=false
+  for(let k=0;k<count;k++){
+    const i=thin[3*k],j=thin[3*k+1],l=thin[3*k+2]
+    const a=3*i,b=3*j,c=3*l,u=projection[k],v=1-u
+    const x=d[c]-(v*d[a]+u*d[b]),y=d[c+1]-(v*d[a+1]+u*d[b+1]),z=d[c+2]-(v*d[a+2]+u*d[b+2])
+    const diff=x*x+y*y+z*z
+    if(diff<=budget[k]+1e-18)continue
+    const left=strength[i]<0?0:v,right=strength[j]<0?0:u,tip=strength[l]<0?0:1
+    const total=left*v+right*u+tip
+    if(total<1e-12)continue
+    const factor=(1-Math.sqrt(budget[k]/diff))/total
+    const A=factor*left,B=factor*right,C=factor*tip
+    d[a]+=A*x;d[a+1]+=A*y;d[a+2]+=A*z
+    d[b]+=B*x;d[b+1]+=B*y;d[b+2]+=B*z
+    d[c]-=C*x;d[c+1]-=C*y;d[c+2]-=C*z
+    changed=true
+  }
+  return changed
+}
+
 // UV seams and turned hems can have opposite shading normals. Choose the
 // strongest measured vector once per welded point.
-function displacement({positions:p,directions:n,mobility},work,lift,edges,representative){
+function displacement({positions:p,directions:n,mobility,indices},work,lift,edges,representative,draped){
   const count=lift.length
   const d=work.displacement??=new Float64Array(p.length)
   const strength=work.strength??=new Float64Array(count)
@@ -68,11 +155,16 @@ function displacement({positions:p,directions:n,mobility},work,lift,edges,repres
     const x=p[a]-p[b],y=p[a+1]-p[b+1],z=p[a+2]-p[b+2]
     lengths[k/2]=x*x+y*y+z*z
   }
+  // A settled cloth simulation can leave narrow folds with rapidly
+  // changing contact directions. The initial smooth cut needs no extra
+  // diffusion. Preserve its measured clearance on small trim.
+  if(draped)relaxContact(work,d,strength)
+  const thin=draped?thinFaces(p,indices,work):0
   // Spread the larger correction to its immediate neighbours first. A
   // shallow gradient leaves room to settle competing contacts and pins.
   // Bound the difference of the correction vectors, which also bounds
   // final edge length by the triangle inequality.
-  for(let pass=0;pass<8;pass++){
+  for(let pass=0;pass<(thin?16:8);pass++){
     let changed=false
     const budget=pass<4?.16:.36
     for(let k=0;k<edges.length;k+=2){
@@ -95,8 +187,10 @@ function displacement({positions:p,directions:n,mobility},work,lift,edges,repres
       d[a]-=left*x;d[a+1]-=left*y;d[a+2]-=left*z
       d[b]+=right*x;d[b+1]+=right*y;d[b+2]+=right*z
     }
-    if(!changed)break
+    if(thin&&pass>=4&&protectFolds(work,thin))continue
+    if(!changed&&(!thin||pass>=4))break
   }
+  if(thin)for(let i=0;i<3;i++)if(!protectFolds(work,thin))break
   return d
 }
 
@@ -109,11 +203,11 @@ function inverted(p,q,a,b,c){
   return nx*(Y*W-Z*V)+ny*(Z*U-X*W)+nz*(X*V-Y*U)<.05*(nx*nx+ny*ny+nz*nz)
 }
 
-export function applyContact(target,work,lift,skin,distances){
+export function applyContact(target,work,lift,skin,distances,draped=false){
   const {positions:p,indices:t}=target
   const edges=contactEdges(target,work),count=lift.length
   const representative=weld(target,work,edges)
-  const d=displacement(target,work,lift,edges,representative)
+  const d=displacement(target,work,lift,edges,representative,draped)
   const {first,links,lengths}=work
   // A correction away from the torso may still enter a lowered arm. Keep
   // the original fit in those places and fade the correction locally. A

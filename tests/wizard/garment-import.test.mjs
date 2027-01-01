@@ -4,6 +4,7 @@ import test from 'node:test'
 import {runEditorCommand} from '../../src/automation/editor.js'
 import {createGarment,createWardrobe,addGarment,normalizeWardrobe,packWardrobe} from '../../src/clothing/wardrobe.js'
 import {zfab,zmod} from './garment-fixtures.mjs'
+import {templateOptions} from '../clothing/project-geometry-fixture.mjs'
 
 const encoded=value=>Buffer.from(JSON.stringify(value)).toString('base64')
 const saved=item=>encoded(packWardrobe({items:[item],selected:item.id}))
@@ -184,6 +185,38 @@ test('a footwear import hides the prior pair without dropping it and rollback is
   ctx.edit=fn=>{fn(ctx.s);ctx.s=before}
   await assert.rejects(send(result.version,block,{format:'zmod'}),/rejected/)
   assert.deepEqual(ctx.s.wardrobe.items.map(i=>i.id),[result.added,boot.id])
+})
+
+test('an imported top hides the built-in one and nothing else, in one step which Undo takes back',async t=>{
+  const {ctx,list,send,undo}=editor(t)
+  const wardrobe=ctx.s.wardrobe=createWardrobe()
+  const jeans=addGarment(wardrobe,'cargo'),hoodie=addGarment(wardrobe,'hoodie')
+  const top=createGarment('projectGarment',{...templateOptions('projectGarment'),baseCoverage:'top'})
+  const edit=ctx.edit
+  ctx.edit=()=>{}
+  await assert.rejects(send((await list()).version,saved(top)),/rejected/)
+  assert.equal(hoodie.visible,true)
+  ctx.edit=edit
+  await send((await list()).version,saved(top))
+  const [added,worn,kept]=ctx.s.wardrobe.items
+  assert.deepEqual([added.visible,worn.visible,hoodie.visible],[true,false,true])
+  assert.equal(kept,jeans)
+  assert.equal(undo.at(-1).wardrobe.items[0].visible,true)
+})
+
+test('an imported boots design hides worn footwear and leaves the open layers alone',async t=>{
+  const {ctx,list,send}=editor(t)
+  const worn=addGarment(ctx.s.wardrobe=createWardrobe(),'highTops')
+  await send((await list()).version,saved(createGarment('boots')))
+  assert.deepEqual(ctx.s.wardrobe.items.map(i=>i.visible),[true,false])
+  assert.equal(worn.visible,true)
+})
+
+test('a saved built-in garment imports over a worn one and hides nothing',async t=>{
+  const {ctx,list,send}=editor(t)
+  addGarment(ctx.s.wardrobe=createWardrobe(),'tourTee')
+  await send((await list()).version,saved(createGarment('hoodie')))
+  assert.deepEqual(ctx.s.wardrobe.items.map(i=>[i.type,i.visible]).sort(),[['hoodie',true],['tourTee',true]])
 })
 
 if(process.env.WIZARD_BROWSER==='1')test('Chrome decodes a multi-chunk private map and refuses oversized textures before editing',async t=>{

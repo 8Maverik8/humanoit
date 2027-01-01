@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Mesh,PlaneGeometry} from 'three'
-import {createTailored} from '../../src/clothing/tailored.js'
+import {packDrape} from '../../src/clothing/drape.js'
+import {createTailored,solveSettledContact} from '../../src/clothing/tailored.js'
 import {createGarmentSurface,createLayerRegistry} from '../../src/clothing/garment-layers.js'
 import {layerTree} from '../../src/clothing/cloth-contact.js'
 import {createGarment} from '../../src/clothing/wardrobe.js'
-import {addGarmentPreset} from '../../src/clothing/atelier.js'
+import {addGarmentPreset,wearGarmentPreset} from '../../src/clothing/atelier.js'
 
 test('stacking keeps the inner top visible and leaves ordinary preset replacement intact',()=>{
   const state={look:{}}
@@ -14,6 +15,22 @@ test('stacking keeps the inner top visible and leaves ordinary preset replacemen
   assert.deepEqual(state.wardrobe.items.filter(i=>i.visible),[sweater,top])
   const next=addGarmentPreset(state,'sandTop')
   assert.deepEqual(state.wardrobe.items.filter(i=>i.visible),[next])
+})
+
+test('stacking a hidden preset keeps the visible layer, its edits and its position',()=>{
+  const state={look:{}}
+  const top=wearGarmentPreset(state,'sandTop')
+  top.name='My top'
+  const sweater=wearGarmentPreset(state,'sweater')
+  assert.equal(top.visible,false)
+  assert.equal(wearGarmentPreset(state,'sandTop',{stack:true}),top)
+  assert.equal(top.name,'My top')
+  assert.deepEqual(state.wardrobe.items.filter(i=>i.visible),[sweater,top])
+  assert.equal(wearGarmentPreset(state,'sandTop',{stack:true}),top)
+  assert.deepEqual(state.wardrobe.items,[sweater,top])
+  top.visible=false
+  wearGarmentPreset(state,'sandTop')
+  assert.equal(sweater.visible,false)
 })
 
 // Exercise the actual owner, body projection and contact solver on a
@@ -69,5 +86,56 @@ test('tailored owner skips unchanged contact and invalidates pose, pins and lowe
       assert.deepEqual(piece.positions,fitted)
     }
     assert.equal(solves,14)
+
+    // A worker can receive the same automatic drape as the live editor.
+    // The base result stays reusable. Only the displayed surface moves.
+    const input=piece.bakeInput(),auto=packDrape(input,Array.from(p))
+    item.authoredDrape=undefined
+    item.drape=auto
+    update()
+    assert.equal(piece.contactRest,cut.positions)
+    assert.ok(piece.positions[182]>p[182]+.009)
+    assert.deepEqual(piece.bakeInput().base,p)
+    const automatic=piece.positions.slice()
+    update()
+    assert.ok(piece.positions.every((v,i)=>v===automatic[i]))
+    update(false)
+    assert.ok(piece.positions.every((v,i)=>v===p[i]))
+    // Restore an explicitly authored bake. It stays exactly as saved.
+    delete item.authoredDrape
+    update()
+    assert.equal(piece.contactRest,undefined)
+    assert.ok(piece.positions.every((v,i)=>v===p[i]))
+    item.drape=null
+    update()
+    assert.ok(piece.positions.every((v,i)=>v===automatic[i]))
   }finally{piece.dispose();g.dispose();skin.dispose();inner.geometry.dispose();inner.material.dispose()}
+})
+
+test('a draped panel bridges a change of nearest skin between two limbs',t=>{
+  const inner=new Mesh(new PlaneGeometry(.15,.15).translate(0,0,.006))
+  // Across a tight fold, trim on the other limb should not pull this sleeve.
+  const trim=new Mesh(new PlaneGeometry(.12,.12).translate(0,0,.0185))
+  const outer=new Mesh(new PlaneGeometry(.08,.08,12,12))
+  t.after(()=>{for(const mesh of [inner,trim,outer]){mesh.geometry.dispose();mesh.material.dispose()}})
+  const registry=createLayerRegistry()
+  registry.register([createGarmentSurface(inner),createGarmentSurface(trim)])
+  const panel=createGarmentSurface(outer,{receives:true})
+  panel.restPositions=panel.positions.slice()
+  // Either side of the central edge sees a different supporting surface.
+  // The fold itself remains a continuous, forward-facing piece of cloth.
+  const skin={dy:0,dz:.001,ny:0,nz:0,sweep:()=>1,closest(x){
+    this.nx=Math.sign(x)||1
+    this.dx=.015*this.nx
+    return true
+  }}
+  for(let frame=0;frame<2;frame++){
+    panel.positions.set(panel.restPositions)
+    solveSettledContact(panel,registry,()=>skin)
+    for(let i=2;i<panel.positions.length;i+=3){
+      assert.ok(panel.positions[i]>.007,'no exposed lining along the join')
+      assert.ok(panel.positions[i]<.012,'no spike at the change of direction')
+    }
+    assert.ok(panel.restPositions.every((v,i)=>i%3!==2||v===0))
+  }
 })

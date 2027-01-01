@@ -28,6 +28,8 @@ const sources=[
   'services/humanoit-home.mjs','services/character-catalog.mjs','services/character-pins.json','services/character-download.mjs','services/character-install.mjs',
   'services/character-maps/index.mjs','services/character-maps/bake.mjs','services/character-maps/recipe.json',
   'services/managed-python.mjs',
+  'services/decoder-catalog.mjs','services/metahuman-decoder.mjs',
+  'services/metahuman-decoder/pins.json','services/metahuman-decoder/decode.py',
   'services/character-tools/setup.mjs','services/character-tools/python.mjs','services/character-tools/projection.py','services/character-tools/results.mjs',
   ...['macos-arm64','macos-x64','windows-x64','linux-x64','linux-arm64'].map(name=>'services/character-tools/'+name+'.txt'),
   'services/character-head/index.mjs','services/character-head/convert.py',
@@ -35,7 +37,7 @@ const sources=[
   'src/math/mesh.js','src/platform/portrait-pigment.js','services/package-download.mjs','services/safe-hair-package.mjs',
   'services/content-catalog.mjs','services/accessory-catalog.json','services/content-store.mjs','services/package-catalog.mjs','services/anatomy-source.mjs','services/package-service.mjs','services/package-store.mjs','services/pack-files.json',
   'services/epic-paths.mjs','services/epic-runtime.json','services/epic-tables.json',
-  'services/cloth-bake.mjs','services/speech.mjs','services/api-keys.mjs','services/gcloud.mjs','services/wizard.mjs','services/hair-studio.mjs','services/lips.mjs','services/motion-prompt.mjs',
+  'services/cloth-bake.mjs','services/speech.mjs','services/api-keys.mjs','services/gcloud.mjs','services/nano-banana.mjs','services/wizard.mjs','services/hair-studio.mjs','services/lips.mjs','services/motion-prompt.mjs',
   'scripts/hair-studio/turnaround.mjs','services/safe-hair.mjs','scripts/hair-studio/safe-hair.py',
   'services/safe-hair-setup.mjs','services/safe-hair-assets.mjs','services/safe-hair-python.mjs',
   'scripts/hair-studio/build-safe-template.py','public/licenses/SAFE-Hair.txt',
@@ -57,8 +59,8 @@ const sources=[
 // build does not use. Never ship all of node_modules or host-native addons.
 const entries=['companion/unpack.mjs','mcp/server.mjs','services/package-convert.mjs','services/character-body/index.mjs','services/character-head/archive.mjs',
   'services/character-tools/archive.mjs','services/projects.mjs']
-const bundledSources=new Set([...entries,'services/humanoit-home.mjs','src/platform/hairstyles.js','services/anatomy-source.mjs','companion/ports.mjs','mcp/bridge.mjs','mcp/paired-editor.mjs','mcp/discovery.mjs','src/automation/protocol.js',
-  'src/clothing/shader-settings.js','src/clothing/shirt-settings.js','src/clothing/stored-maps.js',
+const bundledSources=new Set([...entries,'services/humanoit-home.mjs','services/decoder-catalog.mjs','services/metahuman-decoder/pins.json','src/platform/hairstyles.js','services/anatomy-source.mjs','companion/ports.mjs','mcp/bridge.mjs','mcp/paired-editor.mjs','mcp/discovery.mjs','src/automation/protocol.js',
+  'src/clothing/shader-settings.js','src/clothing/shirt-settings.js','src/clothing/jacket-settings.js','src/clothing/stored-maps.js',
   'src/clothing/texture-budget.js','src/platform/image-header.js','src/automation/garment-maps-protocol.js','src/automation/sewing-protocol.js',
   'src/automation/garment-fit-protocol.js','src/automation/garment-capture-protocol.js',
   'src/automation/garment-import-protocol.js','src/automation/garment-bake-protocol.js',
@@ -66,6 +68,7 @@ const bundledSources=new Set([...entries,'services/humanoit-home.mjs','src/platf
   'src/automation/face-groom-protocol.js',
   'src/automation/tool-catalog.js','src/automation/hair-guidance.js','src/automation/design-protocol.js','src/hair-studio/design/schema.js',
   'src/studio/preview-fields.js','src/automation/controls-protocol.js','src/automation/files-protocol.js','src/rig/bone-names.js','src/automation/fit-protocol.js','src/automation/headfit-protocol.js','src/platform/project-file.js','src/studio/background-settings.js',
+  'services/library.mjs','src/platform/library-file.js',
   'src/accessories/contract.mjs',
   ...['dna','geometry','rig','archive'].map(name=>'services/character-body/'+name+'.mjs')])
 

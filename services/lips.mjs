@@ -1,9 +1,9 @@
 import {providerConfig} from './api-keys.mjs'
 import {gcloudToken} from './gcloud.mjs'
+import {imageRequest} from './nano-banana.mjs'
 
 // Hair Studio's concept service caches paid designs and adds wig instructions.
 // This endpoint deliberately keeps no image or job files.
-const model='gemini-nano-banana-3'
 const instructions=`Convert this unwrapped lip material atlas into one registered grayscale micro-height texture.
 The top half goes from the upper rim down to contact. The bottom half goes from contact down to the lower rim.
 Keep every feature in its exact position, with both bands edge to edge. Do not mirror, crop, rotate, pad or redraw the mouth.
@@ -42,20 +42,14 @@ export function createLipService(env,fetcher=fetch){
     const signal=AbortSignal.any([AbortSignal.timeout(150000),...(disconnect?[disconnect]:[])])
     signal.throwIfAborted()
     const token=key?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken({signal})
-    const url=key?'https://generativelanguage.googleapis.com/v1beta/models/':
-      'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/'
-    const headers=key?{'x-goog-api-key':key}:{Authorization:'Bearer '+token}
-    const body=JSON.stringify({
-      contents:[{role:'user',parts:[part,{text:instructions}]}],
-      generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'16:9',imageSize:'1K'}}
-    })
+    const {url,init}=imageRequest({key,project,token,parts:[part,{text:instructions}],aspectRatio:'16:9',imageSize:'1K'})
     const now=Date.now()
     for(const [id,ts] of seen)if(now-ts>3600000)seen.delete(id)
     if(seen.has(requestId))throw Error('This request was already submitted. Check the previous result.')
     seen.set(requestId,now)
     let response,data
     try{
-      response=await fetcher(url+model+':generateContent',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body,signal,redirect:'error'})
+      response=await fetcher(url,{...init,signal,redirect:'error'})
       if(response.ok)data=await response.json()
     }catch{
       if(disconnect?.aborted)throw Error('Cancelled.')

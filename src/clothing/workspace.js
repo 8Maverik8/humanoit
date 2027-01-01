@@ -4,6 +4,7 @@ import {garmentTests} from './garment-tests.js'
 import {confirmResetTests} from './reset-dialog.js'
 import {templates,supportsTool,damageRegions,surfaceFamily,isPullover} from './definitions.js'
 import {committedBody} from '../app/committed-body.js'
+import {withoutExternalPressure} from '../dynamics/external-pressure.js'
 import {supportedGarments} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentProperties} from './properties.js'
@@ -171,6 +172,7 @@ export function clothingWorkspace(ctx){
   }
   function clear(){
     library.clear()
+    ui.recentChanged=undefined
     garmentDrag?.();garmentDrag=null
     hairFit.clear();hairDirty=false
     resting.stop()
@@ -309,6 +311,9 @@ export function clothingWorkspace(ctx){
     }
   }
   function update(frame,look,dt,depth=-1){
+    // Environmental pressure is a skin-only experiment. Do not settle or
+    // save cloth against the temporary surface (including idle drape ticks).
+    frame=withoutExternalPressure(frame)
     const items=supportedGarments(ctx)
     if(!items?.length&&!records.size)return
     for(const [id,r] of records){
@@ -333,6 +338,15 @@ export function clothingWorkspace(ctx){
     // A band can change the thigh collider without changing any rig
     // rotations. Track authored pressure inputs, not transient recovery.
     const bands=fittedBandKeys(ctx.s.wardrobe)
+    // Take hidden pieces off first. A shirt gets its own shape back in the
+    // same update that hides the jacket or replaces its cut in place.
+    for(const item of items){
+      const r=records.get(item.id)
+      if(!r?.instance.group.visible)continue
+      if(item.visible&&(!r.instance.coversShirt||item.pattern?.jacket))continue
+      r.instance.stopInteraction?.()
+      r.instance.group.visible=false
+    }
     for(let i=items.length-1;i>=0;i--){
       const item=items[i]
       let r=records.get(item.id)
@@ -343,10 +357,7 @@ export function clothingWorkspace(ctx){
         if(r)r.instance.group.visible=false
         continue
       }
-      if(!item.visible){
-        if(r?.instance.group.visible){r.instance.stopInteraction?.();r.instance.group.visible=false}
-        continue
-      }
+      if(!item.visible)continue
       if(depth>=0&&i>depth&&r?.instance.group.visible){
         register(r.instance,item)
         continue
@@ -693,6 +704,11 @@ export function clothingWorkspace(ctx){
     })
   }
   function sync(){
+    // Cards still in line belong to the Library page.
+    if(ctx.tab!=='Clothing'||ctx.sub!=='Library'){
+      library.drop()
+      ui.recentChanged=undefined
+    }
     if(!toolbar)return
     const item=selected()
     // Removing the last layer also removes the only Stop button.
@@ -803,6 +819,7 @@ export function clothingWorkspace(ctx){
     }catch(e){ctx.error(e)}
   }
   const ui={attach,clear,sync,prepareCard:library.connect,instances,previewSurface,ribbonHeight,committed,animateGrip,
+    get wearPending(){return library.pending},cancelPendingWear:library.drop,
     bakeDrape:()=>bakeDrape(),bakeGarment:bakeDrape,
     hasDraft:tests.hasDraft,confirmReplace:tests.confirmReplace,clearTests:tests.clearTests,
     damageStatus:tests.damageStatus,bakeDamage:tests.bakeDamage,restoreIntact:tests.restoreIntact,
@@ -849,6 +866,23 @@ export function clothingWorkspace(ctx){
       ui.draftSelection=null
       const item=selected()
       if(item)ctx.inspector.select(garmentProperties(ctx,item.id,item.region),{reveal:false})
+    },
+    // Keep the usual single-click route to Outfit. A batch stays in the
+    // Library until its last queued piece, unless the user wants to stay.
+    showWorn(id){
+      const w=ctx.s.wardrobe,item=w?.items.find(i=>i.id===id)
+      if(!item)return
+      w.selected=id
+      if(!Object.hasOwn(item.regions,item.region))item.region='whole'
+      if(ctx.sub==='Library'&&!ctx.keepClothingLibraryOpen&&!library.pending){
+        ui.showOutfit()
+        ctx.panel(true)
+        return
+      }
+      ctx.inspector.select(garmentProperties(ctx,id,item.region),{reveal:false})
+      // Without this an open Pattern pane would write its pattern into the new selection.
+      sync()
+      ctx.refresh()
     },
     select(id,region){
       const w=ctx.s.wardrobe,item=w?.items.find(i=>i.id===id)

@@ -11,6 +11,7 @@ import {materialFiles} from '../studio/material-slots.js'
 import {paintSlots} from '../studio/overrides.js'
 import {responseDefaults} from '../extremities/foot-response.js'
 import {digitControls} from '../extremities/index.js'
+import {groomSlots,groomSkin} from '../hair-studio/groom/project.js'
 
 // Undo entries share this object within a project. Saving advances the reset
 // point even for entries made before Save. Opening another project starts a new one.
@@ -41,7 +42,7 @@ export function restoreNailPolish(s,base,nail='Toenail'){
   }else restoreKeys(s.look,base.look,['nailColor','nailTint'])
 }
 
-const hair=['hair','showHair','hairColor','groom']
+const hair=['hair','showHair','hairColor','groom','grooms']
 const brows=['browColor','browDensity','browFill','browLength','browSoftness']
 const lashes=['creatorLashes']
 const facialHair=[...brows,...lashes,...beardKeys,...fidelityKeys.filter(k=>!k.startsWith('skinMotion'))]
@@ -100,7 +101,8 @@ export function restoreTab(s,base,tab,sub,head){
       restoreKeys(s.head,base.head,['lashes'])
     }else{
       restoreKeys(s.look,base.look,hair)
-      restoreKeys(s.attachments,base.attachments,['groom'])
+      // Imported hair goes back with both of its files.
+      restoreKeys(s.attachments,base.attachments,['groom',groomSlots.hair,groomSkin])
     }
   }
   if(tab==='Clothing'){

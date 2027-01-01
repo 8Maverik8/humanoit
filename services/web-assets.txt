@@ -144,6 +144,8 @@ thumbs/garments/slipDress.webp
 thumbs/garments/stocking.webp
 thumbs/garments/strider-side.webp
 thumbs/garments/strider.webp
+thumbs/garments/suitJacket-side.webp
+thumbs/garments/suitJacket.webp
 thumbs/garments/sweater.webp
 thumbs/garments/tourTee-side.webp
 thumbs/garments/tourTee.webp

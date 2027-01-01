@@ -109,5 +109,5 @@ export function solveLayerContact(target,colliders,options={}){
     }
   }
   if(passes%2)lift.set(temp)
-  applyContact(target,work,lift,options.skin,options.distances)
+  applyContact(target,work,lift,options.skin,options.distances,options.draped)
 }

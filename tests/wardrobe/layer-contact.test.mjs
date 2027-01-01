@@ -226,9 +226,33 @@ test('a thin triangle must not flip even if its edges remain within the length b
   const positions=new Float32Array([-.003,0,0,.003,0,0,0,.0001,0]),before=positions.slice()
   const indices=new Uint32Array([0,1,2]),directions=new Float32Array([0,-1,0,0,-1,0,0,-1,0])
   const target={positions,indices,directions,topology:topology(3,indices)}
-  applyContact(target,{},new Float32Array([0,0,.0002]))
+  applyContact(target,{},new Float32Array([0,0,.0002]),null,null,true)
   assert.ok(positions[7]>positions[1],'the apex must remain on its original side of the base')
+  assert.ok(positions[7]<before[7]&&positions[1]<0,'the whole fold can yield instead of dropping the contact')
   boundedEdges(target,before)
+})
+
+test('crease smoothing forgets the previous load and cannot pull on a new pin',()=>{
+  const g=new PlaneGeometry(.016,.016,3,3),p=g.attributes.position.array
+  const n=g.attributes.normal.array,base=p.slice(),count=p.length/3
+  const target=createGarmentSurface({geometry:g},{directions:n})
+  const work={},distance=new Float32Array(count).fill(.04)
+  const lift=new Float32Array(count).fill(.008)
+  applyContact(target,work,lift,null,distance,true)
+  assert.ok(p[2]>.0079)
+  p.set(base)
+  target.mobility=new Uint8Array(count).fill(1)
+  target.mobility[0]=0
+  lift.fill(0)
+  lift[count-1]=.004
+  applyContact(target,work,lift,null,distance,true)
+  assert.deepEqual(p.slice(0,3),base.slice(0,3))
+  assert.ok(p.at(-1)>0)
+  const second=p.slice()
+  p.set(base)
+  applyContact(target,{},lift,null,distance,true)
+  assert.deepEqual(p,second)
+  boundedEdges(target,base)
 })
 
 test('an opposing skin surface protects only its local patch of a connected garment',()=>{
