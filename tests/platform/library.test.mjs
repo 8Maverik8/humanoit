@@ -2,14 +2,15 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {createServer,request as httpRequest} from 'node:http'
-import {chmod,lstat,mkdir,mkdtemp,readFile,readdir,rename,rm,stat,symlink,writeFile} from 'node:fs/promises'
+import {chmod,lstat,mkdir,mkdtemp,readFile,readdir,rename,rm,stat,symlink,truncate,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename,join} from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
+import {strToU8,zipSync} from 'fflate'
 import {projectMiddleware} from '../../services/projects.mjs'
 import {browserLibrary,httpLibrary,repeatLost} from '../../src/platform/web/library.js'
-import {parseRecord,recordLimit} from '../../src/platform/library-file.js'
+import {dataLimit,parseRecord,recordLimit} from '../../src/platform/library-file.js'
 
 const route='/api/humanoit/projects'
 const preset=(extra={})=>({format:1,kind:'hand',id:crypto.randomUUID(),name:'Mine',updated:1000,identity:{version:1},...extra})
@@ -454,6 +455,104 @@ test('the route refuses foreign and malformed requests',async t=>{
   await post(at)
   assert.equal((await post(at+'&rename=1',text({name:' '}))).status,400)
   assert.deepEqual(await readdir(join(root,'Library','hand')),[record.id+'.json'])
+})
+
+const outfit=()=>preset({kind:'outfit',name:'Friday'})
+const archive=name=>zipSync({'project.json':strToU8(JSON.stringify({preset:'neutral',name}))},{mtime:'2026-01-01'})
+const dataFile=(root,record)=>join(root,'Library','outfit',record.id+'.humanoit')
+const byId=records=>[...records].sort((a,b)=>a.id.localeCompare(b.id))
+const bytesOf=async read=>new Uint8Array(await read)
+
+test('an outfit keeps its data and record between the server and a browser folder',async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),browser=browserLibrary(folder(root))
+  const first=outfit(),second=outfit(),data=archive('Friday')
+  await library.write('outfit',first.id,data)
+  assert.deepEqual(await library.list('outfit'),[])
+  assert.deepEqual(await browser.list('outfit'),[])
+  await library.create('outfit',first)
+  await browser.write('outfit',second.id,data)
+  await browser.create('outfit',second)
+  for(const target of [library,browser]){
+    assert.deepEqual(byId(await target.list('outfit')),byId([first,second]))
+    for(const {id} of [first,second])assert.deepEqual(await bytesOf(target.read('outfit',id)),data)
+  }
+  // The list does not read the data.
+  await rm(dataFile(root,first))
+  await mkdir(dataFile(root,first))
+  for(const target of [library,browser]){
+    assert.equal((await target.list('outfit')).length,2)
+    await assert.rejects(target.read('outfit',first.id),{status:403})
+  }
+})
+
+test('an outfit record needs its data, and data is written once',async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),browser=browserLibrary(folder(root))
+  const data=archive('one'),missing={status:404,message:/file of this outfit is missing/}
+  for(const target of [library,browser]){
+    const record=outfit()
+    await assert.rejects(target.create('outfit',record),missing)
+    await assert.rejects(target.read('outfit',record.id),missing)
+    await mkdir(join(root,'Library','outfit'),{recursive:true})
+    await writeFile(dataFile(root,record),'')
+    await assert.rejects(target.create('outfit',record),missing)
+    await assert.rejects(target.read('outfit',record.id),missing)
+    await assert.rejects(stat(file(root,record)),{code:'ENOENT'})
+    await rm(dataFile(root,record))
+    await target.write('outfit',record.id,data)
+    await target.write('outfit',record.id,data)
+    await assert.rejects(target.write('outfit',record.id,archive('two')),{status:409})
+    assert.deepEqual(new Uint8Array(await readFile(dataFile(root,record))),data)
+  }
+})
+
+test('invalid, oversized and linked outfit data is refused',async t=>{
+  const dir=await temporary(t),root=join(dir,'Projects')
+  await mkdir(join(root,'Library','outfit'),{recursive:true})
+  const {library,call}=await serve(t,root),browser=browserLibrary(folder(root)),record=outfit()
+  await assert.rejects(library.write('outfit',record.id,text('not an archive')),{status:400})
+  await assert.rejects(library.write('outfit',record.id,new Uint8Array(dataLimit+1)),{status:413})
+  await assert.rejects(browser.write('outfit',record.id,new Uint8Array(dataLimit+1)),{status:413})
+  assert.deepEqual(await readdir(join(root,'Library','outfit')),[])
+  await writeFile(dataFile(root,record),'')
+  await truncate(dataFile(root,record),dataLimit+1)
+  for(const target of [library,browser])await assert.rejects(target.read('outfit',record.id),{status:413})
+  await rm(dataFile(root,record))
+  await writeFile(join(dir,'Outside'),archive('outside'))
+  await symlink(join(dir,'Outside'),dataFile(root,record))
+  await assert.rejects(library.read('outfit',record.id),{status:403})
+  await assert.rejects(library.write('outfit',record.id,archive('mine')),{status:403})
+  await assert.rejects(library.create('outfit',record),{status:404})
+  assert.deepEqual(new Uint8Array(await readFile(join(dir,'Outside'))),archive('outside'))
+
+  const hand=preset(),at='?kind=outfit&id='+record.id+'&data=1'
+  for(const query of ['?kind=hand&id='+hand.id+'&data=1',at+'&rename=1',at+'&remove=1',at+'&updated=1',
+    '?kind=outfit&data=1','?kind=outfit&id=x&data=1',at+'0']){
+    assert.equal((await call(query)).status,400,query)
+    assert.equal((await call(query,{method:'POST',body:archive('one')})).status,400,query)
+  }
+})
+
+test('deleting an outfit keeps its data, and a missing file is not a missing disk',async t=>{
+  const dir=await temporary(t),root=join(dir,'Projects')
+  await mkdir(root)
+  const {library}=await serve(t,root),flags={},browser=browserLibrary(folder(root,flags))
+  const record=outfit(),data=archive('one')
+  await library.write('outfit',record.id,data)
+  await library.create('outfit',record)
+  await library.remove('outfit',record.id)
+  assert.deepEqual(await library.list('outfit'),[])
+  assert.deepEqual(new Uint8Array(await readFile(dataFile(root,record))),data)
+  for(const target of [library,browser])await assert.rejects(target.write('outfit',record.id,data),{status:410})
+  await rename(file(root,record,true),file(root,record))
+  assert.deepEqual(await library.list('outfit'),[record])
+  assert.deepEqual(await bytesOf(library.read('outfit',record.id)),data)
+  await rm(dataFile(root,record))
+  for(const target of [library,browser])await assert.rejects(target.read('outfit',record.id),{status:404})
+  flags.gone=true
+  await assert.rejects(browser.read('outfit',record.id),{status:503})
+  await rename(root,join(dir,'Unplugged'))
+  await assert.rejects(library.read('outfit',record.id),{status:503})
+  await assert.rejects(library.write('outfit',record.id,data),{status:503})
 })
 
 test('only a lost answer is repeated, once',async()=>{
