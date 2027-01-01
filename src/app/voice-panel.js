@@ -1,5 +1,6 @@
+import {downloadOutput} from './download.js'
 import {ensureCompanion,localFetch} from '../platform/companion.js'
-import {attr,button,div,download,h,icon,info,pressed,readFile,select,slug,span,titleRow,toggle,tool} from './ui.js'
+import {attr,button,div,h,icon,info,pressed,readFile,select,slug,span,titleRow,toggle,tool} from './ui.js'
 import {getAsset,saveAsset} from './storage.js'
 import {readVoice,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,waveform} from '../motion/voice.js'
 import {performanceFps,performanceSlot,readPerformance} from '../motion/performance-take.js'
@@ -60,7 +61,7 @@ export function voiceLibrary(ctx){
     await ctx.task('Reading face curves…',async()=>{
       const bytes=new Uint8Array(await getAsset(item.id))
       readPerformance(bytes,ctx.body.head.rawControls,item)
-      download(bytes,slug(basename(item.name))+'.csv','text/csv')
+      await downloadOutput(ctx,'csv',bytes,slug(basename(item.name))+'.csv','text/csv')
     })
   }
   async function exportTake(){
@@ -84,7 +85,7 @@ export function voiceLibrary(ctx){
       if(!face)files[name+ext]=clip.audioBytes
       includeHairNotice(files,groom,studio?.asset,studio?.assetId)
       const notice=characterNotice(ctx.runtime.root,ctx.s,face?'animation':'voice')
-      await download(zipSync(files,{level:1}),name+(face?'-face.zip':'-voice.zip'),'application/zip',{covered:!!notice,kind:notice})
+      await downloadOutput(ctx,'voice',zipSync(files,{level:1}),name+(face?'-face.zip':'-voice.zip'),'application/zip',{covered:!!notice,kind:notice})
     })
   }
   function panel(area,api){

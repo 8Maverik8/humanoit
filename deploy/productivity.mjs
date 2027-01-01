@@ -22,6 +22,7 @@ const events = new Set([
   "shaderCreated",
   "assetImported",
   "rigged",
+  "image",
 ]);
 const edits = new Set([
   "body",
@@ -36,6 +37,9 @@ const edits = new Set([
   "shader",
 ]);
 const formats = new Set([
+  "project",
+  "face",
+  "voice",
   "glb",
   "obj",
   "game",

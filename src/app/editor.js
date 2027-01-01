@@ -1,3 +1,4 @@
+import {downloadOutput} from './download.js'
 import {work} from '../platform/web/productivity.js'
 import {projectInputLimit} from '../platform/project-file.js'
 import {reflectionStatusLabel} from './reflection-status.js'
@@ -51,7 +52,7 @@ import {editorSession} from '../automation/session.js'
 import {projectWorkspace,previousWorkspace,readWorkspaceProject} from './projects.js'
 import {rememberTabWorkspace,tabSavedProject,workspaceFileTarget} from './workspace-identity.js'
 import {bindDialogs} from './dialogs.js'
-import {h,span,button,$,readFile,download,slug} from './ui.js'
+import {h,span,button,$,readFile,slug} from './ui.js'
 import {preference} from './preferences.js'
 import {capture,thumbnail} from './photo.js'
 import {workshop} from '../accessories/workshop.js'
@@ -538,10 +539,11 @@ const ctx={
       ctx.notify('Removed saved copy')
     })
   },
-  async downloadProject(state=ctx.snapshot(true)){
+  async downloadProject(other){
+    const state=other??ctx.snapshot(true)
     if(!await confirmHairExport(state.look?.groom,undefined,state.attachments?.groom?.id).catch(e=>{ctx.error(e);return false}))return false
     const notice=characterNotice(ctx.runtime.root,state,'project')
-    return ctx.task('Packing project…',async()=>download(await bundle(state),projectFilename(state),'application/zip',{covered:!!notice,kind:notice}))
+    return ctx.task('Packing project…',async()=>downloadOutput(other?null:ctx,'project',await bundle(state),projectFilename(state),'application/zip',{covered:!!notice,kind:notice}))
   },
   async importDocument(file){
     return ctx.task('Importing '+file.name+'…',async()=>{
@@ -593,10 +595,10 @@ const ctx={
       await ctx.replace(s,{fit:false,keep:true})
     })
   },
-  capture(){return ctx.task('Capturing…',async()=>download(await capture(ctx),slug(ctx.s.name)+'.png','image/png',{covered:false}))},
+  capture(){return ctx.task('Capturing…',async()=>downloadOutput(ctx,'image',await capture(ctx),slug(ctx.s.name)+'.png','image/png',{covered:false}))},
   characterSheet(){return ctx.task('Drawing character sheet…',async()=>{
     const {characterSheet}=await import('./character-sheet.js')
-    download(await characterSheet(ctx),slug(ctx.s.name)+'-sheet.png','image/png',{covered:false})
+    await downloadOutput(ctx,'image',await characterSheet(ctx),slug(ctx.s.name)+'-sheet.png','image/png',{covered:false})
   })},
   compare(id){
     if(id&&ctx.dom.references.active)ctx.dom.references.close()

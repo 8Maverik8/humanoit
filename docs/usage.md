@@ -60,3 +60,7 @@ a confirmed local write, not proof the user kept the file. Edit minutes are
 distinct UTC minutes containing edits, and feature categories reflect the
 active tool. D1, D7 and D30 count productive returns exactly that many days
 after first productive use. Incomplete windows and empty cohorts are null.
+
+Editable project, face and voice downloads also count as exports. Viewport
+captures and character sheets have a separate image counter and do not
+qualify as productive by themselves.
