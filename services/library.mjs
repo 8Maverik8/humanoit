@@ -154,6 +154,10 @@ async function body(req,limit=recordLimit){
 export function libraryRoute(root,createRoot=false){
   let previous
 
+  // A folder or a link under this name is no copy, and hides no other record.
+  const gone=(dir,record)=>deleted(dir,recordName(record.id),record)
+    .catch(e=>{if(![403,409,413].includes(e.status))throw e})
+
   async function list(kind){
     const dir=await folder(root,[libraryFolder,kind])
     if(!dir){
@@ -180,11 +184,7 @@ export function libraryRoute(root,createRoot=false){
     // The copies are read after the records, so that a delete meanwhile counts.
     const found=[]
     if(await folder(root,[libraryFolder,kind,removedFolder])){
-      for(const record of records){
-        // A folder or a link under this name is no copy, and hides no other record.
-        const gone=await deleted(dir,recordName(record.id),record).catch(e=>{if(![403,409,413].includes(e.status))throw e})
-        if(!gone)found.push(record)
-      }
+      for(const record of records)if(!await gone(dir,record))found.push(record)
     }else found.push(...records)
     await standing(root,dir)
     return found
@@ -198,7 +198,14 @@ export function libraryRoute(root,createRoot=false){
       throw missingData()
     }
     // A delete keeps the data, which must not be served after it.
-    if(!(await list(kind)).some(record=>record.id===id))throw missingEntry(kind)
+    const record=await read(join(dir,recordName(id)))
+    if(!record){
+      await standing(root,dir)
+      throw missingEntry(kind)
+    }
+    const saved=changeable(record,kind,id)
+    if(await folder(root,[libraryFolder,kind,removedFolder])&&await gone(dir,saved))throw missingEntry(kind)
+    await standing(root,dir)
     return bytes
   }
 

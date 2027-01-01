@@ -576,6 +576,53 @@ test('the data of an outfit is served only while it is in the library',async t=>
   }
 })
 
+// A saved outfit on disk, without a request.
+async function putOutfit(root,record,data=archive('one')){
+  await put(root,record)
+  await writeFile(dataFile(root,record),data)
+}
+
+test('a damaged or newer outfit record is not reported as deleted',async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),record=outfit()
+  await putOutfit(root,record)
+  for(const [content,message] of [['{',/damaged/],[{...record,format:2},/newer/]]){
+    await put(root,record,content)
+    for(const target of [library,browserLibrary(folder(root))])
+      await assert.rejects(target.read('outfit',record.id),{status:409,message})
+  }
+})
+
+test('a folder or a link in removed does not stop an outfit',async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),record=outfit(),data=archive('one')
+  await putOutfit(root,record,data)
+  await mkdir(file(root,record,true),{recursive:true})
+  for(const target of [library,browserLibrary(folder(root))])
+    assert.deepEqual(await bytesOf(target.read('outfit',record.id)),data)
+  await rm(file(root,record,true),{recursive:true})
+  await symlink(join(root,'nowhere'),file(root,record,true))
+  assert.deepEqual(await bytesOf(library.read('outfit',record.id)),data)
+})
+
+const noLocks=process.platform==='win32'||process.getuid?.()===0
+
+test('an unreadable copy of one outfit does not stop another',{skip:noLocks},async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),good=outfit(),broken=outfit(),data=archive('one')
+  await putOutfit(root,good,data)
+  await putOutfit(root,broken)
+  await put(root,broken,broken,true)
+  await chmod(file(root,broken,true),0)
+  for(const target of [library,browserLibrary(folder(root))])
+    assert.deepEqual(await bytesOf(target.read('outfit',good.id)),data)
+})
+
+test('a locked outfit record is not reported as deleted',{skip:noLocks},async t=>{
+  const root=await temporary(t),{library}=await serve(t,root),record=outfit()
+  await putOutfit(root,record)
+  await chmod(file(root,record),0)
+  await assert.rejects(library.read('outfit',record.id),{status:500,message:/Could not access/})
+  await assert.rejects(browserLibrary(folder(root)).read('outfit',record.id),{code:'EACCES'})
+})
+
 test('only a lost answer is repeated, once',async()=>{
   let calls=0
   const lost=()=>Error('Lost.')

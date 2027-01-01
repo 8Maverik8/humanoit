@@ -55,7 +55,7 @@ They stay in the browser and are not copied to the folder. While there is a fold
 
 **Companion does not open saved outfits yet.** An approval for hand and foot presets does not include them, so new outfits stay in this browser and the editor says so.
 
-The record is `{"format":1,"kind":"outfit",…,"identity":{"version":1,"thumb":"data:image/jpeg;base64,…"}}`. The data file is a project file of at most 140 MB. The editor writes it with the neutral character, the clothing and its maps, and refuses to wear one with another character, a rig or attached files. The server checks only that it is a valid project file. It is written before the record and never changes. It is served only while the outfit is in the library, and read only when you wear the outfit. A save which fails between the two files leaves a data file without a record. It is not listed and may be deleted by hand.
+The record is `{"format":1,"kind":"outfit",…,"identity":{"version":1,"thumb":"data:image/jpeg;base64,…"}}`. The data file is a project file of at most 140 MB. The editor writes it with the neutral character, the clothing and its maps, and refuses to wear one with another character, a rig or attached files. The server checks only that it is a valid project file. It is written before the record and never changes. It is served only while the outfit is in the library, and read only when you wear the outfit. A damaged record or one with a higher `format` also stops its data from being served. A save which fails between the two files leaves a data file without a record. It is not listed and may be deleted by hand.
 
 The website does not save a fitted garment which carries the shape of its wearer, to a folder either. One which is already in the folder can be worn.
 

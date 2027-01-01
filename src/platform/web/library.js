@@ -118,6 +118,11 @@ export function browserLibrary(root){
     return record?samePreset(await bytesOf(handle),record):(await handle.getFile()).size>0
   }
 
+  // A folder under this name is no copy, and hides no other record.
+  const gone=(kind,record)=>deleted(kind,recordName(record.id),record).catch(e=>{
+    if(e.name!=='TypeMismatchError'&&e.status!==413)throw e
+  })
+
   async function list(kind){
     check(validKind(kind))
     const dir=await folder([libraryFolder,kind]),records=[]
@@ -134,13 +139,7 @@ export function browserLibrary(root){
       }
     }
     const found=[]
-    for(const record of records){
-      // A folder under this name is no copy, and hides no other record.
-      const gone=await deleted(kind,recordName(record.id),record).catch(e=>{
-        if(e.name!=='TypeMismatchError'&&e.status!==413)throw e
-      })
-      if(!gone)found.push(record)
-    }
+    for(const record of records)if(!await gone(kind,record))found.push(record)
     // A disk pulled during the list must not look like an empty library.
     if(!found.length&&!await folder([libraryFolder,kind]))throw unavailable()
     return found
@@ -202,13 +201,19 @@ export function browserLibrary(root){
 
   async function load(kind,id){
     check(hasData(kind)&&validId(id))
-    const bytes=await read(await folder([libraryFolder,kind]),dataName(id),dataLimit)
+    const dir=await folder([libraryFolder,kind])
+    const bytes=await read(dir,dataName(id),dataLimit)
     if(!bytes?.length){
       await standing()
       throw missingData()
     }
     // A delete keeps the data, which must not be served after it.
-    if(!(await list(kind)).some(record=>record.id===id))throw missingEntry(kind)
+    const record=await read(dir,recordName(id))
+    if(!record){
+      await standing()
+      throw missingEntry(kind)
+    }
+    if(await gone(kind,changeable(record,kind,id)))throw missingEntry(kind)
     return bytes
   }
   // The data comes before its record, and never changes.
