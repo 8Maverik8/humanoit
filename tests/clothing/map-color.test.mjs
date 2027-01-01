@@ -184,13 +184,54 @@ const strip=(count,area,v,region)=>{
 }
 
 test('sampling a part of the triangles keeps the size of every part',async()=>{
-  const red_=strip(12000,2000,100,'many')
-  assert.equal(await colorOf(halves,[red_,strip(1,1000,700,'one')]),hex(red))
+  const large=strip(12000,2000,100,'many')
+  assert.equal(await colorOf(halves,[large,strip(1,1000,700,'one')]),hex(red))
   assert.equal(await colorOf(halves,[strip(12000,1000,100,'many'),strip(1,2000,700,'one')]),hex(green))
 })
 
-test('a triangle over many repeats counts the whole image',async()=>{
-  // The four samples of this triangle all fall on the two red texels.
+test('a part of few triangles is not judged by its first beside a fine one',async()=>{
+  const pixels=image(8,8,(x,y)=>y<4?blue:red)
+  // A square metre, whose first triangle is a narrow blue edge and the rest red.
+  const cape={region:'cape',positions:[],uv:[],indices:[]}
+  const corners=[[0,0,0,1000,10,1000],[0,0,10,1000,1000,1000],[0,0,1000,1000,1000,500],[0,0,1000,500,1000,0]]
+  for(const [i,[ax,ay,bx,by,cx,cy]] of corners.entries()){
+    const v=i?100:700
+    cape.positions.push(ax,ay,0,bx,by,0,cx,cy,0)
+    cape.uv.push(100,v,200,v,100,v+100)
+    cape.indices.push(3*i,3*i+1,3*i+2)
+  }
+  assert.equal(await colorOf(pixels,[cape,strip(76000,2500,700,'lace')]),hex(red))
+})
+
+test('a long triangle over repeats gives the color which covers most of it',async()=>{
+  // A strap 20 mm wide, over one tile and over four, with a stripe on 31 of 100.
+  const found=[]
+  for(const length of [250,1000]){
+    const strap={region:'strap',positions:[0,0,0,length,0,0,length,20,0,0,20,0],
+      uv:[0,0,length,0,length,20,0,20],indices:[0,1,2,0,2,3]}
+    for(let phase=0;phase<16;phase++){
+      // The stripe is the darker bin, which wins a tie, so half is not enough.
+      const pixels=image(100,1,x=>(x+Math.round(phase*100/16))%100<31?blue:red)
+      found.push(await colorOf(pixels,[strap],{mapScale:4}))
+    }
+  }
+  assert.deepEqual(found,Array(32).fill(hex(red)))
+})
+
+test('a large mesh is read in a limited number of places',async()=>{
+  let reads=0
+  const pixels=flat(red)
+  pixels.data=new Proxy(pixels.data,{get(data,key){
+    reads++
+    return data[key]
+  }})
+  assert.equal(await colorOf(pixels,[strip(80000,1000,100,'many')]),hex(red))
+  // About 4000 triangles of four places, six reads at each.
+  assert.ok(reads<=4100*4*6,String(reads))
+})
+
+test('a triangle over many repeats is sampled across them',async()=>{
+  // Its middle and the three places half way to the corners are all red.
   const pixels=image(4,4,(x,y)=>x===1&&y===2||x===2&&y===1?red:blue)
   const part={region:'a',positions:[0,0,0,1,0,0,0,1,0],uv:[0,0,4000,0,0,4000],indices:[0,1,2]}
   assert.equal(await colorOf(pixels,[part]),hex(blue))

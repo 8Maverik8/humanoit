@@ -61,9 +61,6 @@ function drawn(item){
 
 // Samples the mesh parts, each weighted by its size on the garment.
 function sampleParts(regions,{width,height},add){
-  const count=regions.reduce((n,{part})=>n+part.indices.length/3,0)
-  const stride=Math.max(1,Math.ceil(count/4000))
-  let everywhere=0
   for(const {part:{positions:p,uv,indices},material:{rotation=0,mapScale=1}} of regions){
     const areas=new Float64Array(indices.length/3),solid=[]
     let total=0,sampled=0
@@ -74,6 +71,8 @@ function sampleParts(regions,{width,height},add){
       areas[t]=Math.hypot(y*k-z*j,z*i-x*k,x*j-y*i)/2
       if(areas[t]>0){solid.push(t);total+=areas[t]}
     }
+    // Each part has its share of about 4000 triangles, however fine the others.
+    const stride=Math.ceil(solid.length*regions.length/4000)
     for(let n=0;n<solid.length;n+=stride)sampled+=areas[solid[n]]
     // The UV transform of the shader. Maps repeat and v runs from the bottom.
     const angle=rotation*Math.PI/180,cos=Math.cos(angle)*mapScale,sin=Math.sin(angle)*mapScale
@@ -87,20 +86,18 @@ function sampleParts(regions,{width,height},add){
     for(let n=0;n<solid.length;n+=stride){
       const t=solid[n],a=indices[3*t],b=indices[3*t+1],c=indices[3*t+2]
       const ax=u(a),ay=v(a),bx=u(b),by=v(b),cx=u(c),cy=v(c)
-      const weight=areas[t]*total/sampled
-      // Four points cannot stand for a triangle over many repeats.
-      if(Math.abs((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))/2*mapScale*mapScale>1){
-        everywhere+=weight
-        continue
+      // The longer the triangle is on the map, the finer it is cut: into k*k
+      // equal triangles, each sampled at its middle.
+      const side=Math.max(Math.hypot(bx-ax,by-ay),Math.hypot(cx-bx,cy-by),Math.hypot(ax-cx,ay-cy))
+      const k=Math.min(16,Math.max(2,Math.ceil(4*side*mapScale)))
+      const weight=areas[t]*total/sampled/(k*k)
+      const at=(p,q)=>sample(ax+(bx-ax)*p+(cx-ax)*q,ay+(by-ay)*p+(cy-ay)*q,weight)
+      for(let i=0;i<k;i++)for(let j=0;j<k-i;j++){
+        at((i+1/3)/k,(j+1/3)/k)
+        if(j<k-i-1)at((i+2/3)/k,(j+2/3)/k)
       }
-      const x=(ax+bx+cx)/3,y=(ay+by+cy)/3
-      sample(x,y,weight/4)
-      sample((x+ax)/2,(y+ay)/2,weight/4)
-      sample((x+bx)/2,(y+by)/2,weight/4)
-      sample((x+cx)/2,(y+cy)/2,weight/4)
     }
   }
-  if(everywhere)for(let i=0;i<width*height;i++)add(i,everywhere/(width*height))
 }
 
 // Weighted texels in 16 levels a channel. The result is the linear mean of
