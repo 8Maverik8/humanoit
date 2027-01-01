@@ -222,3 +222,63 @@ test('ambiguous scan replies keep the receipt locked without another request',as
     assert.equal(calls.length,count)
   }
 })
+
+test('Nano Banana requests use only the Gemini key route and the chosen size',async t=>{
+  const {calls,env,replies,service}=await fixture(t)
+  env.FORMA_GOOGLE_PROJECT='unused'
+  const input={...imageRequest(),aspectRatio:'3:2',imageSize:'4K'}
+  replies.push({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:front.split(',')[1]}}]}}]})
+  await service().generate(input,signal)
+  const [{url,method,headers,body,signal:sent}]=calls
+  assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent')
+  assert.equal(method,'POST')
+  assert.equal(sent,signal)
+  assert.deepEqual(headers,{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY})
+  assert.deepEqual(JSON.parse(body),{
+    contents:[{role:'user',parts:[...[front,left].map(x=>({inlineData:{mimeType:'image/png',data:x.split(',')[1]}})),{text:input.prompt}]}],
+    generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'3:2',imageSize:'4K'}}
+  })
+  env.GEMINI_API_KEY=undefined
+  await assert.rejects(service().generate(imageRequest(),signal),/Gemini key/)
+  assert.equal(calls.length,1)
+})
+
+test('a failed Nano Banana submission keeps its receipt and is never sent twice',async t=>{
+  const {calls,replies,service}=await fixture(t)
+  for(const [reply,message] of [
+    [Error('sensitive'),/^No usable reply from Gemini/],
+    [new DOMException('sensitive','AbortError'),/^No usable reply from Gemini/],
+    [Response.json({error:{message:'sensitive'}},{status:429}),/^Gemini quota reached/],
+    [Response.json({error:{message:'sensitive'}},{status:403}),/^Check your Gemini key/],
+    [new Response('sensitive',{status:500}),/^Gemini request failed \(HTTP 500\)/],
+    [{candidates:[]},/^Nano Banana returned no image/]
+  ]){
+    const input=imageRequest(),before=calls.length
+    replies.push(reply)
+    await assert.rejects(service().generate(input,signal),e=>message.test(e.message)&&!/sensitive/.test(e.message))
+    await assert.rejects(service().generate(input,signal),/Already submitted/)
+    assert.equal(calls.length,before+1)
+  }
+})
+
+test('Nano Banana keeps its malformed reply behavior and locks failed receipts',async t=>{
+  const {calls,replies,service}=await fixture(t)
+  const valid=imageRequest()
+  replies.push({candidates:[{content:{parts:[null,{inlineData:{mimeType:'image/png',data:front.split(',')[1]}}]}}]})
+  assert.deepEqual(await service().generate(valid,signal),{image:front})
+  const malformed=imageRequest()
+  replies.push({candidates:[{content:{parts:{}}}]})
+  await assert.rejects(service().generate(malformed,signal),TypeError)
+  await assert.rejects(service().generate(malformed,signal),/Already submitted/)
+  assert.equal(calls.length,2)
+})
+
+test('cancelling before a Nano Banana submission leaves the request ID free',async t=>{
+  const {calls,replies,service,dir}=await fixture(t)
+  const input=imageRequest()
+  await assert.rejects(service().generate(input,AbortSignal.abort()),{name:'AbortError'})
+  assert.deepEqual(await readdir(dir),[])
+  assert.equal(calls.length,0)
+  replies.push({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:front.split(',')[1]}}]}}]})
+  assert.deepEqual(await service().generate(input,signal),{image:front})
+})
