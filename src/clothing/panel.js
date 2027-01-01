@@ -119,14 +119,9 @@ export function garmentLibrary(ctx){
   const packed=pack=>accessoryPresets(pack).map(preset=>({...preset,title:pack.title}))
   const local=browserAccessories(communityAccessories).active()
   const presets=[...garmentPresets.filter(p=>!p.accessory),...local.flatMap(packed)]
-  // Keyed by preset, as a design may share its ID with a built-in piece.
-  const cards=new Map()
   function tile(preset){
-    let pick=cards.get(preset)
-    if(!pick){
-      cards.set(preset,pick=card(preset))
-      if(preset.title&&!pick.disabled)pick.title+=' · '+preset.title
-    }
+    const pick=card(preset)
+    if(preset.title&&!pick.disabled)pick.title+=' · '+preset.title
     return pick
   }
   const pieces=div('garment-library')

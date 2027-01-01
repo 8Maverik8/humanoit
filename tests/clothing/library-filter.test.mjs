@@ -228,15 +228,19 @@ test('a package which arrives later only adds to the end',async()=>{
   assert.equal(buttons(left,'Add all 2').length,0)
 })
 
-test('a card filtered out and back is the same element',()=>{
+test('a tile filtered away and back is made anew',()=>{
   const page=garmentLibrary(context())
   const [first]=cards(page)
-  first.setAttribute('aria-busy','true')
+  const label=first.getAttribute('aria-label'),photo=first.querySelector('img').getAttribute('src')
   category(page,'Shoes')
-  assert.ok(!cards(page).includes(first))
+  // A tile off the page misses a language switch and may hold its side photo.
+  first.setAttribute('aria-label','Old language')
+  first.querySelector('img').setAttribute('src','side.webp')
   category(page,'All')
-  assert.equal(cards(page)[0],first)
-  assert.equal(first.getAttribute('aria-busy'),'true')
+  const [back]=cards(page)
+  assert.notEqual(back,first)
+  assert.equal(back.getAttribute('aria-label'),label)
+  assert.equal(back.querySelector('img').getAttribute('src'),photo)
 })
 
 test('a whole set can be added under every filter',()=>{
@@ -304,13 +308,14 @@ test('a waiting tile filtered away and back keeps its mark and is worn once',asy
   const work=press(card)
   category(page,'Shoes')
   category(page,'Jewelry')
-  assert.equal(cards(page)[0],card)
-  assert.equal(busy(card),'true')
-  press(card)
+  const [back]=cards(page)
+  assert.notEqual(back,card)
+  assert.equal(busy(back),'true')
+  press(back)
   ctx.pending=null
   await work
   assert.deepEqual(worn(ctx),['Ring 0'])
-  assert.equal(busy(card),undefined)
+  assert.equal(busy(back),undefined)
 })
 
 test('a waiting tile beyond the first twelve takes its mark to a rebuilt page',async t=>{
