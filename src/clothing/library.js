@@ -91,12 +91,14 @@ export function saveOutfitButton(ctx,saved){
       }catch(e){ctx.error(e)}
       finally{submit.disabled=false}
     },'Save','primary')
-    name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit.click()}}
+    name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat)submit.click()}}
     const note='Includes hidden alternatives, materials, baked drapes and baked damage.'+
       (ui.hasDraft()?' Unbaked damage tests stay in the editor.':'')
     main.append(name,info(note),div('modal-bottom',button('Cancel',close,'','secondary'),submit))
     name.select()
   },'Save','secondary fill')
+  // A held Enter repeats after the dialog closes and focus returns here.
+  save.onkeydown=e=>{if(e.repeat&&e.key==='Enter')e.preventDefault()}
   ctx.watch(()=>{save.disabled=!outfitName(ctx.s.wardrobe)||ctx.s.look.clothing===false})
   return save
 }

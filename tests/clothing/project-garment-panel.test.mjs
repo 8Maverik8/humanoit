@@ -229,6 +229,38 @@ test('Save outfit is enabled by the first piece and saves what is worn at submit
   assert.deepEqual(saved,[later])
 })
 
+test('a held Enter saves one outfit and does not press Save outfit again',async t=>{
+  fakeDocument(t)
+  const {saveOutfitButton}=await import('../../src/clothing/library.js')
+  let saves=0
+  globalThis.outfits.save=()=>{
+    saves++
+    return row('a')
+  }
+  const ctx=editor({wardrobe:createWardrobe(),look:{}})
+  addGarment(ctx.s.wardrobe,'custom')
+  const main=new Element()
+  Object.assign(ctx,{modal:()=>({main,close(){}}),notify(){},error:e=>{throw e}})
+  Object.assign(ctx.clothing,{committed:fn=>fn(),hasDraft:()=>false})
+  const save=saveOutfitButton(ctx)
+  save.onclick()
+  const submit=main.button('Save outfit')
+  submit.click=()=>submit.onclick()
+  const enter=(target,repeat)=>{
+    let prevented=false
+    target.onkeydown({key:'Enter',repeat,preventDefault:()=>prevented=true})
+    return prevented
+  }
+  const name=main.find('Outfit name')
+  assert.equal(enter(name,true),true)
+  assert.equal(saves,0)
+  assert.equal(enter(name,false),true)
+  await tick()
+  assert.equal(saves,1)
+  assert.equal(enter(save,true),true)
+  assert.equal(enter(save,false),false)
+})
+
 test('Outfit saves what is worn to the library from under the layers',async t=>{
   fakeDocument(t)
   const {clothingPanel}=await import('../../src/clothing/panel.js')
