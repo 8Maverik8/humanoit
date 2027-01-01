@@ -6432,5 +6432,14 @@
   "Save your work. In the terminal running Companion, press Ctrl+C. Run the current installer below, then reopen Packages. Your downloaded files stay on this computer.": "請儲存你的工作。在執行 Companion 的終端機中按 Ctrl+C，執行下方的最新安裝程式，然後重新開啟「套件」。你已下載的檔案會保留在此電腦上。",
   "Reconnect automatically in this browser until you choose Disconnect. Clearing site data removes the saved connection.": "在此瀏覽器中會自動重新連線，直到你選擇「中斷連線」。清除網站資料將會移除已儲存的連線。",
   "Humanoit can’t reach Companion. Use either option below to start your installed copy.": "Humanoit 無法連線至 Companion。請使用下方任一方式啟動已安裝的副本。",
-  "Humanoit can’t reach Companion. Use the restart command from your original terminal window.": "Humanoit 無法連線至 Companion。請使用原終端機視窗中的重新啟動指令。"
+  "Humanoit can’t reach Companion. Use the restart command from your original terminal window.": "Humanoit 無法連線至 Companion。請使用原終端機視窗中的重新啟動指令。",
+  "Tops": "上衣",
+  "Bottoms": "下身",
+  "Dresses": "洋裝",
+  "Shoes": "鞋子",
+  "Accessories": "配件",
+  "Stay in Library": "停留在素材庫",
+  "Dress shirt": "正式襯衫",
+  "Two-button suit jacket": "兩釦西裝外套",
+  "Shift-click to layer over existing garments": "按住 Shift 點擊，疊穿在現有衣物上"
 }

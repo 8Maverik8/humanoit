@@ -6432,5 +6432,14 @@
   "Save your work. In the terminal running Companion, press Ctrl+C. Run the current installer below, then reopen Packages. Your downloaded files stay on this computer.": "保存工程。在运行 Companion 的终端中按 Ctrl+C。运行下方的安装程序，再重新打开资源包页面。已下载的文件会保留在此计算机。",
   "Reconnect automatically in this browser until you choose Disconnect. Clearing site data removes the saved connection.": "此浏览器会自动重连，直到你选择断开连接。清除网站数据也会移除已保存的连接。",
   "Humanoit can’t reach Companion. Use either option below to start your installed copy.": "Humanoit 无法连接 Companion。使用下方任一方式启动已安装的 Companion。",
-  "Humanoit can’t reach Companion. Use the restart command from your original terminal window.": "Humanoit 无法连接 Companion。请使用原终端窗口中的重启命令。"
+  "Humanoit can’t reach Companion. Use the restart command from your original terminal window.": "Humanoit 无法连接 Companion。请使用原终端窗口中的重启命令。",
+  "Tops": "上装",
+  "Bottoms": "下装",
+  "Dresses": "连衣裙",
+  "Shoes": "鞋子",
+  "Accessories": "配饰",
+  "Stay in Library": "留在资源库",
+  "Dress shirt": "正装衬衫",
+  "Two-button suit jacket": "两粒扣西装外套",
+  "Shift-click to layer over existing garments": "按住 Shift 点击，叠穿在现有服装上"
 }

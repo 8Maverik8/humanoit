@@ -6357,5 +6357,14 @@
   "Enter a VRM author.": "Nhập tác giả VRM.",
   "Unsupported VRM version.": "Phiên bản VRM không được hỗ trợ.",
   "This VRM avatar includes rig data from Epic’s template, even with a reduced skeleton.": "Avatar VRM này bao gồm dữ liệu rig từ mẫu của Epic, ngay cả với bộ xương rút gọn.",
-  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Avatar VRM này giữ quy ước khớp từ mẫu của Epic, ngay cả với bộ xương rút gọn."
+  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Avatar VRM này giữ quy ước khớp từ mẫu của Epic, ngay cả với bộ xương rút gọn.",
+  "Tops": "Áo",
+  "Bottoms": "Quần và chân váy",
+  "Dresses": "Váy đầm",
+  "Shoes": "Giày",
+  "Accessories": "Phụ kiện",
+  "Stay in Library": "Ở lại Thư viện",
+  "Dress shirt": "Áo sơ mi lịch sự",
+  "Two-button suit jacket": "Áo vest hai khuy",
+  "Shift-click to layer over existing garments": "Giữ Shift và nhấp để mặc thêm bên ngoài trang phục hiện tại"
 }

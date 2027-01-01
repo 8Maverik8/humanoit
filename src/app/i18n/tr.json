@@ -6029,5 +6029,14 @@
   "Enter a VRM author.": "VRM için eser sahibinin adını girin.",
   "Unsupported VRM version.": "Desteklenmeyen VRM sürümü.",
   "This VRM avatar includes rig data from Epic’s template, even with a reduced skeleton.": "Bu VRM avatarı sadeleştirilmiş iskeletle bile Epic şablonundan rig verileri içerir.",
-  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Bu VRM avatarı sadeleştirilmiş iskeletle bile Epic şablonunun eklem kurallarını korur."
+  "This VRM avatar retains joint conventions from Epic’s template, even with a reduced skeleton.": "Bu VRM avatarı sadeleştirilmiş iskeletle bile Epic şablonunun eklem kurallarını korur.",
+  "Tops": "Üst giyim",
+  "Bottoms": "Alt giyim",
+  "Dresses": "Elbiseler",
+  "Shoes": "Ayakkabılar",
+  "Accessories": "Aksesuarlar",
+  "Stay in Library": "Kitaplıkta kal",
+  "Dress shirt": "Klasik gömlek",
+  "Two-button suit jacket": "İki düğmeli takım elbise ceketi",
+  "Shift-click to layer over existing garments": "Mevcut giysilerin üzerine giymek için Shift ile tıkla"
 }

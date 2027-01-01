@@ -258,3 +258,20 @@ test('another language only needs a definition and a registry entry',async()=>{
   assert.equal((await loadLocale('de')).id,'de')
   assert.equal((await loadLocale('xx')).id,'en')
 })
+
+test('Library filters and layered garment hints use the selected language',async()=>{
+  const hint='Shift-click to layer over existing garments'
+  for(const id of ['zh-CN','zh-TW','de','tr','id','vi']){
+    useLocale(await loadLocale(id))
+    for(const key of ['Tops','Bottoms','Dresses','Shoes','Accessories','Stay in Library',hint]){
+      assert.notEqual(translate(key),key,id+' '+key)
+    }
+    for(const piece of ['Dress shirt','Two-button suit jacket']){
+      const add=translate('Add '+piece)
+      assert.notEqual(translate(piece),piece,id)
+      assert.ok(add.toLocaleLowerCase(id).includes(translate(piece).toLocaleLowerCase(id)),id+' '+add)
+      assert.ok(!add.startsWith('Add '),id+' '+add)
+      assert.equal(translate('Add '+piece+' · '+hint),add+' · '+translate(hint),id)
+    }
+  }
+})
